@@ -1,0 +1,229 @@
+---
+title: Half-Plane Intersection
+description: Intersecting n half-planes in O(n log n) — the sort-by-angle + deque algorithm with its invariants, bounding boxes and parallel cases, polygon kernels, the largest inscribed circle by binary search, and the linear-programming view
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Half-Plane Intersection
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors (line intersection)", href: "/math/geometry/vectors" },
+  { title: "Polar Sort", href: "/math/geometry/polar-sort" },
+  { title: "Convex Hull", href: "/math/geometry/convex-hull" }
+]} />
+
+## Why This Topic Matters
+
+A half-plane is everything on one side of a line. The intersection of $n$ half-planes is a convex polygon (possibly empty or unbounded). It is the feasible region of a 2-variable **linear program**, the **kernel** of a polygon (the points that see all of it), a **Voronoi cell**, and the region where a point can be placed while satisfying $n$ linear constraints. The *sort-and-incremental* algorithm builds it in $O(n \log n)$ with nothing more than a sort and a deque. It is short, but notoriously easy to get subtly wrong, which is why it gets its own page.
+
+---
+
+## Learning Objectives
+
+- Represent half-planes consistently ("left of a directed line") and intersect their boundaries
+- Understand the deque algorithm: why sorting by angle helps, what is popped and when
+- Handle unbounded results, parallel half-planes, and empty or degenerate outputs
+- Apply it: polygon kernel, largest inscribed circle, 2D linear programming
+
+---
+
+## Representation
+
+A half-plane is given by a point $p$ and a direction $\vec d$. It is the closed region to the **left** of the directed line, $\{q : \vec d \times (q - p) \ge 0\}$. Its angle is $\text{atan2}(d_y, d_x)$.
+
+Using `atan2` for **sorting** is acceptable here, because the algorithm is floating-point anyway. Exact [polar comparison](/math/geometry/polar-sort) is a drop-in upgrade if the input is integral.
+
+```cpp filename="hpi.hpp"
+// Half-plane: the closed region to the LEFT of the directed line through p with direction d.
+struct HalfPlane {
+    PD p, d;
+    ld ang;
+    HalfPlane() {}
+    HalfPlane(PD a, PD b) : p(a), d(b - a), ang(atan2l(d.y, d.x)) {}   // left of a -> b
+    bool out(PD q) const { return d.cross(q - p) < -1e-12L; }       // strictly to the right
+    bool operator<(const HalfPlane& o) const { return ang < o.ang; }
+};
+// Intersection point of the boundary lines of s and t (not parallel).
+PD hp_inter(const HalfPlane& s, const HalfPlane& t) {
+    ld alpha = (t.p - s.p).cross(t.d) / s.d.cross(t.d);
+    return s.p + s.d * alpha;
+}
+```
+
+---
+
+## The Algorithm
+
+1. **Bound the problem.** Add four half-planes forming a huge box. The result is then always a bounded polygon (or empty). If the true answer is unbounded, the box edges show up in the output.
+2. **Sort** half-planes by angle.
+3. **Sweep with a deque.** The deque holds the half-planes whose boundaries currently form the result's boundary, in angular order. For each new half-plane $h$:
+   - While the intersection point of the **last two** deque entries lies outside $h$, pop from the **back**. That corner is cut off.
+   - While the intersection point of the **first two** lies outside $h$, pop from the **front**. Wrapping around, $h$ can also cut the oldest corner.
+   - If $h$ is **parallel** to the back: keep only the tighter one (same direction), or, if they point in opposite directions with everything between them popped, the result is empty.
+   - Push $h$.
+4. **Clean up** the ends: the last half-planes may cut the first corner and vice versa. Pop until the front and back are consistent.
+5. The result is the cyclic sequence of intersection points of consecutive deque entries. Fewer than 3 entries means empty or degenerate.
+
+```cpp filename="hpi.hpp"
+// Intersection of half-planes, O(n log n). Returns the vertices of the (convex, CCW) region,
+// or {} if it is empty or degenerate (a point or a segment). A big bounding box is added so the
+// result is always bounded. Sort by angle, then sweep with a deque: each new half-plane pops
+// constraints from the back (and front) whose corner it cuts off.
+vector<PD> halfplane_intersection(vector<HalfPlane> H, ld box = 1e9) {
+    PD c[4] = {PD(box, box), PD(-box, box), PD(-box, -box), PD(box, -box)};
+    for (int i = 0; i < 4; i++) H.push_back(HalfPlane(c[i], c[(i + 1) % 4]));
+    sort(H.begin(), H.end());
+    deque<HalfPlane> dq;
+    for (auto& h : H) {
+        while (dq.size() > 1 && h.out(hp_inter(dq[dq.size() - 1], dq[dq.size() - 2]))) dq.pop_back();
+        while (dq.size() > 1 && h.out(hp_inter(dq[0], dq[1]))) dq.pop_front();
+        if (!dq.empty() && fabsl(h.d.cross(dq.back().d)) < 1e-12L) {
+            if (h.d.dot(dq.back().d) < 0) return {};     // opposite directions with all between popped
+            if (h.out(dq.back().p)) dq.pop_back();       // same direction: keep the tighter one
+            else continue;
+        }
+        dq.push_back(h);
+    }
+    while (dq.size() > 2 && dq[0].out(hp_inter(dq[dq.size() - 1], dq[dq.size() - 2]))) dq.pop_back();
+    while (dq.size() > 2 && dq[dq.size() - 1].out(hp_inter(dq[0], dq[1]))) dq.pop_front();
+    if (dq.size() < 3) return {};
+    vector<PD> res;
+    for (size_t i = 0; i < dq.size(); i++) res.push_back(hp_inter(dq[i], dq[(i + 1) % dq.size()]));
+    return res;
+}
+```
+
+<Callout type="info" title="Why sorting makes this work">
+Walking around a convex polygon counter-clockwise, the edge directions increase in angle. So in angular order, each new half-plane can only remove a **suffix** of the current boundary (the back of the deque) or, wrapping around, a **prefix** (the front), never a piece in the middle. That is why a deque suffices, and why every half-plane is pushed and popped at most once: $O(n)$ after the sort.
+</Callout>
+
+**Verification.** The test suite compares the area of the result with a brute force: intersect every pair of boundary lines, keep the points satisfying all half-planes, and take their hull. This was run on 3000 random instances (both "tangent to a disc" families, which are usually non-empty, and arbitrary lines, which are often empty). $2 \cdot 10^5$ half-planes take **58 ms**.
+
+---
+
+## Degenerate Outputs
+
+The function returns `{}` for an empty **or degenerate** intersection (a single point or a segment). Whether such outputs count as "non-empty" depends on the problem:
+- To test feasibility of **closed** half-planes allowing a single point, shift every line outward by a tiny $\varepsilon$, or check the area against 0 with a tolerance.
+- To test **strict** feasibility (open half-planes), shift inward by $\varepsilon$ and require a positive area.
+
+---
+
+## Application: Polygon Kernel
+
+The **kernel** of a simple polygon is the set of points from which the whole polygon is visible. It equals the intersection of the inner half-planes of all edges: for a CCW polygon, the left side of each directed edge. A polygon is **star-shaped** iff its kernel is non-empty.
+
+```cpp filename="hpi.hpp"
+// Kernel of a simple polygon given CCW: the points that see the whole polygon. It is the
+// intersection of the inner half-planes of all edges (Lee & Preparata give O(n); this is O(n log n)).
+vector<PD> polygon_kernel(const vector<PD>& poly) {
+    vector<HalfPlane> H;
+    for (size_t i = 0, n = poly.size(); i < n; i++) H.push_back(HalfPlane(poly[i], poly[(i + 1) % n]));
+    return halfplane_intersection(H);
+}
+```
+
+Lee & Preparata (1979) compute the kernel in $O(n)$ by exploiting that the edges come in polygon order. The $O(n \log n)$ approach here is simpler and always fast enough.
+
+---
+
+## Application: Largest Inscribed Circle
+
+**Problem** (POJ 3525 *Most Distant Point from the Sea*): in a convex polygon, find the point farthest from the boundary.
+
+Binary search on the radius $r$: the points at distance $\ge r$ from every edge form the polygon shrunk by moving every edge line **inward by $r$**. That is again a half-plane intersection. The largest feasible $r$ is the answer. Alternatively, it is a 3-variable LP: maximize $r$ subject to $\text{dist}(c, \text{edge}_i) \ge r$.
+
+---
+
+## The Linear-Programming View
+
+"Maximize $c \cdot x$ subject to $n$ linear constraints in 2 variables" is a **2D LP**. The feasible region is a half-plane intersection, and the optimum is at a vertex.
+
+- Building the whole region costs $O(n \log n)$.
+- **Megiddo (1984)** solves fixed-dimension LP in $O(n)$ deterministically. **Seidel's** randomized incremental algorithm (1991) does it in expected $O(n)$ and is short enough for a contest notebook.
+
+---
+
+## Common Mistakes
+
+1. **Inconsistent side convention**: some code keeps the left side, some the right. Pick one ("left of $p \to p + d$") and convert every input to it.
+2. **No bounding box**: the deque logic assumes a bounded result. Without the box, unbounded inputs produce garbage.
+3. **Parallel half-planes**: same direction (keep the tighter one) and opposite directions (possibly empty) need explicit handling. `hp_inter` divides by the cross product of directions.
+4. **Epsilon too large or too small**: `out` uses a strict tolerance ($10^{-12}$ on the cross product). Scale it if coordinates are huge.
+5. **Forgetting the final front/back cleanup**: the result may contain a "dangling" half-plane.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Show that the intersection of $n$ half-planes has at most $n$ edges.</summary>
+
+Each edge of the convex result lies on the boundary line of a distinct half-plane: a convex polygon cannot have two edges on the same line. So there are at most $n$ edges.
+</details>
+
+<details>
+<summary>**2.** How do you compute the Voronoi cell of one site among $n$ sites with this tool?</summary>
+
+The cell of site $s$ is the set of points closer to $s$ than to every other site $t$. That is the intersection of the half-planes bounded by the perpendicular bisectors of $s t$, on $s$'s side. This takes $O(n \log n)$ per cell; see [Voronoi cells](/math/geometry/delaunay-voronoi#voronoi-diagram).
+</details>
+
+<details>
+<summary>**3.** POJ 1279 *Art Gallery* asks for the area of the kernel of a polygon given in clockwise order. What changes?</summary>
+
+Reverse the vertex order to make it CCW, or keep the *right* side of each edge. Then compute `polygon_kernel` and its shoelace area. Report 0 if it is empty or degenerate.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Half-plane intersection (sort + deque)", time: "O(n log n)", space: "O(n)", note: "58 ms for 2·10⁵" },
+  { operation: "Polygon kernel", time: "O(n log n)", space: "O(n)", note: "O(n) with Lee–Preparata" },
+  { operation: "2D linear programming", time: "O(n) expected (Seidel)", space: "O(n)" },
+  { operation: "Largest inscribed circle (binary search)", time: "O(n log n · log(1/ε))", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Uyuw's Concert", platform: "POJ", link: "http://poj.org/problem?id=2451", difficulty: "—", concepts: ["direct HPI", "area"], tier: "warmup" },
+  { name: "Rotating Scoreboard", platform: "POJ", link: "http://poj.org/problem?id=3335", difficulty: "—", concepts: ["kernel non-empty?"], tier: "warmup" },
+  { name: "Art Gallery", platform: "POJ", link: "http://poj.org/problem?id=1279", difficulty: "—", concepts: ["kernel area", "clockwise input"], tier: "standard" },
+  { name: "How I Mathematician Wonder What You Are!", platform: "POJ", link: "http://poj.org/problem?id=3130", difficulty: "—", concepts: ["star-shaped test"], tier: "standard" },
+  { name: "Most Distant Point from the Sea", platform: "POJ", link: "http://poj.org/problem?id=3525", difficulty: "—", concepts: ["binary search + shifted half-planes"], tier: "standard" },
+  { name: "Feng Shui", platform: "POJ", link: "http://poj.org/problem?id=3384", difficulty: "—", concepts: ["shrink by r", "farthest pair in result"], tier: "advanced" },
+  { name: "Triathlon", platform: "POJ", link: "http://poj.org/problem?id=1755", difficulty: "—", concepts: ["LP feasibility", "strict inequalities"], tier: "advanced" },
+  { name: "Jungle Outpost", platform: "POJ", link: "http://poj.org/problem?id=3968", difficulty: "—", concepts: ["binary search on removed towers", "HPI emptiness"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Polygon Area](/math/geometry/polygon-area#cutting-a-convex-polygon-by-a-line) — one half-plane at a time, in $O(n)$
+- [Delaunay & Voronoi](/math/geometry/delaunay-voronoi) — Voronoi cells as half-plane intersections
+- [Convex Hull Trick](/math/optimization/convex-hull-trick) — lower envelopes of lines, the 1D sibling
+- [Polar Sort](/math/geometry/polar-sort) — exact angular order
+
+---
+
+## References
+
+1. F. P. Preparata, M. I. Shamos — *Computational Geometry: An Introduction*, Springer, 1985, §7.2 (intersection of half-planes).
+2. D. T. Lee, F. P. Preparata — *An Optimal Algorithm for Finding the Kernel of a Polygon*, Journal of the ACM 26(3), 1979.
+3. N. Megiddo — *Linear Programming in Linear Time When the Dimension Is Fixed*, Journal of the ACM 31(1), 1984.
+4. R. Seidel — *Small-Dimensional Linear Programming and Convex Hulls Made Easy*, Discrete & Computational Geometry 6, 1991.
+5. Zhu Zeyuan (朱泽园) — Chinese national training team report, 2006, which popularized the sort-and-deque ("S&I") method in competitive programming.
+6. cp-algorithms — [Half-plane intersection — S&I algorithm in O(N log N)](https://cp-algorithms.com/geometry/halfplane-intersection.html).

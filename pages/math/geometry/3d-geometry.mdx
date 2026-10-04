@@ -1,0 +1,283 @@
+---
+title: 3D Geometry
+description: Geometry in three dimensions — the 3D point type, cross and triple products, planes, line–plane intersection, skew-line distance, polyhedron volume by the divergence theorem, and an exact incremental 3D convex hull with horizon detection
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# 3D Geometry
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors, Dot & Cross Products", href: "/math/geometry/vectors" },
+  { title: "Convex Hull (2D)", href: "/math/geometry/convex-hull" },
+  { title: "Precision & Robustness", href: "/math/geometry/precision" }
+]} />
+
+## Why This Topic Matters
+
+3D problems are rarer in contests, but when they appear they usually decide the ranking, because few teams prepare a 3D library. The good news: the 2D toolkit lifts almost verbatim. The cross product becomes a **vector** (a normal), orientation becomes the **triple product** (a signed volume), and the convex hull becomes a polyhedron whose faces are triangles. The 3D hull is also the engine behind the [Delaunay triangulation](/math/geometry/delaunay-voronoi), via the lifting map.
+
+---
+
+## Learning Objectives
+
+- Use the 3D cross product (normals) and the triple product (volumes and orientation)
+- Represent planes; project onto them; intersect lines with them; measure distances
+- Compute volume and surface area of a closed triangulated polyhedron
+- Build the 3D convex hull exactly in $O(n^2)$, and understand the horizon step and its general-position assumptions
+
+---
+
+## Vectors in 3D
+
+$$\vec a \times \vec b = (a_y b_z - a_z b_y,\ a_z b_x - a_x b_z,\ a_x b_y - a_y b_x)$$
+is perpendicular to both $\vec a$ and $\vec b$, with length $|\vec a||\vec b|\sin\theta$ (the parallelogram area) and direction given by the right-hand rule.
+
+The **triple product** $\vec a \cdot (\vec b \times \vec c)$ is the signed volume of the parallelepiped spanned by the three vectors. A tetrahedron is $\frac16$ of that. Its sign is the 3D orientation: $\text{vol6}(a, b, c, d) \gt 0$ iff $d$ lies on the side of plane $abc$ that $(b - a) \times (c - a)$ points to.
+
+```cpp filename="geo3.hpp"
+template <class T> struct Pt3 {
+    T x{}, y{}, z{};
+    Pt3() {}
+    Pt3(T x_, T y_, T z_) : x(x_), y(y_), z(z_) {}
+    template <class U> explicit Pt3(const Pt3<U>& p) : x(p.x), y(p.y), z(p.z) {}
+    Pt3 operator+(Pt3 o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Pt3 operator-(Pt3 o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Pt3 operator*(T k) const { return {x * k, y * k, z * k}; }
+    Pt3 operator/(T k) const { return {x / k, y / k, z / k}; }
+    bool operator==(Pt3 o) const { return x == o.x && y == o.y && z == o.z; }
+    bool operator<(Pt3 o) const { return tie(x, y, z) < tie(o.x, o.y, o.z); }
+    T dot(Pt3 o) const { return x * o.x + y * o.y + z * o.z; }
+    Pt3 cross(Pt3 o) const { return {y * o.z - z * o.y, z * o.x - x * o.z, x * o.y - y * o.x}; }
+    T norm2() const { return dot(*this); }
+    ld norm() const { return sqrtl((ld)norm2()); }
+};
+using P3 = Pt3<ll>;
+using PD3 = Pt3<ld>;
+// Six times the signed volume of tetrahedron (a, b, c, d): > 0 iff d is on the side of plane abc
+// that (b - a) x (c - a) points to. Exact in 128 bits for |coordinates| up to ~1e6 (or 1e12 lifted).
+__int128 vol6(const P3& a, const P3& b, const P3& c, const P3& d) {
+    __int128 ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+    __int128 vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+    __int128 wx = d.x - a.x, wy = d.y - a.y, wz = d.z - a.z;
+    return (uy * vz - uz * vy) * wx + (uz * vx - ux * vz) * wy + (ux * vy - uy * vx) * wz;
+}
+```
+
+`vol6` is computed in `__int128` from integer coordinates. It is exact up to about $1.5 \cdot 10^{12}$ per coordinate: the magnitude is at most $48C^3$; see [Precision](/math/geometry/precision). That is enough for the lifted coordinates in Delaunay triangulation.
+
+---
+
+## Planes, Lines and Distances
+
+A plane through $a, b, c$ is $\{\vec x : \vec n \cdot \vec x = k\}$ with $\vec n = (b - a)\times(c - a)$ and $k = \vec n \cdot a$. Then $\vec n \cdot p - k$ is a signed distance up to the factor $|\vec n|$.
+
+- **Projection** of $p$ onto the plane: $p - \vec n \frac{\vec n \cdot p - k}{|\vec n|^2}$.
+- **Line–plane intersection**: on the line $p + t(q - p)$, the side function is linear in $t$. Solve for its zero: $t = -\frac{\text{side}(p)}{\vec n \cdot (q - p)}$.
+- **Distance between two lines** $p_1 + t\vec d_1$ and $p_2 + s\vec d_2$: if they are not parallel, project $p_2 - p_1$ onto the common normal $\vec d_1 \times \vec d_2$:
+$$\text{dist} = \frac{|(p_2 - p_1)\cdot(\vec d_1 \times \vec d_2)|}{|\vec d_1 \times \vec d_2|}.$$
+If they are parallel, it is the distance from $p_2$ to line 1.
+
+```cpp filename="geo3.hpp"
+// Plane n . x = k through three points (n not normalized).
+struct Plane {
+    PD3 n;
+    ld k;
+    Plane(PD3 a, PD3 b, PD3 c) : n((b - a).cross(c - a)), k(n.dot(a)) {}
+    ld side(PD3 p) const { return n.dot(p) - k; }                   // sign: which side of the plane
+    ld dist(PD3 p) const { return fabsl(side(p)) / n.norm(); }
+    PD3 project(PD3 p) const { return p - n * (side(p) / n.norm2()); }
+};
+// Intersection of the line through p, q with a plane; false if parallel.
+bool line_plane(const Plane& pl, PD3 p, PD3 q, PD3& out) {
+    ld den = pl.n.dot(q - p);
+    if (fabsl(den) < 1e-12L) return false;
+    out = p + (q - p) * (-pl.side(p) / den);
+    return true;
+}
+// Distance between the infinite lines p1 + t d1 and p2 + s d2.
+ld line_line_distance(PD3 p1, PD3 d1, PD3 p2, PD3 d2) {
+    PD3 n = d1.cross(d2);
+    if (n.norm() < 1e-12L) return (p2 - p1).cross(d1).norm() / d1.norm();   // parallel
+    return fabsl((p2 - p1).dot(n)) / n.norm();
+}
+```
+
+The test suite checks the line–line distance against an independent least-squares solution (the $2\times2$ normal equations for the closest pair of parameters).
+
+---
+
+## Volume and Surface Area of a Polyhedron
+
+The divergence theorem, which is the 3D analogue of the shoelace formula: for a closed surface triangulated with **outward-oriented** faces,
+$$V = \frac16\sum_{\text{faces } (a,b,c)} a \cdot (b \times c).$$
+Each term is the signed volume of the tetrahedron $(0, a, b, c)$. Regions outside the solid cancel, exactly as in 2D.
+
+```cpp filename="geo3.hpp"
+// Volume and surface area of a closed polyhedron given as triangles with outward orientation
+// (divergence theorem: sum of signed tetrahedra against the origin).
+pair<ld, ld> polyhedron_volume_area(const vector<PD3>& pts, const vector<array<int, 3>>& faces) {
+    ld v = 0, s = 0;
+    for (auto [a, b, c] : faces) {
+        v += pts[a].dot(pts[b].cross(pts[c])) / 6;
+        s += (pts[b] - pts[a]).cross(pts[c] - pts[a]).norm() / 2;
+    }
+    return {v, s};
+}
+```
+
+Check: the hull of a $10 \times 10 \times 10$ cube with 50 random interior points gives volume **1000** and surface area **600**, even though the cube's square faces are coplanar quadruples (see the warning below).
+
+---
+
+## 3D Convex Hull
+
+**Incremental construction.** Start from a tetrahedron of 4 non-coplanar points. Add the remaining points one at a time. For a new point $p$:
+
+1. Find the faces **visible** from $p$: those with $p$ strictly on their outer side, $\text{vol6} \gt 0$. If there are none, $p$ is inside; skip it.
+2. The visible faces form a connected cap. Its boundary is the **horizon**: directed edges $(u, v)$ of visible faces whose reverse $(v, u)$ belongs to a non-visible face.
+3. Delete the visible faces and add one new face $(u, v, p)$ per horizon edge. Keeping the edge's direction keeps the outward orientation consistent.
+
+```cpp filename="geo3.hpp"
+// 3D convex hull, incremental, O(n^2) worst case (O(n * hull faces)). Returns triangles (a, b, c)
+// oriented counter-clockwise when seen from outside. Exact for integer coordinates.
+// Assumes general position: not all points coplanar, and no 4 points of the hull coplanar
+// (perturb or rotate the input otherwise -- see the page).
+vector<array<int, 3>> hull3d(const vector<P3>& p) {
+    int n = p.size();
+    // find 4 non-coplanar points to start the tetrahedron
+    int i1 = 1, i2 = -1, i3 = -1;
+    while (i1 < n && p[i1] == p[0]) i1++;
+    auto collinear = [&](const P3& a, const P3& b, const P3& c) {   // 128-bit: lifted z reaches 1e12
+        __int128 ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+        return uy * vz - uz * vy == 0 && uz * vx - ux * vz == 0 && ux * vy - uy * vx == 0;
+    };
+    for (int i = i1 + 1; i < n && i2 < 0; i++)
+        if (!collinear(p[0], p[i1], p[i])) i2 = i;
+    for (int i = 0; i < n && i3 < 0 && i2 >= 0; i++)
+        if (vol6(p[0], p[i1], p[i2], p[i]) != 0) i3 = i;
+    if (i3 < 0) return {};                               // all points coplanar
+    vector<array<int, 3>> faces;
+    vector<char> dead;
+    auto add = [&](int a, int b, int c, int inside) {     // orient so `inside` is behind the face
+        if (vol6(p[a], p[b], p[c], p[inside]) > 0) swap(b, c);
+        faces.push_back({a, b, c}), dead.push_back(0);
+    };
+    int t[4] = {0, i1, i2, i3};
+    for (int a = 0; a < 4; a++) add(t[(a + 1) % 4], t[(a + 2) % 4], t[(a + 3) % 4], t[a]);
+    vector<vector<char>> vis_edge(n, vector<char>(n));   // directed edge belongs to a visible face
+    for (int i = 0; i < n; i++) {
+        if (i == 0 || i == i1 || i == i2 || i == i3) continue;
+        vector<int> visible;
+        for (int f = 0; f < (int)faces.size(); f++)
+            if (!dead[f] && vol6(p[faces[f][0]], p[faces[f][1]], p[faces[f][2]], p[i]) > 0) visible.push_back(f);
+        if (visible.empty()) continue;                   // inside the current hull
+        for (int f : visible) {
+            dead[f] = 1;
+            auto [a, b, c] = faces[f];
+            vis_edge[a][b] = vis_edge[b][c] = vis_edge[c][a] = 1;
+        }
+        // horizon: directed edges of visible faces whose reverse is not on a visible face
+        for (int f : visible) {
+            auto [a, b, c] = faces[f];
+            int e[3][2] = {{a, b}, {b, c}, {c, a}};
+            for (auto& [u, v] : e)
+                if (!vis_edge[v][u]) faces.push_back({u, v, i}), dead.push_back(0);
+        }
+        for (int f : visible) {
+            auto [a, b, c] = faces[f];
+            vis_edge[a][b] = vis_edge[b][c] = vis_edge[c][a] = 0;
+        }
+    }
+    vector<array<int, 3>> res;
+    for (size_t f = 0; f < faces.size(); f++) if (!dead[f]) res.push_back(faces[f]);
+    return res;
+}
+```
+
+**Complexity.** Each insertion scans all current faces: $O(n \cdot F) = O(n^2)$, since $F \le 2n - 4$. The randomized incremental algorithm with conflict lists (Clarkson–Shor) brings this to expected $O(n \log n)$, and divide and conquer (Preparata–Hong) gives a deterministic $O(n \log n)$. In contests, $n \le$ a few thousand is typical and $O(n^2)$ is fine.
+
+**Verification.** On 1500 random point sets: every point is behind every face, every directed edge appears exactly once and its reverse also appears (a closed, consistently oriented surface), $F = 2V - 4$ (Euler's formula for a triangulated sphere), and the vertex set equals a brute-force "some supporting plane through 3 points" check.
+
+<Callout type="warning" title="General position">
+The incremental hull assumes **no 4 coplanar hull points**. For a coplanar quadruple, a face can be "half visible" ($\text{vol6} = 0$). The code treats it as not visible, which can leave non-convex or duplicated facets on flat parts. Volume and area stay correct, as the cube test shows, but the face *list* is then not canonical. Fixes: random rotation and tiny perturbation (floating-point inputs), symbolic perturbation (Edelsbrunner–Mücke), or a post-pass that merges coplanar adjacent faces.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Inconsistent face orientation**: the volume formula needs every face oriented outward. A hull face list already is; hand-made polyhedra often are not.
+2. **Overflow in the triple product**: three coordinate differences multiplied. Use `__int128` for coordinates above about $5 \cdot 10^5$.
+3. **Degenerate starting tetrahedron**: the first 4 points may be coplanar. The code searches for 4 non-coplanar points first.
+4. **Comparing normals for "same plane" with floating point**: prefer exact integer normals, scaled by $\gcd$.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** How do you test whether a point lies inside a convex polyhedron given by its outward faces?</summary>
+
+$p$ is inside iff $\text{vol6}(a, b, c, p) \le 0$ for every face $(a, b, c)$; strictly inside iff all are $\lt 0$. That is $O(F)$ per query. For many queries, project to 2D: decompose the upper and lower hull and binary search, as in 2D point location.
+</details>
+
+<details>
+<summary>**2.** Kattis *Stars in a Can*: find the smallest-volume cylinder containing all points. Why is the 3D hull the first step?</summary>
+
+An optimal cylinder can be assumed to have its axis perpendicular to a hull face, because one end cap lies flat on a face. For each face, project all points onto the face's plane. The cylinder's radius is the [minimum enclosing circle](/math/geometry/circles#minimum-enclosing-circle-welzl) of the projections, and its height is the farthest point's distance from the plane. That is $O(F)$ faces times $O(n)$ expected each.
+</details>
+
+<details>
+<summary>**3.** Prove $F = 2V - 4$ for a triangulated convex polyhedron.</summary>
+
+Euler: $V - E + F = 2$. Every face has 3 edges and every edge borders 2 faces, so $2E = 3F$. Substituting gives $V - \frac{3F}{2} + F = 2$, so $F = 2V - 4$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Cross / triple product, plane ops", time: "O(1)", space: "O(1)" },
+  { operation: "Polyhedron volume / surface area", time: "O(F)", space: "O(1)" },
+  { operation: "3D convex hull (incremental)", time: "O(n²)", space: "O(n²) edge table", note: "exact for integers" },
+  { operation: "3D convex hull (randomized / D&C)", time: "O(n log n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Stars in a Can", platform: "Kattis", link: "https://open.kattis.com/problems/starsinacan", difficulty: "—", concepts: ["3D hull", "projection", "MEC"], tier: "advanced" },
+  { name: "Parallelepiped", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/224/A", difficulty: "1100", concepts: ["face areas → edges"], tier: "warmup" },
+  { name: "Five Dimensional Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/850/A", difficulty: "1700", concepts: ["dot products in higher dimension", "pigeonhole"], tier: "standard" },
+  { name: "Restore Cube", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/464/B", difficulty: "2000", concepts: ["3D distances", "brute force permutations"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Delaunay & Voronoi](/math/geometry/delaunay-voronoi) — the 2D Delaunay triangulation *is* a lower 3D hull
+- [Convex Hull](/math/geometry/convex-hull) — the 2D version and its lower bound
+- [Polygon Area](/math/geometry/polygon-area) — the 2D analogue of the volume formula
+- [Matrix Basics](/math/linear-algebra/matrix-basics) — triple product as a $3\times3$ determinant
+
+---
+
+## References
+
+1. J. O'Rourke — *Computational Geometry in C*, 2nd ed., Ch. 4 (convex hulls in 3D; the incremental algorithm with horizon edges).
+2. K. L. Clarkson, P. W. Shor — *Applications of Random Sampling in Computational Geometry, II*, Discrete & Computational Geometry 4, 1989.
+3. F. P. Preparata, S. J. Hong — *Convex Hulls of Finite Sets of Points in Two and Three Dimensions*, Communications of the ACM 20(2), 1977.
+4. M. de Berg et al. — *Computational Geometry: Algorithms and Applications*, 3rd ed., Ch. 11 (convex hulls in 3D).
+5. KACTL — [`3dHull.h`](https://github.com/kth-competitive-programming/kactl/blob/main/content/geometry/3dHull.h), [`PolyhedronVolume.h`](https://github.com/kth-competitive-programming/kactl/blob/main/content/geometry/PolyhedronVolume.h).

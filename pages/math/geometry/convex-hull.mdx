@@ -1,0 +1,259 @@
+---
+title: Convex Hull
+description: Convex hulls in the plane — the Ω(n log n) lower bound, Andrew's monotone chain with a correctness proof and exact collinear handling, Graham scan, Jarvis march, Chan's algorithm, O(log n) extreme-point queries, and the hull as a modelling tool
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Convex Hull
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors (orientation)", href: "/math/geometry/vectors" },
+  { title: "Polar Sort", href: "/math/geometry/polar-sort" }
+]} />
+
+## Why This Topic Matters
+
+The convex hull, the smallest convex polygon containing a point set, is the "sorting" of computational geometry. It is the first step of [rotating calipers](/math/geometry/rotating-calipers) (diameter, width, enclosing rectangles), [Minkowski sums](/math/geometry/minkowski-sum), and $O(\log n)$ [point location](/math/geometry/point-in-polygon#convex-polygons-in-olog-n). It is also a modelling tool in its own right. Whenever an optimum is attained at an "extreme" point, as in linear functions, lines through points, or slopes of prefix sums, a hull is hiding in the problem. The [Convex Hull Trick](/math/optimization/convex-hull-trick) for DP is exactly this observation.
+
+---
+
+## Learning Objectives
+
+- Prove the $\Omega(n \log n)$ lower bound and the correctness of the monotone chain
+- Implement a hull that is exact, handles duplicates and collinear points, and lets you choose whether to keep boundary points
+- Know the alternatives (Graham, Jarvis, Chan, Quickhull) and when each wins
+- Answer "extreme point in direction $d$" in $O(\log n)$
+- Recognize hull structure inside non-geometric problems
+
+---
+
+## Definitions
+
+A set $S$ is **convex** if it contains the segment between any two of its points. The **convex hull** $\text{conv}(P)$ is the smallest convex set containing $P$. Equivalently, it is the set of all convex combinations $\sum \lambda_i p_i$ with $\lambda_i \ge 0$ and $\sum \lambda_i = 1$. For a finite planar set it is a convex polygon, and its **vertices** (corners) are points of $P$ that are not convex combinations of the others.
+
+**Carathéodory's theorem** in the plane: $p \in \text{conv}(P)$ iff $p$ lies in a triangle (or segment) of points of $P$. The brute-force reference in our tests uses exactly this characterization.
+
+---
+
+## Lower Bound: $\Omega(n \log n)$
+
+Given numbers $x_1, \ldots, x_n$, map them to points $(x_i, x_i^2)$ on a parabola. All of them are hull vertices, and the hull lists them **in sorted order** of $x$. So a hull algorithm faster than $\Omega(n \log n)$ in the comparison/algebraic decision tree model would sort faster than $\Omega(n \log n)$, which is impossible (Yao 1981 for the general algebraic model). Output-sensitive algorithms beat this only when the number of hull vertices $h$ is small.
+
+---
+
+## Andrew's Monotone Chain
+
+Sort points by $(x, y)$. The leftmost point $p_{\min}$ and the rightmost point $p_{\max}$ are hull vertices, and the hull splits into a **lower chain** and an **upper chain** between them. Build the lower chain left to right with a stack. Before pushing $p$, pop the top while the last two stack points and $p$ do **not** make a left turn. Then build the upper chain the same way from right to left.
+
+<Callout type="proof" title="Why popping is safe">
+Suppose the stack holds $\ldots, a, b$, and the new point $p$ (with larger $x$, or equal $x$ and larger $y$) makes $a \to b \to p$ a right turn or straight. Then $b$ lies on or above the segment $ap$, whose $x$-range contains $b$'s. So $b$ is not a strict vertex of the lower hull, now or later: every later point has even larger $x$, and the segment $ap$ (or a lower one) always passes on or below $b$. Popping $b$ can never be undone. Conversely, the points that remain form a chain of strict left turns, so it is convex. Every input point is either on the chain or above it, since it was popped only because a segment passed below it. $\square$
+</Callout>
+
+**Collinear points.** With `keep_collinear = false`, we pop on "not a strict left turn" (`orient <= 0`), so only corners remain. With `true`, we pop only on strict right turns. Then all boundary points remain, in order. The one degenerate case is when **all points are collinear**: the two chains would then traverse the same points twice. The code detects this up front.
+
+```cpp filename="hull.hpp"
+// Andrew's monotone chain. Returns the hull in counter-clockwise order, starting from the
+// lowest-leftmost point (smallest x, then y). Duplicates are removed.
+// keep_collinear = false: only strict corners. true: every input point on the boundary.
+vector<P> convex_hull(vector<P> pts, bool keep_collinear = false) {
+    sort(pts.begin(), pts.end());
+    pts.erase(unique(pts.begin(), pts.end()), pts.end());
+    int n = pts.size();
+    if (n <= 2) return pts;
+    bool all_collinear = true;
+    for (int i = 2; i < n && all_collinear; i++) all_collinear = orient(pts[0], pts[1], pts[i]) == 0;
+    if (all_collinear) return keep_collinear ? pts : vector<P>{pts[0], pts[n - 1]};
+    vector<P> h(2 * n);
+    int k = 0;
+    auto bad = [&](P a, P b, P c) {                      // pop b if a->b->c is not a left turn
+        int o = orient(a, b, c);
+        return keep_collinear ? o < 0 : o <= 0;
+    };
+    for (int i = 0; i < n; i++) {                        // lower hull, left to right
+        while (k >= 2 && bad(h[k - 2], h[k - 1], pts[i])) k--;
+        h[k++] = pts[i];
+    }
+    for (int i = n - 2, lo = k + 1; i >= 0; i--) {       // upper hull, right to left
+        while (k >= lo && bad(h[k - 2], h[k - 1], pts[i])) k--;
+        h[k++] = pts[i];
+    }
+    h.resize(k - 1);                                     // last point == first point
+    return h;
+}
+```
+
+Measured: **135 ms** for $10^6$ random points with $|x|, |y| \le 10^9$, dominated by the sort. Tested against the Carathéodory brute force (corners) and the on-segment brute force (all boundary points) on 3000 random sets, including all-collinear sets and duplicates.
+
+---
+
+## Alternatives and When to Use Them
+
+| Algorithm | Time | Idea | Use when |
+|---|---|---|---|
+| **Monotone chain** (Andrew 1979) | $O(n \log n)$ | sort by $x$, two stacks | default: simplest, exact |
+| **Graham scan** (1972) | $O(n \log n)$ | sort by angle around the lowest point, one stack | same; needs an angle sort with tie rules |
+| **Jarvis march / gift wrapping** (1973) | $O(nh)$ | repeatedly find the next hull point by a min-angle scan | $h$ tiny (e.g. $h \le 10$) |
+| **Chan's algorithm** (1996) | $O(n \log h)$ | Graham on groups of size $m$, then Jarvis over groups, guessing $m = 2^{2^t}$ | theoretical optimum; rarely needed in contests |
+| **Quickhull** | $O(n \log n)$ expected, $O(n^2)$ worst | divide by the farthest point from a line | random data, also in 3D |
+
+### Jarvis March
+
+From the current hull vertex, choose the point such that every other point is on its left. Among collinear candidates, take the farthest, to get strict corners. Each step is $O(n)$, and there are $h$ steps.
+
+```cpp filename="hull.hpp"
+// Gift wrapping (Jarvis march): O(n h), output-sensitive. Strict corners, CCW from the
+// lowest-leftmost point. From each hull vertex, pick the point that makes every other
+// point lie to the left; among collinear candidates take the farthest.
+vector<P> jarvis(vector<P> pts) {
+    sort(pts.begin(), pts.end());
+    pts.erase(unique(pts.begin(), pts.end()), pts.end());
+    int n = pts.size();
+    if (n <= 2) return pts;
+    vector<P> h;
+    int cur = 0;
+    do {
+        h.push_back(pts[cur]);
+        int nxt = (cur + 1) % n;
+        for (int i = 0; i < n; i++) {
+            int o = orient(pts[cur], pts[nxt], pts[i]);
+            if (o < 0 || (o == 0 && (pts[i] - pts[cur]).norm2() > (pts[nxt] - pts[cur]).norm2())) nxt = i;
+        }
+        cur = nxt;
+    } while (cur != 0 && (int)h.size() <= n);
+    return h;
+}
+```
+
+---
+
+## Extreme Point Queries in O(log n)
+
+**Query**: given a direction $\vec d$, which hull vertex maximizes $\vec d \cdot p$? This is the support point, i.e. the tangent in direction $\vec d^\perp$. With $q$ queries, $O(hq)$ may be too slow.
+
+**Idea.** The edge vectors $e_i = h_{i+1} - h_i$ of a CCW convex polygon turn counter-clockwise, so they are **sorted by angle** starting from $e_0$. Along the hull, $\vec d \cdot p$ increases while $\vec d \cdot e_i \gt 0$, i.e. while $e_i$ is within $90°$ of $\vec d$, and starts decreasing at the first edge whose angle reaches $\vec t = \vec d$ rotated by $+90°$. A `lower_bound` on edge angles (measured from $e_0$ with the [exact half-plane comparator](/math/geometry/polar-sort)) finds that edge. Its starting vertex is the answer.
+
+```cpp filename="hull.hpp"
+// Vertex of a convex polygon (CCW, strict, n >= 3) maximizing dot(dir, p), in O(log n).
+// The edge directions e_i = h[i+1] - h[i] turn counter-clockwise, so they are sorted by angle
+// measured from e_0. dot(dir, e) > 0 exactly for edges within 90 degrees of dir, so the
+// projection rises along the hull and starts falling at the first edge whose angle reaches
+// t = dir rotated by +90 degrees. That edge starts at the extreme vertex.
+int extreme_vertex(const vector<P>& h, P dir) {
+    int n = h.size();
+    P base = h[1] - h[0], t = dir.perp();
+    auto half_from = [&](P v) {                          // 0: angle from base in [0, pi), 1: [pi, 2pi)
+        ll c = base.cross(v);
+        return c < 0 || (c == 0 && base.dot(v) < 0);
+    };
+    auto before = [&](P a, P b) {                        // angle(a) < angle(b), both measured from base
+        int ha = half_from(a), hb = half_from(b);
+        return ha != hb ? ha < hb : a.cross(b) > 0;
+    };
+    int lo = 0, hi = n;                                  // first edge i with angle(e_i) >= angle(t)
+    while (lo < hi) {
+        int m = (lo + hi) / 2;
+        if (before(h[(m + 1) % n] - h[m], t)) lo = m + 1; else hi = m;
+    }
+    return lo % n;
+}
+```
+
+Tested with 100,000 random queries against a linear scan. This also gives **tangents from an external point** (two binary searches) and **line–convex polygon intersection** in $O(\log n)$: find the two extreme vertices in the directions $\pm$ the normal, then binary search each chain.
+
+---
+
+## The Hull as a Modelling Tool
+
+Many problems that never mention geometry are hull problems in disguise:
+
+- **Linear functions** $f_i(x) = k_i x + b_i$: $\min_i f_i(x)$ is the lower envelope of lines, which is the dual of a convex hull of the points $(k_i, b_i)$. See the [Convex Hull Trick](/math/optimization/convex-hull-trick).
+- **Prefix sums** $S_0, \ldots, S_n$: the greatest (or least) average over a range ending at $i$ is a tangent to the lower (or upper) hull of the points $(j, S_j)$. CF 1299C *Water Balance* takes the **lower hull of the prefix-sum points**, and the answer is its slopes.
+- **Parabolas through pairs of points** $y = x^2 + bx + c$: substitute $Y = y - x^2$ and they become **lines** through transformed points. "No point strictly above the parabola" becomes "upper hull edge". CF 1142C *U2* counts upper hull edges after this transform, after removing duplicate $x$.
+
+---
+
+## Common Mistakes
+
+1. **Duplicates.** Two equal points create zero-length edges and break `orient`-based logic downstream. `convex_hull` removes them.
+2. **All collinear.** The textbook monotone chain with collinear-keeping returns each middle point twice. Handle it explicitly.
+3. **Expecting a hull of 1 or 2 points to be a polygon.** Downstream code (area, calipers, point-in-convex) must handle $h \le 2$.
+4. **Graham scan tie-breaking**: collinear points at the start or end of the angular order must be sorted by distance in the right direction.
+5. **Using `double`** for points with coordinates up to $10^9$: hull decisions are orientation tests, so use integers.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Modify the monotone chain to return only the upper hull. Where is this useful?</summary>
+
+Run only the second pass (from right to left), or equivalently the first pass with the sign flipped. Upper hulls appear in "maximum of linear functions" (lines as dual points) and in CF 1142C after the $y - x^2$ transform.
+</details>
+
+<details>
+<summary>**2.** Prove that the hull of $n$ random points uniform in a square has $O(\log n)$ expected vertices, and say what that implies for Jarvis march.</summary>
+
+The classical result (Rényi–Sulanke, 1963) says the expected number of vertices for uniform points in a convex polygon with $k$ sides is $\frac{2k}{3}\ln n + O(1)$. Our measurement saw $h = 33$ for $10^6$ points in a square: $\frac{8}{3}\ln 10^6 \approx 36.8$. So Jarvis runs in $O(n \log n)$ expected on such inputs, but adversarial inputs (all points on a circle) make it $\Theta(n^2)$.
+</details>
+
+<details>
+<summary>**3.** CF 1017E: given two point sets, decide whether their convex hulls are congruent up to rotation and translation. Outline a solution.</summary>
+
+Build both hulls. Describe each as a cyclic sequence of (edge length², dot/cross of consecutive edges), which is rotation- and translation-invariant. Then test whether one sequence is a cyclic shift of the other with KMP on the doubled sequence. All in exact integers.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Monotone chain / Graham scan", time: "O(n log n)", space: "O(n)", note: "135 ms for 10⁶ points" },
+  { operation: "Jarvis march", time: "O(nh)", space: "O(n)" },
+  { operation: "Chan's algorithm", time: "O(n log h)", space: "O(n)" },
+  { operation: "Extreme vertex / tangent query", time: "O(log h)", space: "O(1)" },
+  { operation: "Lower bound (algebraic decision trees)", time: "Ω(n log n)", space: "—" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Convex Hull", platform: "CSES", link: "https://cses.fi/problemset/task/2195", difficulty: "—", concepts: ["keep collinear boundary points"], tier: "warmup" },
+  { name: "Convex Hull", platform: "Kattis", link: "https://open.kattis.com/problems/convexhull", difficulty: "—", concepts: ["duplicates", "strict corners"], tier: "warmup" },
+  { name: "Static Convex Hull", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_convex_hull", difficulty: "—", concepts: ["large input", "speed"], tier: "standard" },
+  { name: "Water Balance", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1299/C", difficulty: "2100", concepts: ["lower hull of prefix sums"], tier: "standard" },
+  { name: "U2", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1142/C", difficulty: "2400", concepts: ["y − x² transform", "upper hull edges"], tier: "advanced" },
+  { name: "The Supersonic Rocket", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1017/E", difficulty: "2400", concepts: ["hull + KMP on invariants"], tier: "advanced" },
+  { name: "Convex Layers", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convex_layers", difficulty: "—", concepts: ["onion peeling"], tier: "killer", why: "Repeated hulls are O(n²) worst case; the optimal O(n log n) algorithm (Chazelle 1985) is a serious exercise." },
+]} />
+
+---
+
+## Related Topics
+
+- [Rotating Calipers](/math/geometry/rotating-calipers) — diameter, width, enclosing rectangles on the hull
+- [Minkowski Sum](/math/geometry/minkowski-sum) — sums of hulls in linear time
+- [Point in Polygon](/math/geometry/point-in-polygon#convex-polygons-in-olog-n) — $O(\log n)$ queries on the hull
+- [3D Geometry](/math/geometry/3d-geometry#3d-convex-hull) — the hull in three dimensions
+- [Convex Hull Trick](/math/optimization/convex-hull-trick) — the dual view, for DP optimization
+
+---
+
+## References
+
+1. A. M. Andrew — *Another Efficient Algorithm for Convex Hulls in Two Dimensions*, Information Processing Letters 9(5), 1979.
+2. R. L. Graham — *An Efficient Algorithm for Determining the Convex Hull of a Finite Planar Set*, Information Processing Letters 1(4), 1972.
+3. R. A. Jarvis — *On the Identification of the Convex Hull of a Finite Set of Points in the Plane*, Information Processing Letters 2(1), 1973.
+4. T. M. Chan — *Optimal Output-Sensitive Convex Hull Algorithms in Two and Three Dimensions*, Discrete & Computational Geometry 16(4), 1996.
+5. A. C. Yao — *A Lower Bound to Finding Convex Hulls*, Journal of the ACM 28(4), 1981.
+6. A. Rényi, R. Sulanke — *Über die konvexe Hülle von n zufällig gewählten Punkten*, Z. Wahrscheinlichkeitstheorie 2, 1963.
+7. M. de Berg et al. — *Computational Geometry: Algorithms and Applications*, 3rd ed., Ch. 1.

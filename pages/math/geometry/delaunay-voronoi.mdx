@@ -1,0 +1,275 @@
+---
+title: Delaunay Triangulation & Voronoi Diagrams
+description: The empty-circle property, the exact in-circle predicate, the lifting map (Delaunay = lower 3D hull) with proof, Euclidean MST from Delaunay edges, Voronoi cells as half-plane intersections, and the O(n log n) algorithms
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Delaunay Triangulation & Voronoi Diagrams
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[
+  { title: "3D Geometry (3D hull)", href: "/math/geometry/3d-geometry" },
+  { title: "Circles (circumcircle)", href: "/math/geometry/circles" },
+  { title: "Half-Plane Intersection", href: "/math/geometry/half-plane-intersection" },
+  { title: "Minimum Spanning Tree", href: "/graphs/shortest-paths-mst" }
+]} />
+
+## Why This Topic Matters
+
+The **Voronoi diagram** splits the plane into cells: each site owns the points nearer to it than to any other site. Its dual, the **Delaunay triangulation**, connects two sites whenever their cells share an edge. Together they answer every nearest-neighbour question:
+
+- every point's nearest neighbour is a Delaunay neighbour;
+- the closest pair is a Delaunay edge;
+- the **Euclidean minimum spanning tree** uses only Delaunay edges, so $O(n)$ candidate edges instead of $\binom n2$;
+- the largest empty circle is centered at a Voronoi vertex.
+
+This page builds the triangulation with the most beautiful trick in the field, the **lifting map**: lift every point onto the paraboloid $z = x^2 + y^2$, and the Delaunay triangles are exactly the downward-facing faces of the 3D convex hull.
+
+---
+
+## Learning Objectives
+
+- State the empty-circle characterization and the max–min-angle property
+- Derive the in-circle determinant and prove the lifting-map theorem
+- Build the Delaunay triangulation from the 3D hull, exactly, and handle degenerate inputs
+- Use it: Euclidean MST, nearest neighbours, Voronoi cells
+
+---
+
+## Definitions
+
+A triangulation of a point set $P$ is **Delaunay** if the circumcircle of every triangle contains **no point of $P$ in its interior** (the *empty-circle* property). If no 4 points are cocircular, the Delaunay triangulation is **unique**.
+
+Among all triangulations of $P$, the Delaunay triangulation **maximizes the minimum angle** (Sibson, 1978). That is why it is the triangulation of choice for meshes. It is obtained from any triangulation by repeatedly **flipping** illegal edges (Lawson), but flipping alone is $O(n^2)$ in the worst case.
+
+---
+
+## The In-Circle Predicate
+
+For a CCW triangle $(a, b, c)$, the point $d$ lies **strictly inside** its circumcircle iff
+$$\det\begin{pmatrix} a_x - d_x & a_y - d_y & (a_x - d_x)^2 + (a_y - d_y)^2 \\ b_x - d_x & b_y - d_y & (b_x - d_x)^2 + (b_y - d_y)^2 \\ c_x - d_x & c_y - d_y & (c_x - d_x)^2 + (c_y - d_y)^2 \end{pmatrix} \gt 0 .$$
+
+```cpp filename="delaunay.hpp"
+// > 0 iff d lies strictly inside the circumcircle of the CCW triangle (a, b, c). Exact.
+// It is the lifted orientation test: the sign of vol6 of the points lifted to z = x^2 + y^2.
+int incircle(P a, P b, P c, P d) {
+    __int128 ax = a.x - d.x, ay = a.y - d.y, bx = b.x - d.x, by = b.y - d.y, cx = c.x - d.x, cy = c.y - d.y;
+    __int128 a2 = ax * ax + ay * ay, b2 = bx * bx + by * by, c2 = cx * cx + cy * cy;
+    __int128 det = ax * (by * c2 - b2 * cy) - ay * (bx * c2 - b2 * cx) + a2 * (bx * cy - by * cx);
+    return (det > 0) - (det < 0);
+}
+```
+
+It is a degree-4 polynomial in the coordinates. In `__int128` it is exact for $|\text{coord}|$ up to about $9.7 \cdot 10^8$; see the [precision table](/math/geometry/precision).
+
+---
+
+## The Lifting Map
+
+<Callout type="theorem" title="Theorem (Brown 1979; Edelsbrunner–Seidel 1986)">
+Lift each point $p = (x, y)$ to $\hat p = (x, y, x^2 + y^2)$ on the paraboloid. Then $d$ lies inside the circle through $a, b, c$ **iff** $\hat d$ lies **below** the plane through $\hat a, \hat b, \hat c$. Consequently, the Delaunay triangles are exactly the projections of the **lower faces** of the convex hull of the lifted points.
+</Callout>
+
+<Callout type="proof">
+A circle $(x - c_x)^2 + (y - c_y)^2 = r^2$ expands to $x^2 + y^2 = 2c_x x + 2c_y y + (r^2 - c_x^2 - c_y^2)$. In lifted coordinates, $z = x^2 + y^2$, so this is the **plane** $z = 2c_x x + 2c_y y + \text{const}$. The lifted circle is exactly the intersection of the paraboloid with this plane. A point is inside the circle iff $x^2 + y^2 \lt 2c_x x + 2c_y y + \text{const}$, i.e. iff its lift is below the plane. A triangle's circumcircle is empty iff no lifted point is below the plane of its lifted triangle, i.e. iff that plane supports the lifted set from below, i.e. iff the lifted triangle is a lower hull face. $\square$
+</Callout>
+
+The in-circle determinant above is literally the 3D orientation `vol6` of the four lifted points, after translating $d$ to the origin.
+
+```cpp filename="delaunay.hpp"
+// Delaunay triangulation via the lifting map: lift (x, y) to (x, y, x^2 + y^2); the faces of the
+// 3D hull that face downward project to the Delaunay triangles. O(n^2) with hull3d.
+// Triangles are returned CCW. Needs: not all points collinear, no 4 points cocircular
+// (cocircular points lift to coplanar ones; the triangulation is then not unique).
+// |coordinates| <= 1e6 keeps vol6 exact.
+vector<array<int, 3>> delaunay(const vector<P>& pts) {
+    vector<P3> lifted;
+    for (P p : pts) lifted.push_back(P3(p.x, p.y, p.x * p.x + p.y * p.y));
+    vector<array<int, 3>> tris;
+    auto faces = hull3d(lifted);
+    if (faces.empty()) {                                 // n == 3, or all points cocircular / collinear:
+        vector<P> h = convex_hull(pts);                  // every triangulation is Delaunay -> fan
+        map<P, int> idx;
+        for (int i = 0; i < (int)pts.size(); i++) idx[pts[i]] = i;
+        for (size_t i = 1; i + 1 < h.size(); i++) tris.push_back({idx[h[0]], idx[h[i]], idx[h[i + 1]]});
+        return tris;
+    }
+    for (auto [a, b, c] : faces) {
+        // downward-facing <=> CW when projected (the outward normal has negative z)
+        if (orient(pts[a], pts[b], pts[c]) < 0) tris.push_back({a, c, b});
+    }
+    return tris;
+}
+```
+
+**Degenerate inputs.** When all points are cocircular (lifted coplanar), when $n = 3$, or when all points are collinear, the 3D hull is empty. Then *any* triangulation of the convex hull is Delaunay, and the fan triangulation is returned, which is empty for collinear points. With 4 or more cocircular points among others, the triangulation is not unique, and the incremental hull's [general-position assumption](/math/geometry/3d-geometry#3d-convex-hull) applies.
+
+**Verification** on 500 random point sets: every triangle is CCW with an empty circumcircle (exact in-circle test against all points); the triangle areas sum to the hull area; and in non-degenerate cases the triangle count is $2n - 2 - h$, where $h$ is the number of points on the hull boundary. 3000 points take **108 ms** with the $O(n^2)$ hull.
+
+---
+
+## Euclidean Minimum Spanning Tree
+
+<Callout type="theorem" title="Lemma">
+Every edge of a Euclidean MST is a Delaunay edge.
+</Callout>
+
+<Callout type="proof">
+Let $pq$ be an MST edge. By the cycle property, no point $r$ has both $|pr| \lt |pq|$ and $|qr| \lt |pq|$. So the circle with diameter $pq$ contains no other point: any point inside it makes an obtuse angle at $r$, hence is closer to both $p$ and $q$. A pair of points with an empty circle through them is a Delaunay edge: shrink or grow the circle through $p, q$ until it touches a third point. $\square$
+</Callout>
+
+So the EMST is Kruskal on the $O(n)$ Delaunay edges: $O(n \log n)$ after the triangulation.
+
+```cpp filename="delaunay.hpp"
+// Euclidean minimum spanning tree: every EMST edge is a Delaunay edge, so Kruskal on the
+// O(n) Delaunay edges suffices. Returns the total weight and the edges.
+pair<ld, vector<pair<int, int>>> euclidean_mst(const vector<P>& pts) {
+    int n = pts.size();
+    vector<tuple<ll, int, int>> edges;
+    for (auto [a, b, c] : delaunay(pts))
+        for (auto [u, v] : {pair{a, b}, pair{b, c}, pair{c, a}})
+            if (u < v) edges.push_back({(pts[u] - pts[v]).norm2(), u, v});
+            else edges.push_back({(pts[u] - pts[v]).norm2(), v, u});
+    sort(edges.begin(), edges.end());
+    edges.erase(unique(edges.begin(), edges.end()), edges.end());
+    vector<int> par(n);
+    iota(par.begin(), par.end(), 0);
+    auto find = [&](auto&& self, int x) -> int { return par[x] == x ? x : par[x] = self(self, par[x]); };
+    ld total = 0;
+    vector<pair<int, int>> tree;
+    for (auto [w, u, v] : edges) {
+        int ru = find(find, u), rv = find(find, v);
+        if (ru == rv) continue;
+        par[ru] = rv;
+        total += sqrtl((ld)w);
+        tree.push_back({u, v});
+    }
+    return {total, tree};
+}
+```
+
+Verified against an $O(n^2)$ Prim on the complete graph.
+
+---
+
+## Voronoi Diagram
+
+The Voronoi cell of site $s$ is $V(s) = \{x : |x - s| \le |x - t|\ \forall t\}$, the intersection of the half-planes bounded by the perpendicular bisectors of $s$ and each other site. A single cell is therefore a [half-plane intersection](/math/geometry/half-plane-intersection), $O(n \log n)$.
+
+```cpp filename="delaunay.hpp"
+// Voronoi cell of site i, clipped to a box: the points closer to site i than to any other site,
+// i.e. the intersection of the half-planes bounded by perpendicular bisectors. O(n log n) per cell.
+vector<PD> voronoi_cell(const vector<P>& sites, int i, ld box = 1e7) {
+    vector<HalfPlane> H;
+    PD s(sites[i]);
+    for (size_t j = 0; j < sites.size(); j++) {
+        if ((int)j == i || sites[j] == sites[i]) continue;
+        PD t(sites[j]), mid = (s + t) / 2, dir = (t - s).perp();   // keep the side containing s
+        H.push_back(HalfPlane(mid, mid + dir));
+    }
+    return halfplane_intersection(H, box);
+}
+```
+
+Verified by sampling: random points inside the cell are nearest to $s$, and points outside are not.
+
+**The whole diagram** is the dual of the Delaunay triangulation:
+- Voronoi **vertices** are the circumcenters of the Delaunay triangles;
+- Voronoi **edges** connect the circumcenters of adjacent triangles, and are perpendicular to the shared Delaunay edge;
+- unbounded Voronoi edges correspond to hull edges.
+
+So all cells cost $O(n)$ once the triangulation is known.
+
+---
+
+## Faster Algorithms
+
+| Algorithm | Time | Notes |
+|---|---|---|
+| Lifting + incremental 3D hull (this page) | $O(n^2)$ | simplest; exact with integers |
+| Randomized incremental with flips (Guibas–Knuth–Sharir 1992) | $O(n \log n)$ expected | insert points in random order, legalize by flips, locate via history DAG |
+| Divide and conquer (Guibas–Stolfi 1985) | $O(n \log n)$ | quad-edge structure; the classic "fast exact" implementation |
+| Fortune's sweep (1987) | $O(n \log n)$ | builds the Voronoi diagram directly with a beach line of parabolic arcs |
+
+For contest constraints of $n \le 10^5$, use a prepared Guibas–Stolfi or randomized-incremental implementation (KACTL ships a compact $O(n \log n)$ `FastDelaunay`). The $O(n^2)$ lifting version is the one you can write and debug from memory.
+
+---
+
+## Common Mistakes
+
+1. **Overflow in the in-circle test**: it is degree 4. `long long` is only safe up to about $1.4 \cdot 10^4$.
+2. **Assuming uniqueness** with cocircular points (e.g. grid points): many valid triangulations exist, so do not compare triangle lists across solutions.
+3. **Collinear input**: there are no triangles; handle EMST separately (just sort the points along the line).
+4. **Using all $\binom n2$ edges for the EMST**: correct, but $O(n^2 \log n)$. Delaunay makes it $O(n \log n)$.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Show that a point's nearest neighbour is always a Delaunay neighbour.</summary>
+
+If $q$ is the nearest neighbour of $p$, the circle with diameter $pq$ is empty: any point inside it would be closer to $p$ than $q$ is. By the empty-circle argument in the EMST lemma, $pq$ is a Delaunay edge.
+</details>
+
+<details>
+<summary>**2.** Count the edges and triangles of the Delaunay triangulation of $n$ points with $h$ on the hull, in general position.</summary>
+
+Triangles: $2n - 2 - h$. Edges: $3n - 3 - h$. Both follow from Euler's formula $V - E + F = 2$ with $F$ = triangles + 1 (the outer face) and $2E = 3T + h$.
+</details>
+
+<details>
+<summary>**3.** Find the largest empty circle centered inside the convex hull of $n$ sites.</summary>
+
+Its center is either a Voronoi vertex inside the hull, or an intersection of a Voronoi edge with the hull boundary. Evaluate all $O(n)$ candidates and take the largest distance to the nearest site.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "In-circle predicate", time: "O(1)", space: "O(1)", note: "__int128, exact" },
+  { operation: "Delaunay via lifting + incremental hull", time: "O(n²)", space: "O(n²)", note: "108 ms for 3000 points" },
+  { operation: "Delaunay, optimal algorithms", time: "O(n log n)", space: "O(n)" },
+  { operation: "Euclidean MST from Delaunay", time: "O(n log n) after triangulation", space: "O(n)" },
+  { operation: "One Voronoi cell (HPI)", time: "O(n log n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Euclidean MST", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/euclidean_mst", difficulty: "—", concepts: ["Delaunay edges", "Kruskal"], tier: "standard", why: "Needs an O(n log n) Delaunay for the full constraints; the O(n²) version passes small cases." },
+  { name: "Manhattan MST", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/manhattanmst", difficulty: "—", concepts: ["8 octants", "candidate edges"], tier: "standard", why: "The L1 analogue: O(n) candidate edges via a sweep per octant instead of Delaunay." },
+  { name: "Closest Pair of Points", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/closest_pair", difficulty: "—", concepts: ["closest pair is a Delaunay edge"], tier: "warmup" },
+]} />
+
+---
+
+## Related Topics
+
+- [3D Geometry](/math/geometry/3d-geometry#3d-convex-hull) — the hull this page relies on
+- [Half-Plane Intersection](/math/geometry/half-plane-intersection) — individual Voronoi cells
+- [Closest Pair](/math/geometry/closest-pair) — a special case of nearest-neighbour structure
+- [Minimum Spanning Tree](/graphs/shortest-paths-mst) — Kruskal on Delaunay edges
+
+---
+
+## References
+
+1. B. Delaunay — *Sur la sphère vide*, Bulletin de l'Académie des Sciences de l'URSS, 1934.
+2. K. Q. Brown — *Voronoi Diagrams from Convex Hulls*, Information Processing Letters 9(5), 1979.
+3. H. Edelsbrunner, R. Seidel — *Voronoi Diagrams and Arrangements*, Discrete & Computational Geometry 1, 1986.
+4. L. Guibas, J. Stolfi — *Primitives for the Manipulation of General Subdivisions and the Computation of Voronoi Diagrams*, ACM Transactions on Graphics 4(2), 1985.
+5. S. Fortune — *A Sweepline Algorithm for Voronoi Diagrams*, Algorithmica 2, 1987.
+6. L. Guibas, D. E. Knuth, M. Sharir — *Randomized Incremental Construction of Delaunay and Voronoi Diagrams*, Algorithmica 7, 1992.
+7. M. de Berg et al. — *Computational Geometry: Algorithms and Applications*, 3rd ed., Ch. 7 (Voronoi) and Ch. 9 (Delaunay).

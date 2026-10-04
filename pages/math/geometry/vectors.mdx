@@ -1,0 +1,299 @@
+---
+title: Vectors, Dot & Cross Products
+description: The algebra every geometry algorithm is built from — the point type, dot and cross products with their geometric meaning, the orientation predicate, rotations, projections, distances and line intersection, all derived and exact where possible
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Vectors, Dot & Cross Products
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Integer Overflow & Precision", href: "/math/foundations/integer-overflow" }
+]} />
+
+## Why This Topic Matters
+
+Almost every computational-geometry algorithm in contests can be built from just **two products**, the dot product and the cross product, plus a sign test. That covers convex hulls, point-in-polygon, half-plane intersection, rotating calipers and Delaunay triangulation. When the inputs are integers, both products are *exact integers*, so most of geometry can be done with no floating point at all.
+
+This page fixes the point type used by the whole section and derives every primitive from scratch, so that you can rebuild any of them during a contest.
+
+**Contest relevance**: every geometry problem, from Div. 2 B (“is the point left of the line?”) to ICPC world-finals geometry.
+
+---
+
+## Learning Objectives
+
+- Know the algebraic definitions *and* the geometric meanings of dot and cross products
+- Use the orientation predicate as the single building block for "left/right/collinear"
+- Derive projection, reflection, distance and line-intersection formulas yourself
+- Know exactly when integer arithmetic stays exact, and when you must switch to floating point
+
+---
+
+## The Point Type
+
+One templated struct serves both worlds. `Pt<ll>` is for exact integer predicates, and `Pt<ld>` (long double) is for anything that creates new coordinates, such as intersections, rotations and circles.
+
+```cpp filename="geo.hpp"
+#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+using ld = long double;
+
+// Sign of x: exact for integer types, with a tolerance for floating types.
+template <class T> int sgn(T x) {
+    if constexpr (is_floating_point_v<T>) {
+        const T EPS = 1e-9;
+        return x < -EPS ? -1 : x > EPS;
+    } else {
+        return (x > 0) - (x < 0);
+    }
+}
+
+template <class T> struct Pt {
+    T x{}, y{};
+    Pt() {}
+    Pt(T x_, T y_) : x(x_), y(y_) {}
+    template <class U> explicit Pt(const Pt<U>& p) : x(p.x), y(p.y) {}
+    Pt operator+(Pt o) const { return {x + o.x, y + o.y}; }
+    Pt operator-(Pt o) const { return {x - o.x, y - o.y}; }
+    Pt operator*(T k) const { return {x * k, y * k}; }
+    Pt operator/(T k) const { return {x / k, y / k}; }
+    Pt operator-() const { return {-x, -y}; }
+    bool operator==(Pt o) const { return x == o.x && y == o.y; }
+    bool operator!=(Pt o) const { return !(*this == o); }
+    bool operator<(Pt o) const { return tie(x, y) < tie(o.x, o.y); }
+    T dot(Pt o) const { return x * o.x + y * o.y; }
+    T cross(Pt o) const { return x * o.y - y * o.x; }
+    T cross(Pt a, Pt b) const { return (a - *this).cross(b - *this); }  // (a-this) x (b-this)
+    T norm2() const { return x * x + y * y; }
+    ld norm() const { return sqrtl((ld)norm2()); }
+    ld arg() const { return atan2l((ld)y, (ld)x); }                    // angle in (-pi, pi]
+    Pt perp() const { return {-y, x}; }                                // rotate +90 degrees
+};
+using P = Pt<ll>;   // exact: |coordinates| <= 1e9 keeps every cross product below 9.2e18
+using PD = Pt<ld>;  // floating: intersections, rotations, circles
+
+// +1 if c is left of the directed line a->b (counter-clockwise turn), -1 if right, 0 if collinear.
+template <class T> int orient(Pt<T> a, Pt<T> b, Pt<T> c) { return sgn(a.cross(b, c)); }
+```
+
+<Callout type="info" title="Why a template">
+Predicates on integer input (orientation, on-segment, point in polygon, convex hull) never need to divide, so `Pt<ll>` computes them **exactly**. Constructions (intersection points, projections) produce rational or irrational coordinates, so they use `Pt<ld>`. `sgn` picks the right comparison automatically: exact for integers, $\pm 10^{-9}$ tolerance for floating types. See [Precision & Robustness](/math/geometry/precision) for how to choose that tolerance.
+</Callout>
+
+---
+
+## The Dot Product
+
+$$\vec a \cdot \vec b = a_x b_x + a_y b_y = |\vec a|\,|\vec b| \cos\theta ,$$
+
+where $\theta$ is the angle between the vectors. The second form follows from the law of cosines applied to the triangle $\vec a, \vec b, \vec a - \vec b$:
+$|\vec a - \vec b|^2 = |\vec a|^2 + |\vec b|^2 - 2|\vec a||\vec b|\cos\theta$. Expanding the left side gives $|\vec a|^2 + |\vec b|^2 - 2\,\vec a \cdot \vec b$.
+
+What you use it for:
+
+| Question | Test |
+|---|---|
+| Is the angle acute / right / obtuse? | $\text{sgn}(\vec a \cdot \vec b) = +1 / 0 / -1$ |
+| Length of $\vec a$ | $\sqrt{\vec a \cdot \vec a}$; compare **squared** lengths to stay exact |
+| Signed length of the projection of $\vec b$ onto $\vec a$ | $(\vec a \cdot \vec b) / |\vec a|$ |
+| Is $p$ "between" $a$ and $b$ along the line? | $(a - p)\cdot(b - p) \le 0$ |
+
+---
+
+## The Cross Product
+
+In 2D the cross product is a scalar, the $z$-component of the 3D cross product:
+
+$$\vec a \times \vec b = a_x b_y - a_y b_x = |\vec a|\,|\vec b| \sin\theta ,$$
+
+where $\theta$ is the **signed** angle from $\vec a$ to $\vec b$ (positive counter-clockwise). Three facts make it the workhorse of the field:
+
+1. **Signed area.** $|\vec a \times \vec b|$ is the area of the parallelogram spanned by $\vec a$ and $\vec b$, so a triangle has area $\tfrac12|\vec a \times \vec b|$. (The base is $|\vec a|$ and the height is $|\vec b||\sin\theta|$.)
+2. **Orientation.** The sign tells you whether $\vec b$ is counter-clockwise (+) or clockwise (−) from $\vec a$, or parallel (0).
+3. **Anti-symmetry.** $\vec a \times \vec b = -\,\vec b \times \vec a$ and $\vec a \times \vec a = 0$.
+
+### The Orientation Predicate
+
+For three points, $\text{orient}(a, b, c) = \text{sgn}\big((b - a) \times (c - a)\big)$ answers *"turning from $a \to b$ towards $c$, do we go left, right, or straight?"*
+
+<div className="not-prose my-6 flex justify-center">
+<svg viewBox="0 0 420 170" width="420" height="170" role="img" aria-label="Orientation: c1 left of a->b gives +1, c2 right gives -1, c3 on the line gives 0">
+  <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor"/></marker></defs>
+  <line x1="40" y1="120" x2="300" y2="70" stroke="currentColor" strokeWidth="2" markerEnd="url(#arr)"/>
+  <line x1="300" y1="70" x2="390" y2="52.7" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4"/>
+  <circle cx="40" cy="120" r="4" fill="currentColor"/><text x="22" y="140" fill="currentColor" fontSize="14">a</text>
+  <circle cx="300" cy="70" r="4" fill="currentColor"/><text x="292" y="92" fill="currentColor" fontSize="14">b</text>
+  <circle cx="190" cy="30" r="5" fill="#22c55e"/><text x="200" y="28" fill="#22c55e" fontSize="13">c₁: orient = +1 (left, CCW)</text>
+  <circle cx="200" cy="140" r="5" fill="#ef4444"/><text x="210" y="155" fill="#ef4444" fontSize="13">c₂: orient = −1 (right, CW)</text>
+  <circle cx="370" cy="56.5" r="5" fill="#eab308"/><text x="300" y="40" fill="#eab308" fontSize="13">c₃: 0</text>
+</svg>
+</div>
+
+Everything that follows reduces to this single predicate: the segment intersection test, convexity, hull construction, point-in-polygon and polar sorting.
+
+<Callout type="warning" title="Magnitude check (do this once per problem)">
+With $|x|, |y| \le C$, differences are up to $2C$ and a cross product up to $2 \cdot (2C)^2 = 8C^2$. For $C = 10^9$ that is $8 \cdot 10^{18} \lt 2^{63} \approx 9.22 \cdot 10^{18}$, so `long long` is **just** enough. For $C = 2 \cdot 10^9$ it overflows; use `orient128` from [Precision & Robustness](/math/geometry/precision#exact-predicates-beyond-1e9).
+</Callout>
+
+---
+
+## Rotations and Angles
+
+Rotating by angle $\alpha$ multiplies by the rotation matrix $\begin{pmatrix}\cos\alpha & -\sin\alpha\\ \sin\alpha & \cos\alpha\end{pmatrix}$. Rotating by $90°$ is exact and needs no trigonometry: $(x, y) \mapsto (-y, x)$, which is `perp()`.
+
+The signed angle from $\vec a$ to $\vec b$ is $\text{atan2}(\vec a \times \vec b,\ \vec a \cdot \vec b)$. This is more robust than $\arccos\!\big(\frac{\vec a \cdot \vec b}{|\vec a||\vec b|}\big)$, which loses precision near $0$ and $\pi$ and can produce NaN when rounding pushes the argument slightly outside $[-1, 1]$.
+
+```cpp filename="lines.hpp"
+PD rotate(PD p, ld a) { return {p.x * cosl(a) - p.y * sinl(a), p.x * sinl(a) + p.y * cosl(a)}; }
+PD unit(PD p) { return p / p.norm(); }
+// Signed angle from a to b in (-pi, pi]: positive if b is counter-clockwise from a.
+ld angle_between(PD a, PD b) { return atan2l(a.cross(b), a.dot(b)); }
+```
+
+---
+
+## Lines: Projection, Reflection, Distance
+
+Represent a line by two distinct points $a, b$ (direction $\vec d = b - a$). Other forms, $ax + by = c$ and point + normal, convert easily, but the two-point form works directly with the products above.
+
+**Projection** of $p$: the foot of the perpendicular is $a + \vec d \cdot t$ with $t = \frac{\vec d \cdot (p - a)}{\vec d \cdot \vec d}$. This $t$ makes $p - (a + t\vec d)$ orthogonal to $\vec d$; set the dot product to zero and solve for $t$.
+
+**Distance to the line** is the parallelogram height: $\dfrac{|\vec d \times (p - a)|}{|\vec d|}$.
+
+**Distance to the segment**: clamp $t$ to $[0, 1]$ and measure to the clamped point.
+
+```cpp filename="lines.hpp"
+// Orthogonal projection of p onto the line through a, b (a != b).
+PD project(PD a, PD b, PD p) {
+    PD d = b - a;
+    return a + d * (d.dot(p - a) / d.norm2());
+}
+PD reflect(PD a, PD b, PD p) { return project(a, b, p) * 2 - p; }
+// Distance from p to the infinite line ab, and to the closed segment ab.
+ld dist_line(PD a, PD b, PD p) { return fabsl((b - a).cross(p - a)) / (b - a).norm(); }
+ld dist_segment(PD a, PD b, PD p) {
+    if (a == b) return (p - a).norm();
+    ld t = clamp((p - a).dot(b - a) / (b - a).norm2(), (ld)0, (ld)1);
+    return (p - (a + (b - a) * t)).norm();
+}
+```
+
+---
+
+## Line Intersection
+
+Lines $a + t(b - a)$ and $c + s(d - c)$. Cross both sides of $a + t\,(b - a) = c + s\,(d - c)$ with $(d - c)$. The $s$ term vanishes because $(d - c) \times (d - c) = 0$:
+$$t\, (b - a) \times (d - c) = (c - a) \times (d - c) \;\Longrightarrow\; t = \frac{(c - a) \times (d - c)}{(b - a) \times (d - c)} .$$
+A zero denominator means the lines are parallel. They are the same line iff $c$ is collinear with $a, b$.
+
+```cpp filename="lines.hpp"
+// Lines ab and cd. Returns {1, point} for a unique intersection,
+// {0, _} for parallel distinct lines, {-1, _} for the same line.
+pair<int, PD> line_intersection(PD a, PD b, PD c, PD d) {
+    ld den = (b - a).cross(d - c);
+    if (sgn(den) == 0) return {orient(a, b, c) == 0 ? -1 : 0, PD()};
+    ld t = (c - a).cross(d - c) / den;
+    return {1, a + (b - a) * t};
+}
+```
+
+With integer input, the intersection is a **rational** point, $\frac{\text{integer}}{\text{integer}}$. When you must compare or deduplicate intersection points exactly, keep it as a fraction: see [exact intersection](/math/geometry/precision#exact-rational-intersection-points).
+
+---
+
+## Worked Example
+
+$a = (0, 0)$, $b = (4, 2)$, $c = (1, 3)$.
+
+- $(b - a) \times (c - a) = 4\cdot 3 - 2 \cdot 1 = 10 \gt 0$, so $c$ is **left** of $a \to b$, and the triangle $abc$ has area $5$.
+- $(b - a) \cdot (c - a) = 4 + 6 = 10 \gt 0$, so the angle at $a$ is acute.
+- Distance from $c$ to line $ab$: $10 / \sqrt{20} = \sqrt 5 \approx 2.236$.
+- Projection of $c$: $t = 10/20 = 0.5$, so the foot is $(2, 1)$. Check: $(1,3) - (2,1) = (-1, 2)$, and $(-1,2)\cdot(4,2) = 0$. ✓
+
+---
+
+## Common Mistakes
+
+1. **Comparing distances with `sqrt`.** Compare squared lengths instead; they are exact for integers.
+2. **`acos` of a slightly-out-of-range value**, which gives NaN. Use `atan2(cross, dot)`, or clamp.
+3. **Mixing up the argument order of `cross`.** `a.cross(b, c)` means $(b - a) \times (c - a)$. Swapping $b$ and $c$ flips the sign.
+4. **Overflow at $|C| \gt 10^9$.** Do the magnitude check above.
+5. **Dividing early.** Keep integer numerators as long as possible; divide once at the end.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Given three points, decide whether triangle $abc$ is acute, right or obtuse using only integer arithmetic.</summary>
+
+Check the sign of the dot product at each vertex: $(b - a)\cdot(c - a)$, $(a - b)\cdot(c - b)$ and $(a - c)\cdot(b - c)$. If any is $0$ the triangle is right; if any is negative it is obtuse; otherwise it is acute. At most one can be $\le 0$ in a non-degenerate triangle.
+</details>
+
+<details>
+<summary>**2.** Show that $\vec a \times \vec b = 0$ does not imply $\vec a$ and $\vec b$ point the same way. How do you test "same direction"?</summary>
+
+$(1, 0) \times (-1, 0) = 0$, yet the vectors are opposite. The test for same direction is cross $= 0$ **and** dot $\gt 0$. This exact pair of conditions shows up in polar sorting and in point-on-segment tests.
+</details>
+
+<details>
+<summary>**3.** Derive the reflection of $p$ across line $ab$ without trigonometry.</summary>
+
+Let $q$ be the projection of $p$. The reflection is the point on the other side at the same distance: $p' = q + (q - p) = 2q - p$. That is `reflect`.
+</details>
+
+<details>
+<summary>**4.** For $|x|, |y| \le 10^9$, which of these overflow 64-bit integers: dot product, cross product, squared distance, the product of two cross products?</summary>
+
+The dot product, cross product and squared distance are each at most $8 \cdot 10^{18}$ and fit. The product of two cross products is up to $6.4 \cdot 10^{37}$ and overflows. It appears, for example, in exact comparisons of two intersection parameters, and needs `__int128`.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "dot, cross, orientation", time: "O(1)", space: "O(1)", note: "exact for |coord| ≤ 1e9 in long long" },
+  { operation: "projection, reflection, distance", time: "O(1)", space: "O(1)", note: "floating" },
+  { operation: "line intersection", time: "O(1)", space: "O(1)", note: "rational result" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Point Location Test", platform: "CSES", link: "https://cses.fi/problemset/task/2189", difficulty: "—", concepts: ["orientation"], tier: "warmup" },
+  { name: "Triangle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/6/A", difficulty: "900", concepts: ["triangle inequality", "degenerate"], tier: "warmup" },
+  { name: "Han Solo and Lazer Gun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/514/B", difficulty: "1400", concepts: ["normalize directions", "gcd"], tier: "standard", trick: "Count distinct directions from the gun: divide (dx, dy) by gcd and fix the sign." },
+  { name: "Line Segment Distance", platform: "Kattis", link: "https://open.kattis.com/problems/segmentdistance", difficulty: "—", concepts: ["point–segment distance"], tier: "standard" },
+  { name: "Maximum Number of Colinear Points", platform: "Kattis", link: "https://open.kattis.com/problems/maxcolinear", difficulty: "—", concepts: ["normalized directions", "hashing"], tier: "standard" },
+  { name: "Pair Of Lines", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/961/D", difficulty: "2000", concepts: ["collinearity", "pigeonhole"], tier: "advanced", trick: "Among any 3 points two lie on the same line; try the 3 candidate lines." },
+]} />
+
+---
+
+## Related Topics
+
+- [Precision & Robustness](/math/geometry/precision) — when exactness breaks and what to do then
+- [Polar Sort](/math/geometry/polar-sort) — ordering vectors by angle without `atan2`
+- [Segment Intersection](/math/geometry/segment-intersection) — the first algorithm built from `orient`
+- [3D Geometry](/math/geometry/3d-geometry) — the cross product becomes a vector
+
+---
+
+## References
+
+1. M. de Berg, O. Cheong, M. van Kreveld, M. Overmars — *Computational Geometry: Algorithms and Applications*, 3rd ed., Springer, 2008, Ch. 1.
+2. J. O'Rourke — *Computational Geometry in C*, 2nd ed., Cambridge University Press, 1998, Ch. 1 (area and orientation primitives).
+3. V. Lecomte — *Handbook of Geometry for Competitive Programmers*, 2018. The point-struct-with-products style used here.
+4. KACTL — [`Point.h`](https://github.com/kth-competitive-programming/kactl/blob/main/content/geometry/Point.h).

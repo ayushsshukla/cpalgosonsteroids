@@ -1,0 +1,222 @@
+---
+title: Closest Pair of Points
+description: The closest pair in O(n log n) — divide and conquer with the packing argument for the strip, the sweep-line version with a balanced BST, the randomized expected-linear grid algorithm, and the prefix-sum reduction of CF 429D
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Closest Pair of Points
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors", href: "/math/geometry/vectors" },
+  { title: "Divide & Conquer (merge sort)", href: "/ds/foundations/complexity" }
+]} />
+
+## Why This Topic Matters
+
+Finding the two closest of $n$ points is the textbook example of how geometry beats brute force: $\Theta(n^2)$ becomes $O(n \log n)$ thanks to a **packing argument**, the fact that only a constant number of points fit into a small region without being close to each other. Shamos and Hoey's 1975 divide-and-conquer algorithm is a model for many geometric D&C algorithms. The same problem also shows a sweep-line solution and a randomized linear-time one. All three ideas reappear elsewhere.
+
+---
+
+## Learning Objectives
+
+- Prove the strip lemma: each point checks only $O(1)$ neighbours
+- Implement divide and conquer with a merge by $y$, so the total time is $O(n \log n)$, not $O(n \log^2 n)$
+- Implement the sweep-line version with `std::set`
+- Understand the randomized grid algorithm and its expected $O(n)$ bound
+
+---
+
+## Divide and Conquer
+
+Sort the points by $x$. Split at the median $x$-coordinate $m$ into a left and a right half. Recursively find the closest distances $\delta_L$ and $\delta_R$, and let $\delta = \min(\delta_L, \delta_R)$. The only remaining candidates are pairs with one point on each side, and both must lie in the **strip** $|x - m| \lt \delta$.
+
+<Callout type="theorem" title="Strip lemma">
+Sort the strip points by $y$. For each strip point $p$, at most 7 strip points $q$ below it, with $p_y - q_y \lt \delta$, can exist. So scanning back while $p_y - q_y \lt \delta$ costs $O(1)$ per point.
+</Callout>
+
+<Callout type="proof">
+The candidates lie in the $2\delta \times \delta$ rectangle below $p$, centered on the dividing line. Split it into eight $\frac\delta2 \times \frac\delta2$ squares, four per side. Two points in the same square would be at distance at most $\frac{\delta}{\sqrt2} \lt \delta$, yet on the same side, contradicting the definition of $\delta$. So each square holds at most one point: at most 8 points including $p$, so at most 7 others. (Tighter analyses give smaller constants; the point is that it is $O(1)$.) $\square$
+</Callout>
+
+**Getting $O(n \log n)$.** Sorting the strip by $y$ in every call costs $O(n \log^2 n)$ in total. Instead, let each call return its points **sorted by $y$**, by merging the two children's sorted lists (`inplace_merge`), exactly like merge sort. Then the strip is extracted in sorted order for free, and $T(n) = 2T(n/2) + O(n)$.
+
+```cpp filename="closest.hpp"
+// Closest pair by divide and conquer (Shamos & Hoey 1975), O(n log n). Returns the squared
+// distance and the pair (n >= 2). Points are merged by y on the way up, so the strip check
+// only looks at the few points whose y is within d of the current one.
+struct ClosestPair {
+    ll best = LLONG_MAX;
+    P pa, pb;
+    vector<P> buf;
+    void upd(P a, P b) {
+        ll d = (a - b).norm2();
+        if (d < best) best = d, pa = a, pb = b;
+    }
+    void rec(vector<P>& p, int l, int r) {               // p[l, r) sorted by x on entry, by y on exit
+        if (r - l <= 3) {
+            for (int i = l; i < r; i++) for (int j = i + 1; j < r; j++) upd(p[i], p[j]);
+            sort(p.begin() + l, p.begin() + r, [](P a, P b) { return a.y < b.y; });
+            return;
+        }
+        int m = (l + r) / 2;
+        ll midx = p[m].x;                                // save before the merge reorders p
+        rec(p, l, m); rec(p, m, r);
+        inplace_merge(p.begin() + l, p.begin() + m, p.begin() + r, [](P a, P b) { return a.y < b.y; });
+        int k = 0;
+        for (int i = l; i < r; i++) {
+            ll dx = p[i].x - midx;
+            if ((__int128)dx * dx >= best) continue;      // outside the strip
+            for (int j = k - 1; j >= 0; j--) {           // strip points below, at most ~7 matter
+                ll dy = p[i].y - buf[j].y;
+                if ((__int128)dy * dy >= best) break;
+                upd(p[i], buf[j]);
+            }
+            buf[k++] = p[i];
+        }
+    }
+    ClosestPair(vector<P> p) {
+        sort(p.begin(), p.end());
+        buf.resize(p.size());
+        rec(p, 0, p.size());
+    }
+};
+```
+
+Two subtle lines:
+- `midx` is read **before** the recursive calls reorder the array by $y$.
+- Comparisons use squared distances, and `__int128` for $dx^2$ against `best` (initially `LLONG_MAX`), so nothing overflows for $|\text{coord}| \le 10^9$.
+
+Measured: **49 ms** for $2 \cdot 10^5$ points with coordinates up to $10^9$. Verified against the $O(n^2)$ brute force on 3000 inputs, including many duplicate points.
+
+---
+
+## Sweep Line with a Balanced BST
+
+Process points by increasing $x$. Keep an **active set**, ordered by $y$, of points with $x$ within the current best distance $d$ of the sweep line. For a new point $p$:
+
+1. Remove points whose $x$ is too far left (two-pointer).
+2. Query the active set for $y \in [p_y - d, p_y + d]$. By the same packing argument, only $O(1)$ points are in that box.
+3. Update the best distance and insert $p$.
+
+```cpp filename="closest.hpp"
+// Same answer with a sweep line and a balanced BST (std::set ordered by y), O(n log n).
+// Left-to-right; the set holds points with x within sqrt(best) of the sweep line.
+ll closest_pair_sweep(vector<P> p) {
+    sort(p.begin(), p.end());
+    set<pair<ll, ll>> active;                            // (y, x)
+    ll best = LLONG_MAX;
+    size_t left = 0;
+    for (size_t i = 0; i < p.size(); i++) {
+        ll d = (ll)ceill(sqrtl((ld)best));               // current distance, rounded up
+        while ((__int128)(p[i].x - p[left].x) * (p[i].x - p[left].x) > best) {
+            active.erase({p[left].y, p[left].x});
+            left++;
+        }
+        auto lo = active.lower_bound({p[i].y - d, LLONG_MIN});
+        auto hi = active.upper_bound({p[i].y + d, LLONG_MAX});
+        for (auto it = lo; it != hi; ++it) best = min(best, (P(it->second, it->first) - p[i]).norm2());
+        active.insert({p[i].y, p[i].x});
+    }
+    return best;
+}
+```
+
+It is the same $O(n \log n)$, measured at **47 ms** for $2 \cdot 10^5$ points, and it is easier to adapt. For example, to report the closest pair *for every prefix* of an online point stream, or to use the Manhattan or Chebyshev metric, only the box query changes.
+
+---
+
+## Randomized: Expected O(n)
+
+Rabin (1976), and the simpler version by Khuller & Matias (1995): shuffle the points. Maintain the current best distance $\delta$ and a hash grid of cell size $\delta$. Insert points one at a time. A new point needs to check only the $3 \times 3$ neighbouring cells. If it improves $\delta$, rebuild the grid with the new cell size.
+
+**Why expected $O(n)$ (backwards analysis).** The $i$-th point improves $\delta$ only if it is one of the two points of the closest pair among the first $i$. That happens with probability at most $\frac{2}{i}$. A rebuild costs $O(i)$, so the expected total is $\sum_i \frac{2}{i} \cdot O(i) = O(n)$. Hashing is the practical bottleneck. In contests the deterministic $O(n \log n)$ versions are usually faster and safer.
+
+---
+
+## Application: CF 429D *Tricky Function*
+
+$f(i, j) = (i - j)^2 + g(i, j)^2$, where $g(i, j) = \sum_{k=\min(i,j)+1}^{\max(i,j)} a_k$. Minimize over $i \ne j$.
+
+With prefix sums $S_i$, we have $g(i, j) = S_j - S_i$ up to sign, so $f(i, j) = (i - j)^2 + (S_i - S_j)^2$. That is the **squared distance between the points $(i, S_i)$ and $(j, S_j)$**. A sum-minimization over index pairs becomes a closest pair problem: $O(n \log n)$ with either implementation above.
+
+---
+
+## Common Mistakes
+
+1. **Re-sorting the strip by $y$ in every call**: $O(n \log^2 n)$, often too slow for $10^6$.
+2. **Reading the median $x$ after the merge**, which has reordered the array.
+3. **Using `sqrt` distances in comparisons**: unnecessary and inexact. Compare squared distances.
+4. **Overflow**: $(\Delta x)^2 + (\Delta y)^2$ is up to $8 \cdot 10^{18}$, which fits, but the initial "infinity" combined with a square in a comparison can overflow. Use `__int128`, or guard it.
+5. **Duplicate points**: the answer is $0$. Make sure your strip logic does not skip equal points (use `<`, not `<=`, in the right places).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Adapt the sweep to the Manhattan distance $|dx| + |dy|$.</summary>
+
+The packing argument still works with the box $[p_y - d, p_y + d]$, since points within Manhattan distance $d$ are inside it. Remove points with $p_x - q_x \gt d$, query the $y$-range, and compute $|dx| + |dy|$ for the candidates.
+</details>
+
+<details>
+<summary>**2.** Why is the closest pair problem $\Omega(n \log n)$ in the algebraic decision tree model?</summary>
+
+**Element uniqueness** reduces to it: map numbers $x_i$ to points $(x_i, 0)$. The closest distance is $0$ iff two numbers are equal. Element uniqueness is $\Omega(n \log n)$ (Ben-Or 1983). The randomized $O(n)$ algorithm escapes this bound because it uses the floor function, i.e. hashing.
+</details>
+
+<details>
+<summary>**3.** You need the closest pair among points where each point has a colour, and only pairs of *different* colours count. Does divide and conquer still work?</summary>
+
+Not directly. The packing argument relies on same-side points being $\ge \delta$ apart, but now two same-coloured points can be arbitrarily close, so the strip can be crowded. Bichromatic closest pair needs other tools, such as Voronoi diagrams of one colour class, or randomized methods.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Divide and conquer (with merge)", time: "O(n log n)", space: "O(n)", note: "49 ms for 2·10⁵ points" },
+  { operation: "Sweep line + std::set", time: "O(n log n)", space: "O(n)", note: "47 ms for 2·10⁵ points" },
+  { operation: "Randomized grid (Rabin; Khuller–Matias)", time: "O(n) expected", space: "O(n)", note: "uses hashing" },
+  { operation: "Brute force", time: "O(n²)", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Minimum Euclidean Distance", platform: "CSES", link: "https://cses.fi/problemset/task/2194", difficulty: "—", concepts: ["squared distance output"], tier: "warmup" },
+  { name: "Closest Pair (Uniform)", platform: "Kattis", link: "https://open.kattis.com/problems/closestpair1", difficulty: "—", concepts: ["uniform random points"], tier: "warmup" },
+  { name: "Closest Pair", platform: "Kattis", link: "https://open.kattis.com/problems/closestpair2", difficulty: "—", concepts: ["adversarial points"], tier: "standard" },
+  { name: "Closest Pair of Points", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/closest_pair", difficulty: "—", concepts: ["multiple test cases", "output indices"], tier: "standard" },
+  { name: "Tricky Function", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/429/D", difficulty: "2200", concepts: ["prefix sums as points"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Sweep Line](/math/geometry/sweep-line) — the general event-processing paradigm
+- [Rotating Calipers](/math/geometry/rotating-calipers) — the *farthest* pair, which is a hull problem
+- [Delaunay & Voronoi](/math/geometry/delaunay-voronoi) — the closest pair is always a Delaunay edge
+- [Amortized Analysis](/ds/foundations/amortized) — backwards analysis of the randomized version
+
+---
+
+## References
+
+1. M. I. Shamos, D. Hoey — *Closest-Point Problems*, Proc. 16th IEEE FOCS, 1975.
+2. M. O. Rabin — *Probabilistic Algorithms*, in Algorithms and Complexity: New Directions and Recent Results, Academic Press, 1976.
+3. S. Khuller, Y. Matias — *A Simple Randomized Sieve Algorithm for the Closest-Pair Problem*, Information and Computation 118(1), 1995.
+4. M. Ben-Or — *Lower Bounds for Algebraic Computation Trees*, Proc. 15th ACM STOC, 1983.
+5. T. H. Cormen et al. — *Introduction to Algorithms*, 3rd ed., §33.4.

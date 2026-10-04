@@ -1,0 +1,207 @@
+---
+title: Polygon Area, Centroid & Cutting
+description: The shoelace formula derived three ways, orientation from the sign of the area, the centroid formula, convexity testing, and cutting a convex polygon by a line (Sutherland–Hodgman)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Polygon Area, Centroid & Cutting
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors, Dot & Cross Products", href: "/math/geometry/vectors" }
+]} />
+
+## Why This Topic Matters
+
+A polygon is just a cyclic list of vertices, and most of its properties come from one loop over its edges. The **shoelace formula** gives the area exactly (as twice an integer for integer vertices) *and* the orientation, through its sign. The same loop, weighted, gives the **centroid**. These are building blocks for [Pick's theorem](/math/geometry/pick-theorem), physics-style problems (balancing, rotating a rigid polygon), and checking the output of every other polygon algorithm.
+
+---
+
+## Learning Objectives
+
+- Derive the shoelace formula and understand why it works for *non-convex* simple polygons
+- Read the orientation (CW/CCW) off the sign of the area
+- Compute the centroid of a polygonal region, which is not the average of its vertices
+- Test convexity, and cut a convex polygon with a line
+
+---
+
+## The Shoelace Formula
+
+For a simple polygon $p_0, p_1, \ldots, p_{n-1}$ (indices mod $n$):
+$$2A = \sum_{i=0}^{n-1} p_i \times p_{i+1} = \sum_{i=0}^{n-1} (x_i\, y_{i+1} - x_{i+1}\, y_i).$$
+The result is **positive iff the vertices are listed counter-clockwise**.
+
+**Derivation 1 (triangle fan).** Pick any point $O$, the origin for instance. The signed area of triangle $O, p_i, p_{i+1}$ is $\frac12\, p_i \times p_{i+1}$. Summing over all edges, regions outside the polygon are covered once positively and once negatively, so they cancel. Regions inside are covered net once. This works even if $O$ is outside, and even for non-convex polygons.
+
+**Derivation 2 (trapezoids).** Each edge together with its projection onto the $x$-axis forms a trapezoid of signed area $\frac12 (x_i - x_{i+1})(y_i + y_{i+1})$. Edges going one way add, edges going back subtract, and the region between remains. Expanding gives the same sum; our test suite checks the two formulas against each other.
+
+**Derivation 3 (Green's theorem).** $A = \frac12 \oint (x\,dy - y\,dx)$, evaluated exactly on each straight edge. This view generalizes to curved boundaries; see [union of circles](/math/geometry/circles#area-of-a-union-of-circles).
+
+```cpp filename="polygon.hpp"
+// Twice the signed area (shoelace). Positive iff the vertices are in counter-clockwise order.
+template <class T> T area2(const vector<Pt<T>>& p) {
+    T s = 0;
+    for (size_t i = 0, n = p.size(); i < n; i++) s += p[i].cross(p[(i + 1) % n]);
+    return s;
+}
+ld perimeter(const vector<PD>& p) {
+    ld s = 0;
+    for (size_t i = 0, n = p.size(); i < n; i++) s += (p[(i + 1) % n] - p[i]).norm();
+    return s;
+}
+```
+
+<Callout type="tip" title="Keep it doubled">
+For integer vertices, `area2` is an exact integer. The true area is $\frac{\text{area2}}{2}$, a multiple of $\frac12$. Print it as `area2 / 2` and `.5` if odd; don't convert to floating point. Pick's theorem uses the doubled value directly.
+</Callout>
+
+---
+
+## The Centroid
+
+The centroid (center of mass of a uniform lamina) is **not** the average of the vertices. Squash many vertices onto one side of a square, and the vertex average moves while the region does not. Triangulate with the fan from the origin. Triangle $(0, p_i, p_{i+1})$ has centroid $\frac{p_i + p_{i+1}}{3}$ and signed area $\frac12 c_i$, where $c_i = p_i \times p_{i+1}$. The area-weighted average is
+$$C = \frac{\sum_i \frac{p_i + p_{i+1}}{3} \cdot \frac{c_i}{2}}{\sum_i \frac{c_i}{2}} = \frac{\sum_i (p_i + p_{i+1})\, c_i}{3 \sum_i c_i}.$$
+The signs take care of non-convex polygons, exactly as for the area.
+
+```cpp filename="polygon.hpp"
+// Centroid (center of mass) of a simple polygon with nonzero area:
+// C = sum (p_i + p_{i+1}) * cross_i / (3 * area2).
+PD centroid(const vector<PD>& p) {
+    PD c(0, 0);
+    ld a2 = 0;
+    for (size_t i = 0, n = p.size(); i < n; i++) {
+        ld cr = p[i].cross(p[(i + 1) % n]);
+        c = c + (p[i] + p[(i + 1) % n]) * cr;
+        a2 += cr;
+    }
+    return c / (3 * a2);
+}
+```
+
+Tested against a $400 \times 400$ grid integration on random simple polygons.
+
+<Callout type="info" title="Application: CF 975E Hag's Khashba">
+A polygon hangs from pins at two vertices. When one pin is removed, it rotates around the other until its centroid is directly below it. So each query is: compute the angle that puts the centroid under the pin, then rotate all positions. Keep the centroid and the vertices relative to it in `long double`, and **recompute from the original coordinates** rather than accumulating rotations, so errors don't build up over $2 \cdot 10^5$ queries.
+</Callout>
+
+---
+
+## Convexity Test
+
+A polygon is convex iff all consecutive turns have the same sign, ignoring zeros (collinear vertices). For a *simple* polygon, that is sufficient. A self-intersecting polygon, like a pentagram, can turn consistently and still not be convex, so check simplicity separately if that can happen.
+
+```cpp filename="polygon.hpp"
+// Is the polygon convex? Collinear consecutive vertices are allowed; orientation may be either.
+template <class T> bool is_convex(const vector<Pt<T>>& p) {
+    int n = p.size(), pos = 0, neg = 0;
+    for (int i = 0; i < n; i++) {
+        int o = orient(p[i], p[(i + 1) % n], p[(i + 2) % n]);
+        pos += o > 0, neg += o < 0;
+    }
+    return !(pos && neg);
+}
+```
+
+---
+
+## Cutting a Convex Polygon by a Line
+
+Keep the part of a convex polygon to the **left** of the directed line $a \to b$. Walk the edges. Keep each vertex on the left (or on the line). When an edge crosses the line, insert the crossing point. This is one step of **Sutherland–Hodgman** clipping (1974). Repeating it for each edge of a convex clip polygon intersects two convex polygons in $O(nm)$.
+
+```cpp filename="polygon.hpp"
+// Part of a convex polygon to the left of the directed line a->b (Sutherland-Hodgman, one clip).
+vector<PD> cut_convex(const vector<PD>& poly, PD a, PD b) {
+    vector<PD> res;
+    for (size_t i = 0, n = poly.size(); i < n; i++) {
+        PD cur = poly[i], nxt = poly[(i + 1) % n];
+        ld sc = (b - a).cross(cur - a), sn = (b - a).cross(nxt - a);
+        if (sgn(sc) >= 0) res.push_back(cur);
+        if (sgn(sc) * sgn(sn) < 0)                       // edge crosses the line
+            res.push_back(cur + (nxt - cur) * (sc / (sc - sn)));
+    }
+    return res;
+}
+```
+
+The crossing point is $\text{cur} + (\text{nxt} - \text{cur}) \cdot \frac{s_c}{s_c - s_n}$, where $s$ are the signed distances (cross products) of the two endpoints from the line. The test suite checks that the two sides' areas always add up to the original.
+
+---
+
+## Common Mistakes
+
+1. **Taking `abs` too early.** You lose the orientation, which other algorithms need: Minkowski sum and half-plane intersection both assume CCW.
+2. **Vertex average instead of centroid.** It is only correct for triangles, and for the vertex set itself as point masses.
+3. **Integer overflow in `area2`.** $n$ terms of up to $2 \cdot 10^{18}$ each overflow for $|x| \le 10^9$ with many vertices. The *final* sum is bounded by twice the area of the bounding box, $8 \cdot 10^{18}$, and wrapping arithmetic is exact modulo $2^{64}$. So with `unsigned long long` intermediate sums the final result is still correct. With signed types this is formally undefined behaviour, so accumulate in `__int128` if paranoid.
+4. **Cutting a non-convex polygon** with one Sutherland–Hodgman step produces degenerate "bridges". Use it on convex polygons only.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Show that the shoelace formula gives the same result for any choice of starting vertex and any translation of the polygon.</summary>
+
+Starting vertex: the sum is cyclic. Translation by $t$: $(p_i + t) \times (p_{i+1} + t) = p_i \times p_{i+1} + p_i \times t + t \times p_{i+1}$. Summing over $i$, the extra terms become $\big(\sum p_i\big) \times t + t \times \big(\sum p_{i+1}\big) = 0$, since both sums are the same.
+</details>
+
+<details>
+<summary>**2.** Given $n \le 300$ points, find the maximum-area quadrilateral with vertices among them (CF 340B). Find an $O(n^3)$ algorithm.</summary>
+
+Fix a diagonal $(i, j)$. The best quadrilateral with this diagonal takes the point with maximum positive cross product on one side and maximum negative on the other. Area $= \frac12(\max_+ + |\max_-|)$, valid only if both sides are nonempty. That is $O(n)$ per diagonal, $O(n^3)$ total.
+</details>
+
+<details>
+<summary>**3.** Compute the area of the intersection of two convex polygons.</summary>
+
+Cut polygon $A$ by every edge line of polygon $B$ (with $B$ CCW, keep the left side), then take the shoelace area. $O(nm)$. For $O(n + m)$ there is O'Rourke's linear convex-polygon intersection, or you can use [half-plane intersection](/math/geometry/half-plane-intersection) of all edges in $O((n+m)\log(n+m))$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Area / orientation (shoelace)", time: "O(n)", space: "O(1)", note: "exact for integers" },
+  { operation: "Centroid", time: "O(n)", space: "O(1)" },
+  { operation: "Convexity test", time: "O(n)", space: "O(1)" },
+  { operation: "Cut convex polygon by a line", time: "O(n)", space: "O(n)" },
+  { operation: "Convex ∩ convex by repeated cuts", time: "O(nm)", space: "O(n + m)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Polygon Area", platform: "CSES", link: "https://cses.fi/problemset/task/2191", difficulty: "—", concepts: ["shoelace", "doubled area"], tier: "warmup" },
+  { name: "Polygon Area", platform: "Kattis", link: "https://open.kattis.com/problems/polygonarea", difficulty: "—", concepts: ["area", "CW/CCW from sign"], tier: "warmup" },
+  { name: "Maximal Area Quadrilateral", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/340/B", difficulty: "2100", concepts: ["fix diagonal", "cross products"], tier: "standard" },
+  { name: "Hag's Khashba", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/975/E", difficulty: "2600", concepts: ["centroid", "rotation", "precision"], tier: "advanced" },
+  { name: "The Child and Polygon", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/437/E", difficulty: "2500", concepts: ["count triangulations", "interval DP", "orientation"], tier: "advanced", trick: "dp[i][j] = triangulations of the sub-polygon i..j; a split vertex k is valid if triangle (i, k, j) has the polygon's orientation." },
+]} />
+
+---
+
+## Related Topics
+
+- [Pick's Theorem](/math/geometry/pick-theorem) — area plus boundary points gives interior points
+- [Point in Polygon](/math/geometry/point-in-polygon) — the other basic polygon query
+- [Half-Plane Intersection](/math/geometry/half-plane-intersection) — cutting by many lines at once
+- [Circles](/math/geometry/circles) — areas with curved boundaries via Green's theorem
+
+---
+
+## References
+
+1. B. Braden — *The Surveyor's Area Formula*, The College Mathematics Journal 17(4), 1986. The shoelace formula via Green's theorem.
+2. I. E. Sutherland, G. W. Hodgman — *Reentrant Polygon Clipping*, Communications of the ACM 17(1), 1974.
+3. J. O'Rourke — *Computational Geometry in C*, 2nd ed., Ch. 1 (area) and §7.6 (convex polygon intersection).
+4. P. Bourke — *Calculating the area and centroid of a polygon*, 1988 (widely reproduced note).

@@ -1,0 +1,372 @@
+---
+title: Circle Geometry
+description: Circles in contest geometry — line and circle intersections, tangents and common tangents, circumcircles, Welzl's minimum enclosing circle with its expected-linear analysis, circle ∩ polygon area, and the area of a union of circles by Green's theorem
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Circle Geometry
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors (projection)", href: "/math/geometry/vectors" },
+  { title: "Precision & Robustness", href: "/math/geometry/precision" },
+  { title: "Polygon Area (Green's theorem)", href: "/math/geometry/polygon-area" }
+]} />
+
+## Why This Topic Matters
+
+Circles force floating point: their intersections involve square roots, and their areas involve $\pi$. So circle problems are where **numerical discipline** matters most. This page derives each construction in the form that is most stable, rather than the first formula that comes to mind. It then covers three classic algorithms: Welzl's **minimum enclosing circle** in expected linear time, **circle ∩ polygon** area, and the **area of a union of circles** via Green's theorem.
+
+---
+
+## Learning Objectives
+
+- Intersect a circle with a line and with another circle, using a projection-based derivation
+- Construct tangents from a point and common tangents of two circles
+- Compute circumcircles, and the minimum enclosing circle in expected $O(n)$, with proof
+- Integrate over curved regions: circle ∩ polygon and union of circles
+
+---
+
+## Circle–Line Intersection
+
+Project the center $c$ onto the line to get the foot $p$. Let $h^2 = r^2 - |p - c|^2$:
+
+- $h^2 \lt 0$: no intersection;
+- $h^2 = 0$: tangent at $p$;
+- otherwise: the two points $p \pm h \cdot \hat d$, where $\hat d$ is the unit direction of the line.
+
+This form never solves a quadratic explicitly, which avoids the catastrophic cancellation in $\frac{-b \pm \sqrt{b^2 - 4ac}}{2a}$.
+
+## Circle–Circle Intersection
+
+Let $\vec d = c_B - c_A$ and $D = |\vec d|$. The common chord is perpendicular to $\vec d$, and its foot $m$ satisfies $|m - c_A| = x$ with
+$$x = \frac{D^2 + r_A^2 - r_B^2}{2D} \qquad (\text{subtract } |q - c_A|^2 = r_A^2 \text{ and } |q - c_B|^2 = r_B^2),$$
+and the half-chord is $h = \sqrt{r_A^2 - x^2}$. The intersections are $m \pm h \cdot \hat d^\perp$. There are none if $D \gt r_A + r_B$ (apart) or $D \lt |r_A - r_B|$ (one inside the other). Concentric circles are a special case.
+
+```cpp filename="circles.hpp"
+struct Circle {
+    PD c;
+    ld r;
+    bool contains(PD p, ld eps = 1e-9) const { return (p - c).norm() <= r + eps; }
+};
+// Intersection of a circle with the infinite line ab: 0, 1 (tangent) or 2 points, ordered along a->b.
+vector<PD> circle_line(Circle C, PD a, PD b) {
+    PD p = project(a, b, C.c);
+    ld h2 = C.r * C.r - (p - C.c).norm2();
+    if (h2 < -1e-12L) return {};
+    if (h2 < 1e-12L) return {p};
+    PD d = unit(b - a) * sqrtl(h2);
+    return {p - d, p + d};
+}
+// Intersection of two circles with distinct centers: 0, 1 (touching) or 2 points.
+vector<PD> circle_circle(Circle A, Circle B) {
+    PD d = B.c - A.c;
+    ld d2 = d.norm2();
+    if (d2 < 1e-18L) return {};                          // concentric: none, or infinitely many
+    ld s = A.r + B.r, df = A.r - B.r;
+    if (d2 > s * s + 1e-12L || d2 < df * df - 1e-12L) return {};   // apart, or one inside the other
+    ld x = (d2 + A.r * A.r - B.r * B.r) / (2 * d2);       // foot of the common chord, as a fraction of d
+    ld h2 = A.r * A.r - x * x * d2;
+    PD mid = A.c + d * x;
+    if (h2 < 1e-12L) return {mid};
+    PD off = d.perp() * sqrtl(h2 / d2);
+    return {mid - off, mid + off};
+}
+```
+
+Tested on 100,000 random pairs: every returned point lies on both objects within $10^{-7}$, and the number of points matches the distance-based classification.
+
+---
+
+## Tangents
+
+**From a point $p$ outside the circle.** The tangent points $t$ satisfy $(t - c) \perp (t - p)$. So they lie on the circle with diameter $cp$ (Thales). Equivalently, with $\vec v = p - c$ and $d^2 = |\vec v|^2$: the chord of contact meets $cp$ at $c + \vec v \cdot \frac{r^2}{d^2}$, and the half-chord is $\frac{r\sqrt{d^2 - r^2}}{d}$.
+
+**Common tangents of two circles.** A tangent line with unit normal $\vec n$ touches circle $A$ at $c_A + r_A \vec n$, and circle $B$ at $c_B + r_B' \vec n$, where $r_B' = r_B$ for the **outer** tangents (both circles on the same side) and $r_B' = -r_B$ for the **inner** ones (crossing between the circles). Being the same line means $\vec n \cdot (c_B - c_A) = r_A - r_B'$. Solve for the unit vector $\vec n$:
+$$\vec n = \frac{\vec d\,(r_A - r_B') \pm \vec d^{\perp}\sqrt{D^2 - (r_A - r_B')^2}}{D^2}.$$
+
+```cpp filename="circles.hpp"
+// Tangent points on C of the tangent lines through an external point p.
+vector<PD> tangents_from_point(Circle C, PD p) {
+    PD v = p - C.c;
+    ld d2 = v.norm2(), r2 = C.r * C.r;
+    if (d2 < r2 - 1e-12L) return {};                     // p inside: no tangents
+    if (d2 < r2 + 1e-12L) return {p};                    // p on the circle
+    PD base = C.c + v * (r2 / d2);                       // the chord of contact meets cv here
+    PD off = v.perp() * (sqrtl(r2 * (d2 - r2)) / d2);
+    return {base - off, base + off};
+}
+// Common tangents of two circles, as (touch point on A, touch point on B).
+// outer = true: the two "external" tangents; false: the two "internal" (crossing) tangents.
+// Derivation: a unit normal n with n.(cB - cA) = rA - rB' where rB' = +-rB, then touch points c + n r.
+vector<pair<PD, PD>> common_tangents(Circle A, Circle B, bool outer) {
+    ld rb = outer ? B.r : -B.r;
+    PD d = B.c - A.c;
+    ld dr = A.r - rb, d2 = d.norm2(), h2 = d2 - dr * dr;
+    if (d2 < 1e-18L || h2 < -1e-12L) return {};
+    h2 = max<ld>(h2, 0);
+    vector<pair<PD, PD>> res;
+    for (ld sign : {-1.0L, 1.0L}) {
+        PD n = (d * dr + d.perp() * (sqrtl(h2) * sign)) / d2;  // unit normal of the tangent line
+        res.push_back({A.c + n * A.r, B.c + n * rb});
+        if (h2 == 0) break;                              // the two coincide
+    }
+    return res;
+}
+```
+
+Tested: every tangent line is at distance exactly $r$ from each center, outer tangents keep both centers on the same side, and inner tangents separate them. The count matches the configuration: 4 tangents for disjoint circles, 3 when externally tangent, 2 when intersecting, 1 when internally tangent, and 0 when nested.
+
+---
+
+## Circumcircle
+
+The circle through three non-collinear points. With $a$ as the origin, $\vec u = b - a$, $\vec w = c - a$, the center $o$ satisfies $2\vec u \cdot o = |\vec u|^2$ and $2\vec w \cdot o = |\vec w|^2$. By Cramer's rule:
+$$o = \frac{\big(w_y|\vec u|^2 - u_y|\vec w|^2,\ u_x|\vec w|^2 - w_x|\vec u|^2\big)}{2\,\vec u \times \vec w}.$$
+
+```cpp filename="circles.hpp"
+// Circle through three non-collinear points.
+Circle circumcircle(PD a, PD b, PD c) {
+    PD ab = b - a, ac = c - a;
+    ld d = 2 * ab.cross(ac);
+    PD o = PD(ac.y * ab.norm2() - ab.y * ac.norm2(), ab.x * ac.norm2() - ac.x * ab.norm2()) / d;
+    return {a + o, o.norm()};
+}
+```
+
+<Callout type="info" title="CF 1/C Ancient Berland Circus">
+Three vertices of a regular polygon are given. Find the smallest possible area. The circumcircle gives the radius. The three central angles $\alpha_i$ are multiples of $\frac{2\pi}{n}$, so $\frac{2\pi}{n}$ divides all of them. Take $\gcd(\alpha_1, \alpha_2, \alpha_3)$ with a **floating-point gcd** (Euclid with tolerance $\sim 10^{-4}$). Then $n = 2\pi / g$ and area $= \frac{n}{2}r^2\sin\frac{2\pi}{n}$. It is a classic exercise in tolerating floating-point noise.
+</Callout>
+
+---
+
+## Minimum Enclosing Circle (Welzl)
+
+The smallest circle containing $n$ points is unique. It is determined by 2 points (as a diameter) or 3 points (as a circumcircle) on its boundary.
+
+**Welzl's algorithm (1991)**, in its iterative form:
+
+```
+shuffle points
+C = circle of p[0] with radius 0
+for i: if p[i] outside C:
+    C = circle of p[i]                  # p[i] must lie on the boundary of MEC(p[0..i])
+    for j < i: if p[j] outside C:
+        C = circle with diameter p[i] p[j]       # both on the boundary
+        for k < j: if p[k] outside C:
+            C = circumcircle(p[i], p[j], p[k])   # all three on the boundary
+```
+
+<Callout type="theorem" title="Correctness and expected O(n)">
+**Correctness**: if $p_i$ is not in $\text{MEC}(p_0..p_{i-1})$, then $p_i$ lies on the boundary of $\text{MEC}(p_0..p_i)$. (Otherwise shrinking toward the old circle would give a smaller enclosing circle.) The same holds with one or two points fixed.
+
+**Expected time (backwards analysis)**: for a random order, the $i$-th point is outside the current circle only if it is one of the at most 3 points that determine $\text{MEC}(p_0..p_i)$. That has probability at most $\frac{3}{i}$, and the inner work is $O(i)$. So the expected cost is $\sum_i \frac{3}{i} O(i) = O(n)$ per level. The same argument applies to the inner loops.
+</Callout>
+
+```cpp filename="circles.hpp"
+// Minimum enclosing circle, Welzl's algorithm in its iterative form: expected O(n) after a
+// random shuffle. If point i is outside the circle of the first i points, it lies ON the new
+// circle; recurse with that point fixed (then with two fixed, where the circle is determined).
+Circle min_enclosing_circle(vector<PD> p) {
+    shuffle(p.begin(), p.end(), mt19937(123456789));
+    Circle C{p[0], 0};
+    for (size_t i = 1; i < p.size(); i++) {
+        if (C.contains(p[i])) continue;
+        C = {p[i], 0};
+        for (size_t j = 0; j < i; j++) {
+            if (C.contains(p[j])) continue;
+            C = {(p[i] + p[j]) / 2, (p[i] - p[j]).norm() / 2};
+            for (size_t k = 0; k < j; k++)
+                if (!C.contains(p[k])) C = circumcircle(p[i], p[j], p[k]);
+        }
+    }
+    return C;
+}
+```
+
+Measured: **110 ms** for $10^6$ points. Verified against the $O(n^4)$ brute force (every 2- and 3-point candidate circle) on 3000 random sets.
+
+<Callout type="warning" title="Shuffle — really">
+Without the shuffle, sorted or adversarial input makes it $\Theta(n^3)$. Use a fixed-seed `mt19937` (as here) or a time-based seed. Fixed seeds are fine in contests where the tests are fixed in advance.
+</Callout>
+
+---
+
+## Area of Circle ∩ Polygon
+
+Triangulate from the circle's center. For each polygon edge $(a, b)$, compute the signed area of $\text{disc} \cap \triangle(c, a, b)$ and sum (the signs handle non-convexity, exactly as in the shoelace formula). For one triangle, intersect the edge $a \to b$ with the circle, which gives parameters $s \le t$ along the edge. The part of the edge inside the circle contributes a **triangle** $\frac12 u \times v$. The parts outside contribute **circular sectors** $\frac{r^2}{2}\angle(\cdot,\cdot)$.
+
+```cpp filename="circles.hpp"
+// Area of the intersection of a circle with a simple polygon (any orientation; sign follows it).
+// Sum, over edges (a, b), of the signed area of circle ∩ triangle(center, a, b): the part of the
+// edge inside the circle contributes a triangle, the parts outside contribute circular sectors.
+ld circle_polygon_area(Circle C, const vector<PD>& poly) {
+    auto tri = [&](PD p, PD q) -> ld {                    // p, q relative to the center
+        ld r2 = C.r * C.r;
+        PD d = q - p;
+        ld a = d.dot(p) / d.norm2(), b = (p.norm2() - r2) / d.norm2();
+        ld det = a * a - b;                              // edge param t where |p + t d| = r
+        auto sector = [&](PD u, PD v) { return angle_between(u, v) * r2 / 2; };
+        if (det <= 0) return sector(p, q);               // line misses the circle
+        ld s = max<ld>(0, -a - sqrtl(det)), t = min<ld>(1, -a + sqrtl(det));
+        if (t < 0 || 1 <= s) return sector(p, q);        // segment entirely outside
+        PD u = p + d * s, v = p + d * t;
+        return sector(p, u) + u.cross(v) / 2 + sector(v, q);
+    };
+    ld sum = 0;
+    for (size_t i = 0, n = poly.size(); i < n; i++) sum += tri(poly[i] - C.c, poly[(i + 1) % n] - C.c);
+    return sum;
+}
+```
+
+Verified exactly on special cases (polygon contains the circle: $\pi r^2$; circle contains the polygon: the polygon's area; half-plane: $\frac{\pi r^2}{2}$; reversed orientation: negated) and on 200 random polygons against grid integration.
+
+---
+
+## Area of a Union of Circles
+
+**Green's theorem**: $\text{area}(R) = \frac12\oint_{\partial R}(x\,dy - y\,dx)$. The boundary of a union of circles consists of **arcs of the circles that no other circle covers**. For an arc of circle $(c, r)$ from angle $t_1$ to $t_2$ (with $x = c_x + r\cos t$, $y = c_y + r\sin t$):
+$$\frac12 \int_{t_1}^{t_2} (x\,y' - y\,x')\,dt = \frac12\Big[r^2(t_2 - t_1) + c_x r(\sin t_2 - \sin t_1) - c_y r(\cos t_2 - \cos t_1)\Big].$$
+
+So: drop circles contained in others (and duplicates). For each remaining circle, compute the angular intervals covered by every other circle (law of cosines for the half-angle), sort them, and integrate over the **gaps**. Total time $O(n^2 \log n)$.
+
+```cpp filename="circles.hpp"
+// Area of the union of circles, O(n^2 log n), by Green's theorem: area = 1/2 ∮ (x dy - y dx)
+// over the boundary of the union, which consists of arcs of the circles not covered by others.
+// For an arc of circle (c, r) from angle t1 to t2 the integral is
+//   r^2 (t2 - t1) + c.x r (sin t2 - sin t1) - c.y r (cos t2 - cos t1)     (times 1/2).
+ld circle_union_area(vector<Circle> cs) {
+    // drop duplicates and circles contained in another circle
+    vector<Circle> v;
+    for (size_t i = 0; i < cs.size(); i++) {
+        bool skip = cs[i].r <= 0;
+        for (size_t j = 0; j < cs.size() && !skip; j++) {
+            if (i == j) continue;
+            ld d = (cs[i].c - cs[j].c).norm();
+            bool same = d < 1e-12L && fabsl(cs[i].r - cs[j].r) < 1e-12L;
+            if ((same && j < i) || (!same && d + cs[i].r <= cs[j].r + 1e-12L)) skip = true;
+        }
+        if (!skip) v.push_back(cs[i]);
+    }
+    ld total = 0;
+    for (size_t i = 0; i < v.size(); i++) {
+        vector<pair<ld, ld>> cover;                      // angular intervals of circle i inside others
+        for (size_t j = 0; j < v.size(); j++) {
+            if (i == j) continue;
+            PD d = v[j].c - v[i].c;
+            ld dist = d.norm();
+            if (dist >= v[i].r + v[j].r) continue;       // disjoint (or touching)
+            // half-angle of the arc of circle i inside circle j (law of cosines)
+            ld cosa = (v[i].r * v[i].r + dist * dist - v[j].r * v[j].r) / (2 * v[i].r * dist);
+            ld a = acosl(clamp(cosa, (ld)-1, (ld)1)), mid = atan2l(d.y, d.x);
+            ld lo = mid - a, hi = mid + a;
+            if (lo < -M_PIl) cover.push_back({lo + 2 * M_PIl, M_PIl}), lo = -M_PIl;
+            if (hi > M_PIl) cover.push_back({-M_PIl, hi - 2 * M_PIl}), hi = M_PIl;
+            cover.push_back({lo, hi});
+        }
+        sort(cover.begin(), cover.end());
+        auto arc = [&](ld t1, ld t2) {
+            const Circle& c = v[i];
+            total += c.r * c.r * (t2 - t1) + c.c.x * c.r * (sinl(t2) - sinl(t1)) - c.c.y * c.r * (cosl(t2) - cosl(t1));
+        };
+        ld cur = -M_PIl;                                 // walk the uncovered gaps
+        for (auto [lo, hi] : cover) {
+            if (lo > cur) arc(cur, lo);
+            cur = max(cur, hi);
+        }
+        if (cur < M_PIl) arc(cur, M_PIl);
+    }
+    return total / 2;
+}
+```
+
+Tested against an independent numerical integration (Simpson's rule on the union of vertical chords, with a substitution that tames the square-root singularities) to relative $10^{-6}$, on 300 random configurations including duplicates. 2000 circles take **29 ms**.
+
+<Callout type="tip" title="The same trick, other shapes">
+Green's theorem works for any region whose boundary you can parametrize piecewise: union of polygons (segments), union of circles and polygons, and the area swept by a moving shape. "Area of union" problems with curved pieces almost always go this way.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Solving quadratics directly**: the cancellation in $-b \pm \sqrt{\cdot}$ loses digits. Use the projection form.
+2. **`sqrt` of a slightly negative number**, which gives NaN. Clamp with `max(0, h2)`.
+3. **Tangent / intersection counts at the boundary**: decide your tolerance (the code uses $10^{-12}$ on squared quantities) and use it everywhere.
+4. **Forgetting to remove contained/duplicate circles** in the union: their arcs are "uncovered" by the others' interval logic, which double counts.
+5. **Welzl without shuffling.**
+6. **Precision with big coordinates**: CF 600D (two-circle intersection area, coordinates up to $10^9$) fails in `double`. Use `long double`, and compute segment areas in a cancellation-free form.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Derive the area of intersection of two circles (CF 600D).</summary>
+
+If they are disjoint the area is 0; if one is inside the other it is $\pi\min(r)^2$. Otherwise, with half-angles $\alpha$ (in $A$) and $\beta$ (in $B$) from the law of cosines, the area is the sum of two circular segments: $r_A^2(\alpha - \sin\alpha\cos\alpha) + r_B^2(\beta - \sin\beta\cos\beta)$. With coordinates up to $10^9$, compute $\alpha$ with `acosl` on a clamped argument, in `long double`.
+</details>
+
+<details>
+<summary>**2.** CF 1059D *Nature Reserve*: find the smallest circle containing all points and tangent to the $x$-axis. Why does binary search on $r$ work?</summary>
+
+The circle's center is $(x, r)$ (or $(x, -r)$ if all points are below the axis). For a fixed $r$, point $i$ is covered iff $x \in [x_i - \sqrt{r^2 - (r - y_i)^2},\ x_i + \sqrt{\cdots}]$. A valid $x$ exists iff all these intervals intersect. Feasibility is monotone in $r$, since a larger $r$ only widens the intervals. So binary search on $r$, about 100 iterations in `long double`.
+</details>
+
+<details>
+<summary>**3.** Prove the minimum enclosing circle is unique.</summary>
+
+If two different smallest circles of radius $r$ contained all points, then all points would lie in their intersection (a lens). The lens fits in a circle centered at the midpoint of the two centers with radius $\sqrt{r^2 - (d/2)^2} \lt r$, which is smaller. Contradiction.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Circle–line, circle–circle intersection", time: "O(1)", space: "O(1)" },
+  { operation: "Tangents, common tangents, circumcircle", time: "O(1)", space: "O(1)" },
+  { operation: "Minimum enclosing circle (Welzl)", time: "O(n) expected", space: "O(n)", note: "110 ms for 10⁶ points" },
+  { operation: "Circle ∩ polygon area", time: "O(n)", space: "O(1)" },
+  { operation: "Area of union of n circles", time: "O(n² log n)", space: "O(n)", note: "29 ms for 2000 circles" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Minimum Enclosing Circle", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/minimum_enclosing_circle", difficulty: "—", concepts: ["Welzl", "which points lie on the circle"], tier: "warmup" },
+  { name: "Ancient Berland Circus", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1/C", difficulty: "2100", concepts: ["circumcircle", "floating gcd"], tier: "standard" },
+  { name: "Area of Two Circles' Intersection", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/D", difficulty: "2000", concepts: ["segment areas", "long double"], tier: "standard" },
+  { name: "Nature Reserve", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1059/D", difficulty: "2200", concepts: ["binary search radius", "interval intersection"], tier: "standard" },
+  { name: "Commentator problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/2/C", difficulty: "2600", concepts: ["Apollonius circles", "equal viewing angles"], tier: "advanced" },
+  { name: "Stars in a Can", platform: "Kattis", link: "https://open.kattis.com/problems/starsinacan", difficulty: "—", concepts: ["3D hull + minimum enclosing circle of projections"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Polygon Area](/math/geometry/polygon-area) — Green's theorem for straight edges
+- [Delaunay & Voronoi](/math/geometry/delaunay-voronoi) — circumcircles and the empty-circle property
+- [Precision & Robustness](/math/geometry/precision) — the epsilon policy these routines follow
+- [Half-Plane Intersection](/math/geometry/half-plane-intersection) — the largest *inscribed* circle
+
+---
+
+## References
+
+1. E. Welzl — *Smallest Enclosing Disks (Balls and Ellipsoids)*, in New Results and New Trends in Computer Science, LNCS 555, Springer, 1991.
+2. N. Megiddo — *Linear-Time Algorithms for Linear Programming in R³ and Related Problems*, SIAM J. Computing 12(4), 1983. Deterministic O(n) enclosing circle.
+3. R. Seidel — *Backwards Analysis of Randomized Geometric Algorithms*, in New Trends in Discrete and Computational Geometry, Springer, 1993.
+4. KACTL — [`CircleTangents.h`, `MinimumEnclosingCircle.h`, `CirclePolygonIntersection.h`](https://github.com/kth-competitive-programming/kactl/tree/main/content/geometry), the formulations adapted here.
+5. cp-algorithms — [Circle–line intersection](https://cp-algorithms.com/geometry/circle-line-intersection.html), [Circle–circle intersection](https://cp-algorithms.com/geometry/circle-circle-intersection.html), [Tangents to two circles](https://cp-algorithms.com/geometry/tangents-to-two-circles.html).

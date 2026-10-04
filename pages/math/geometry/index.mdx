@@ -1,0 +1,95 @@
+---
+title: Computational Geometry
+description: Exact, tested computational geometry for competitive programming — primitives and precision, polygons, hulls and calipers, sweeps, half-planes, Minkowski sums, circles, 3D hulls and Delaunay/Voronoi
+---
+
+import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+import { Callout } from '../../../components/Callout'
+
+# Computational Geometry
+
+Geometry problems reward a **small, trusted library** more than any other area: the algorithms are short, but the degenerate cases (collinear points, touching segments, vertices on rays, precision) are where solutions die. This section builds that library from one point type and one orientation predicate up to 3D hulls and Delaunay triangulations. Every page explains *why* each formula holds and *which* degenerate cases it covers.
+
+<Callout type="info" title="One library, tested end to end">
+All C++ in this section forms one header-style library (`geo.hpp` → `lines.hpp` → `segments.hpp` → …). Every routine was fuzz-tested against an independent brute force under AddressSanitizer and UBSan. Examples: hulls against Carathéodory, half-plane intersection against vertex enumeration, union of circles against numerical integration, Delaunay against the empty-circle test. The code on the pages is extracted *from* the tested files. Timings were measured with g++ 14 -O2 on an Intel i5-13450HX.
+</Callout>
+
+## Recommended Order
+
+<LearningPath steps={[
+  { title: "Vectors, Dot & Cross Products", href: "/math/geometry/vectors", difficulty: "easy", time: "2h", description: "The point type, orientation, projections, line intersection" },
+  { title: "Precision & Robustness", href: "/math/geometry/precision", difficulty: "hard", time: "2h", description: "Magnitude bounds, measured float failures, exact predicates" },
+  { title: "Polar Sort & Angular Sweep", href: "/math/geometry/polar-sort", difficulty: "medium", time: "2h", description: "Exact angle order; counting with a rotating two-pointer" },
+  { title: "Segment Intersection", href: "/math/geometry/segment-intersection", difficulty: "medium", time: "2h", description: "Every degenerate case, exactly; CF 1036E" },
+  { title: "Polygon Area & Centroid", href: "/math/geometry/polygon-area", difficulty: "easy", time: "1h", description: "Shoelace, orientation, centroid, convex cut" },
+  { title: "Point in Polygon", href: "/math/geometry/point-in-polygon", difficulty: "medium", time: "2h", description: "Half-open ray casting, winding numbers, O(log n) convex" },
+  { title: "Pick's Theorem", href: "/math/geometry/pick-theorem", difficulty: "medium", time: "1h", description: "Lattice points from area and gcd" },
+  { title: "Convex Hull", href: "/math/geometry/convex-hull", difficulty: "medium", time: "3h", description: "Monotone chain, Jarvis, extreme-point queries, hulls in disguise" },
+  { title: "Rotating Calipers", href: "/math/geometry/rotating-calipers", difficulty: "hard", time: "2h", description: "Diameter, width, enclosing rectangles" },
+  { title: "Closest Pair", href: "/math/geometry/closest-pair", difficulty: "medium", time: "2h", description: "D&C with the packing lemma, sweep, randomized grid" },
+  { title: "Sweep Line", href: "/math/geometry/sweep-line", difficulty: "hard", time: "4h", description: "Fenwick sweeps, Shamos–Hoey, union of rectangles" },
+  { title: "Half-Plane Intersection", href: "/math/geometry/half-plane-intersection", difficulty: "expert", time: "3h", description: "Sort + deque, kernels, 2D LP" },
+  { title: "Minkowski Sum", href: "/math/geometry/minkowski-sum", difficulty: "hard", time: "2h", description: "Linear merge; distance and collision of convex polygons" },
+  { title: "Circle Geometry", href: "/math/geometry/circles", difficulty: "hard", time: "4h", description: "Intersections, tangents, Welzl, circle ∩ polygon, union of circles" },
+  { title: "3D Geometry", href: "/math/geometry/3d-geometry", difficulty: "expert", time: "3h", description: "Planes, volumes, incremental 3D hull" },
+  { title: "Delaunay & Voronoi", href: "/math/geometry/delaunay-voronoi", difficulty: "legendary", time: "4h", description: "Lifting map, EMST, Voronoi cells" },
+]} />
+
+## Which Tool Do I Need?
+
+| You need… | Use | Cost |
+|---|---|---|
+| left / right / collinear | [orientation](/math/geometry/vectors#the-orientation-predicate) | $O(1)$, exact |
+| sort directions by angle | [exact polar sort](/math/geometry/polar-sort) | $O(n \log n)$ |
+| do two segments meet? where? | [segment intersection](/math/geometry/segment-intersection) | $O(1)$ |
+| does *any* pair of $n$ segments meet? | [Shamos–Hoey sweep](/math/geometry/sweep-line#any-intersection-shamoshoey) | $O(n \log n)$ |
+| area / orientation of a polygon | [shoelace](/math/geometry/polygon-area) | $O(n)$ |
+| is $p$ inside? | [ray casting](/math/geometry/point-in-polygon) / [convex binary search](/math/geometry/point-in-polygon#convex-polygons-in-olog-n) | $O(n)$ / $O(\log n)$ |
+| lattice points inside | [Pick](/math/geometry/pick-theorem) | $O(n \log C)$ |
+| hull of $n$ points | [monotone chain](/math/geometry/convex-hull) | $O(n \log n)$ |
+| farthest pair, width, min rectangle | [rotating calipers](/math/geometry/rotating-calipers) | $O(h)$ after hull |
+| closest pair | [D&C or sweep](/math/geometry/closest-pair) | $O(n \log n)$ |
+| area of union of rectangles | [sweep + segment tree](/math/geometry/sweep-line#area-of-a-union-of-rectangles) | $O(n \log n)$ |
+| region satisfying $n$ linear constraints | [half-plane intersection](/math/geometry/half-plane-intersection) | $O(n \log n)$ |
+| distance / collision of convex polygons | [Minkowski difference](/math/geometry/minkowski-sum#distance-between-convex-polygons) | $O(n + m)$ |
+| smallest enclosing circle | [Welzl](/math/geometry/circles#minimum-enclosing-circle-welzl) | $O(n)$ expected |
+| area of union of circles | [Green's theorem](/math/geometry/circles#area-of-a-union-of-circles) | $O(n^2 \log n)$ |
+| hull in 3D, volumes | [incremental 3D hull](/math/geometry/3d-geometry#3d-convex-hull) | $O(n^2)$ |
+| nearest neighbours, EMST, Voronoi | [Delaunay via lifting](/math/geometry/delaunay-voronoi) | $O(n^2)$ / $O(n \log n)$ |
+
+## Contest Checklist
+
+Before submitting any geometry solution:
+
+1. **Magnitudes**: is every intermediate value within `long long`? (Orientation: $8C^2$; in-circle: $192C^4$.)
+2. **Integers first**: can every predicate be done without division? Construct floating points only at the end.
+3. **Degenerate cases**: duplicate points, all collinear, $n \le 2$, touching segments, vertex on the ray, parallel lines, zero-area output.
+4. **One epsilon**: if floating point is unavoidable, a single `sgn` with one EPS, scaled to the input.
+5. **Orientation conventions**: is every polygon CCW where the algorithm assumes it?
+6. **Output format**: enough digits, and no `-0.000`.
+
+## All Topics
+
+<TopicGrid>
+  <TopicCard title="Vectors, Dot & Cross Products" href="/math/geometry/vectors" description="The point type, orientation predicate, projections, distances, line intersection." difficulty="easy" time="2h" tags={["dot", "cross", "orientation"]} />
+  <TopicCard title="Precision & Robustness" href="/math/geometry/precision" description="Magnitude bounds, measured float failures, 128-bit predicates, exact rational intersections." difficulty="hard" time="2h" tags={["exactness", "epsilon", "__int128"]} />
+  <TopicCard title="Polar Sort & Angular Sweep" href="/math/geometry/polar-sort" description="Exact angle comparator with proof; rotating two-pointer counting." difficulty="medium" time="2h" tags={["polar sort", "angular sweep"]} />
+  <TopicCard title="Segment & Line Intersection" href="/math/geometry/segment-intersection" description="Full case analysis, intersection sets, segment distance, CF 1036E." difficulty="medium" time="2h" tags={["segments", "degenerate cases"]} />
+  <TopicCard title="Polygon Area & Centroid" href="/math/geometry/polygon-area" description="Shoelace (3 derivations), centroid, convexity, Sutherland–Hodgman cut." difficulty="easy" time="1h" tags={["shoelace", "centroid"]} />
+  <TopicCard title="Point in Polygon" href="/math/geometry/point-in-polygon" description="Half-open ray casting with proof, winding numbers, O(log n) convex queries." difficulty="medium" time="2h" tags={["ray casting", "winding"]} />
+  <TopicCard title="Pick's Theorem" href="/math/geometry/pick-theorem" description="gcd lattice counts, A = I + B/2 − 1 with proof, Reeve tetrahedra." difficulty="medium" time="1h" tags={["lattice points", "gcd"]} />
+  <TopicCard title="Convex Hull" href="/math/geometry/convex-hull" description="Lower bound, monotone chain proof, Jarvis, Chan, extreme points, hidden hulls." difficulty="medium" time="3h" tags={["hull", "monotone chain"]} />
+  <TopicCard title="Rotating Calipers" href="/math/geometry/rotating-calipers" description="Antipodal pairs, diameter, width, Freeman–Shapira rectangles." difficulty="hard" time="2h" tags={["diameter", "width"]} />
+  <TopicCard title="Closest Pair" href="/math/geometry/closest-pair" description="Divide and conquer, sweep, randomized expected O(n)." difficulty="medium" time="2h" tags={["D&C", "packing"]} />
+  <TopicCard title="Sweep Line" href="/math/geometry/sweep-line" description="Event design, Fenwick sweeps, Shamos–Hoey with exact comparator, rectangle union." difficulty="hard" time="4h" tags={["sweep", "segment tree"]} />
+  <TopicCard title="Half-Plane Intersection" href="/math/geometry/half-plane-intersection" description="Sort + deque, kernels, inscribed circles, 2D LP." difficulty="expert" time="3h" tags={["HPI", "kernel", "LP"]} />
+  <TopicCard title="Minkowski Sum" href="/math/geometry/minkowski-sum" description="Linear edge merge; distance, collision, configuration space." difficulty="hard" time="2h" tags={["Minkowski", "collision"]} />
+  <TopicCard title="Circle Geometry" href="/math/geometry/circles" description="Intersections, tangents, Welzl MEC, circle ∩ polygon, union of circles." difficulty="hard" time="4h" tags={["circles", "Welzl", "Green"]} />
+  <TopicCard title="3D Geometry" href="/math/geometry/3d-geometry" description="Triple products, planes, polyhedron volume, incremental 3D hull." difficulty="expert" time="3h" tags={["3D", "hull3d"]} />
+  <TopicCard title="Delaunay & Voronoi" href="/math/geometry/delaunay-voronoi" description="Empty circles, lifting map, EMST, Voronoi cells." difficulty="legendary" time="4h" tags={["Delaunay", "Voronoi", "EMST"]} />
+</TopicGrid>
+
+## Data-Structure Side
+
+Geometric *data structures* (KD-trees, range trees, interval trees, dynamic hulls, Li Chao trees) belong to the [Data Structures](/ds) section (Geometry Structures). DP optimizations that use hulls are in [Convex Hull Trick](/math/optimization/convex-hull-trick) and [DP: Convex Hull Trick & Aliens](/dp/geometric).

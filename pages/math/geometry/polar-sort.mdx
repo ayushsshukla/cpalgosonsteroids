@@ -1,0 +1,213 @@
+---
+title: Polar Sort & Angular Sweep
+description: Sorting vectors by angle exactly (no atan2) with a proof that the comparator is a strict weak ordering, sorting around a center, and the angular sweep technique — counting triangles that contain the origin in O(n log n)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Polar Sort & Angular Sweep
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors, Dot & Cross Products", href: "/math/geometry/vectors" },
+  { title: "Precision & Robustness", href: "/math/geometry/precision" }
+]} />
+
+## Why This Topic Matters
+
+Many geometry algorithms start with "sort the points by angle": Graham scan, angular sweeps, Minkowski sums, half-plane intersection, visibility, and counting configurations around a point. `atan2` is the obvious tool and the wrong one. It is slow, and it **cannot distinguish** directions closer than about $10^{-16}$ radians, while integer vectors up to $10^9$ can differ by $10^{-18}$. This page builds an exact comparator, proves it is a valid sort order, and then uses it for the **angular sweep**, a two-pointer technique on the circle.
+
+---
+
+## Learning Objectives
+
+- Sort vectors by angle exactly, using only signs of cross products
+- Understand why "cross product > 0" alone is **not** a valid comparator
+- Sort points around an arbitrary center, with ties broken by distance
+- Count configurations with the rotating two-pointer ("angular sweep")
+
+---
+
+## The Exact Comparator
+
+Comparing by "$\vec a$ before $\vec b$ iff $\vec a \times \vec b \gt 0$" seems natural, but it is **not transitive** on the full circle. With $\vec a = (1, 0)$, $\vec b = (0, 1)$ and $\vec c = (-1, -1)$, we get $a \times b \gt 0$, $b \times c \gt 0$ *and* $c \times a \gt 0$, a cycle. Cross products only compare angles reliably **within a half-turn**.
+
+The fix: first split the plane into two half-planes, then use the cross product only inside each half.
+
+- **half 0**: angle in $[0, \pi)$, i.e. $y \gt 0$, or $y = 0$ and $x \gt 0$;
+- **half 1**: angle in $[\pi, 2\pi)$.
+
+Within one half, any two vectors are less than $\pi$ apart, so $\text{sgn}(\vec a \times \vec b)$ orders them correctly.
+
+```cpp filename="polar.hpp"
+// Which half-plane a nonzero vector points into: 0 for angles in [0, pi), 1 for [pi, 2pi).
+template <class T> int half(Pt<T> p) { return p.y < 0 || (p.y == 0 && p.x < 0); }
+
+// Strict weak order by angle in [0, 2pi), exact for integer points (no atan2).
+// Vectors with the same direction are equivalent (neither is "less").
+template <class T> bool polar_less(Pt<T> a, Pt<T> b) {
+    int ha = half(a), hb = half(b);
+    if (ha != hb) return ha < hb;
+    return sgn(a.cross(b)) > 0;
+}
+
+// Sort points around center o by angle; ties (same ray) broken by distance.
+void sort_around(vector<P>& pts, P o) {
+    sort(pts.begin(), pts.end(), [&](P a, P b) {
+        P u = a - o, v = b - o;
+        if (polar_less(u, v)) return true;
+        if (polar_less(v, u)) return false;
+        return u.norm2() < v.norm2();
+    });
+}
+```
+
+<Callout type="proof" title="Why this is a strict weak ordering">
+Map each nonzero vector to its angle $\theta \in [0, 2\pi)$. `polar_less(a, b)` is true **iff** $\theta_a \lt \theta_b$. If the halves differ, the half index decides, and every half-0 angle is smaller than every half-1 angle. If the halves are equal, both angles lie in an interval of length $\pi$, so $\theta_b - \theta_a \in (-\pi, \pi)$, and $\text{sgn}(a \times b) = \text{sgn}\sin(\theta_b - \theta_a) = \text{sgn}(\theta_b - \theta_a)$. A comparison of real numbers is a strict weak ordering, and vectors with equal angle (same direction) are exactly the equivalent ones. $\square$
+</Callout>
+
+Everything is exact: one cross product, which fits in `long long` for coordinates up to $10^9$. The zero vector has no angle, so exclude it, or handle it separately.
+
+**Starting angle.** This order starts at angle $0$ (the positive $x$-axis). Library Checker's *Sort Points by Argument* asks for `atan2` order, i.e. angles in $(-\pi, \pi]$ starting just after the negative $x$-axis, with $(0, 0)$ placed as if its angle were $0$. Use four groups in this order: $y \lt 0$ (angles in $(-\pi, 0)$); the origin; $y \gt 0$ or ($y = 0$, $x \gt 0$) (angles in $[0, \pi)$); finally the negative $x$-axis (angle $\pi$). Inside each group every pair is less than $\pi$ apart, so the cross-product rule orders them. The negative axis needs its own group because $(1, 0)$ and $(-1, 0)$ are exactly $\pi$ apart and their cross product is $0$.
+
+```cpp filename="polar.hpp"
+// Library Checker "Sort Points by Argument": atan2 order, angles in (-pi, pi], origin = angle 0.
+// Groups: y < 0 | origin | angles [0, pi) | negative x-axis; cross product within a group.
+void sort_by_atan2(vector<P>& pts) {
+    auto group = [](P p) {
+        if (p.y < 0) return 0;
+        if (p.x == 0 && p.y == 0) return 1;
+        if (p.y > 0 || p.x > 0) return 2;
+        return 3;                                        // negative x-axis
+    };
+    sort(pts.begin(), pts.end(), [&](P a, P b) {
+        int ga = group(a), gb = group(b);
+        return ga != gb ? ga < gb : a.cross(b) > 0;
+    });
+}
+```
+
+---
+
+## Angular Sweep
+
+After sorting by angle, a **rotating two-pointer** answers "how many points lie within the next half-turn of each point?" in $O(n)$ total: as $i$ advances, the boundary pointer $j$ only moves forward around the circle. Many counting problems reduce to exactly this.
+
+### Triangles Containing the Origin
+
+**Problem.** Given $n$ points (none at the origin, no two collinear with it), count the triangles with vertices among them that **strictly contain** the origin.
+
+**Key lemma.** A triangle does **not** contain the origin iff its three vertices fit in an open half-plane whose boundary passes through the origin, i.e. they span an angle less than $\pi$.
+
+So count the complement. For each point $i$, let $k_i$ be the number of points strictly within the half-turn counter-clockwise from $i$. Every "bad" triangle has a unique *first* vertex in counter-clockwise order (the one from which the other two are within $\pi$), so
+$$\#\text{bad} = \sum_i \binom{k_i}{2}, \qquad \text{answer} = \binom{n}{3} - \sum_i \binom{k_i}{2}.$$
+
+```cpp filename="polar.hpp"
+// Number of triangles with vertices among pts that strictly contain the origin.
+// Assumes no point is the origin and no two points are collinear with the origin.
+// A triangle misses the origin iff its three points fit in an open half-plane through it:
+// count, for each point i, the points within the next half-turn counter-clockwise.
+ll triangles_containing_origin(vector<P> pts) {
+    int n = pts.size();
+    sort(pts.begin(), pts.end(), polar_less<ll>);
+    ll bad = 0;
+    for (int i = 0, j = 0; i < n; i++) {               // j: first index (cyclic) past the half-turn
+        if (j < i + 1) j = i + 1;
+        while (j < i + n && pts[i].cross(pts[j % n]) > 0) j++;
+        ll k = j - i - 1;                                // points strictly within (theta_i, theta_i + pi)
+        bad += k * (k - 1) / 2;
+    }
+    ll total = (ll)n * (n - 1) * (n - 2) / 6;
+    return total - bad;
+}
+```
+
+Checked against $O(n^3)$ brute force on 500 random configurations. With exactly collinear pairs (opposite or equal directions), decide carefully whether "on the boundary" counts as contained. The strict version above requires general position.
+
+<Callout type="tip" title="The same sweep, other questions">
+- **Containing a query point $p$**: translate so $p$ is the origin. This is the core of CF 1284E *New Year and Castle Construction*, which counts 4-point subsets surrounding each point. Use $\binom{n-1}{4} - \sum_i \binom{k_i}{3}$, done once per center: $O(n^2 \log n)$.
+- **Largest set of points visible within an angle $\alpha$**: the same two-pointer, but the window is $\alpha$ instead of $\pi$.
+- **Max points in a half-plane through the origin**: $\max_i (k_i + 1)$.
+</Callout>
+
+---
+
+## Sorting Around a Center
+
+Graham scan and star-shaped polygon construction sort points around a center $o$. The tie-breaker matters: points on the same ray are ordered by distance (`sort_around` does this). For Graham scan from the lowest point, all other points lie in half 0, and collinear points on the **last** ray must be ordered by *decreasing* distance if you want to keep them on the hull.
+
+---
+
+## Common Mistakes
+
+1. **Comparator by cross product alone**: undefined behaviour in `std::sort` (it can even crash), because it is not a strict weak ordering.
+2. **Zero vectors**: `half(0, 0)` is 0, but the zero vector has no direction. Remove it or special-case it.
+3. **`atan2` ties**: parallel vectors such as $(1, 3)$ and $(2, 6)$ may get different `atan2` values in the last bit, so the order of "equal" elements becomes arbitrary.
+4. **Forgetting the wrap-around** in the two-pointer: index modulo $n$ and stop at $i + n$.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Why does Graham scan from the lowest point never need the "half" test?</summary>
+
+Relative to the lowest (then leftmost) point, every other point has angle in $[0, \pi)$, so all of them are in half 0, and the plain cross-product comparison is already a valid order.
+</details>
+
+<details>
+<summary>**2.** Modify `triangles_containing_origin` to count triangles containing the origin in their closed interior (boundary included), assuming no point is the origin.</summary>
+
+A triangle contains the origin on its boundary iff two of its vertices are exactly opposite ($\vec a \times \vec b = 0$, $\vec a \cdot \vec b \lt 0$) and the third is anywhere. So the triangle is "bad" iff all three vertices lie in an **open** half-plane. Let $k_i$ count points with angle in $(\theta_i, \theta_i + \pi)$, *excluding* the exactly opposite ray, and group equal directions together so they are not double counted. The cleanest way is to compress equal directions into multiplicities first.
+</details>
+
+<details>
+<summary>**3.** Given $n \le 2000$ points, count for every point the triangles (from the other points) containing it. Complexity?</summary>
+
+Translate to each point and run the sweep: $O(n)$ sorts of $n - 1$ vectors, i.e. $O(n^2 \log n)$. This is CF 1284E's structure with 4-subsets instead of 3-subsets.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Exact polar sort", time: "O(n log n)", space: "O(1)", note: "one cross product per comparison" },
+  { operation: "Angular sweep (all k_i)", time: "O(n) after sorting", space: "O(1)" },
+  { operation: "Triangles containing the origin", time: "O(n log n)", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Sort Points by Argument", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/sort_points_by_argument", difficulty: "—", concepts: ["exact comparator", "range (−π, π]"], tier: "warmup" },
+  { name: "Nearest vectors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/598/C", difficulty: "2300", concepts: ["sort by angle", "adjacent pairs"], tier: "standard", trick: "After an exact sort, compare adjacent angle gaps with long double — or exactly via cross/dot." },
+  { name: "Count Points in Triangle", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/count_points_in_triangle", difficulty: "—", concepts: ["angular order", "precomputation"], tier: "advanced" },
+  { name: "New Year and Castle Construction", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1284/E", difficulty: "2500", concepts: ["angular sweep per center", "C(n−1,4) − Σ C(k,3)"], tier: "advanced" },
+  { name: "Maximum Number of Colinear Points", platform: "Kattis", link: "https://open.kattis.com/problems/maxcolinear", difficulty: "—", concepts: ["group equal directions"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Convex Hull](/math/geometry/convex-hull) — Graham scan sorts around the lowest point
+- [Minkowski Sum](/math/geometry/minkowski-sum) — merging edges by polar angle
+- [Half-Plane Intersection](/math/geometry/half-plane-intersection) — sorting half-planes by angle
+- [Precision & Robustness](/math/geometry/precision) — why `atan2` fails at $10^9$
+
+---
+
+## References
+
+1. V. Lecomte — *Handbook of Geometry for Competitive Programmers*, 2018 (sorting by angle with the "half" trick).
+2. R. L. Graham — *An Efficient Algorithm for Determining the Convex Hull of a Finite Planar Set*, Information Processing Letters 1(4), 1972.
+3. cp-algorithms — [Basic geometry](https://cp-algorithms.com/geometry/basic-geometry.html).

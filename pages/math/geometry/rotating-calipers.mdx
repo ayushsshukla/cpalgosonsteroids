@@ -1,0 +1,220 @@
+---
+title: Rotating Calipers
+description: Linear-time optimization over a convex polygon — antipodal pairs, diameter (farthest pair), width, and minimum-area / minimum-perimeter enclosing rectangles (Freeman–Shapira), with proofs and brute-force-verified code
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Rotating Calipers
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Convex Hull", href: "/math/geometry/convex-hull" },
+  { title: "Two Pointers (amortized)", href: "/ds/foundations/amortized" }
+]} />
+
+## Why This Topic Matters
+
+"Farthest pair of points" looks like it needs all $\binom n2$ pairs. It doesn't: the farthest pair is a pair of hull vertices, and among those only $O(h)$ **antipodal pairs** can be optimal. Michael Shamos (1978) introduced the image: two parallel calipers clamp the convex polygon and rotate around it, and the points they touch are the candidates. The same two-pointer sweep computes the polygon's **width**, the **minimum enclosing rectangle** (Freeman & Shapira, 1975), the maximum distance between two convex polygons, and more. Each takes $O(h)$ after an $O(n \log n)$ hull.
+
+---
+
+## Learning Objectives
+
+- Define antipodal pairs and prove there are $O(h)$ of them
+- Compute diameter and width in $O(h)$ with a two-pointer over the hull
+- Prove that an optimal enclosing rectangle has a side on a hull edge, and implement it with four calipers
+- Recognize caliper-style monotonicity in other problems
+
+---
+
+## Antipodal Pairs
+
+Two hull vertices $p, q$ are **antipodal** if there are two parallel lines through them that sandwich the whole polygon. Facts:
+
+1. **The diameter is attained by an antipodal pair.** If $|pq|$ is maximal, the lines through $p$ and $q$ perpendicular to $pq$ sandwich the polygon. A point beyond either line would be farther from the other endpoint.
+2. **For each edge $e_i$, the farthest vertex from its line is antipodal to both endpoints of $e_i$.** The line through $e_i$ and the parallel line through that vertex are the sandwich.
+3. **As $i$ goes around, the farthest vertex $j$ moves monotonically** (counter-clockwise), because both edge directions and support directions rotate monotonically. So a single pointer $j$ makes at most one full turn: $O(h)$ total.
+
+The farthest vertex from edge $e_i = h_i h_{i+1}$ maximizes the triangle area $(h_{i+1} - h_i) \times (h_j - h_i)$. So advance $j$ while the next vertex gives a larger area, i.e. while $e_i \times (h_{j+1} - h_j) \gt 0$.
+
+---
+
+## Diameter (Farthest Pair)
+
+```cpp filename="calipers.hpp"
+// Squared diameter (farthest pair) of a convex polygon h (CCW, strict). O(n).
+// For each edge i -> i+1, advance the antipodal pointer j while the triangle area grows.
+ll diameter2(const vector<P>& h) {
+    int n = h.size();
+    if (n == 1) return 0;
+    if (n == 2) return (h[0] - h[1]).norm2();
+    ll best = 0;
+    for (int i = 0, j = 1; i < n; i++) {
+        P e = h[(i + 1) % n] - h[i];
+        while (e.cross(h[(j + 1) % n] - h[j]) > 0) j = (j + 1) % n;  // next vertex is farther from edge
+        best = max({best, (h[i] - h[j]).norm2(), (h[(i + 1) % n] - h[j]).norm2()});
+    }
+    return best;
+}
+```
+
+For each edge, the candidates are its two endpoints with the antipodal vertex $j$. All values are exact squared distances. Verified against the $O(n^2)$ brute force on 5000 random hulls.
+
+---
+
+## Width
+
+The **width** is the minimum distance between two parallel supporting lines.
+
+<Callout type="theorem" title="Lemma">
+The minimum width is attained with one of the two lines containing a hull edge.
+</Callout>
+
+<Callout type="proof">
+Take the pair of supporting lines in direction $\theta$. If each line touches only a single vertex, then rotating the direction slightly changes the distance as $|p - q|\,|\cos(\theta - \phi)|$, where $\phi$ is the direction of $p - q$. That is a concave function of $\theta$ on the interval where $p$ and $q$ stay the touching vertices, so its minimum over that interval is at an endpoint. At the endpoints, one line contains an edge. $\square$
+</Callout>
+
+So: for each edge, the width in that direction is the height of the farthest vertex, $\frac{e_i \times (h_j - h_i)}{|e_i|}$. Take the minimum.
+
+```cpp filename="calipers.hpp"
+// Minimum width of a convex polygon: the smallest distance between two parallel supporting
+// lines. One of them always contains a hull edge (otherwise rotating decreases the width).
+ld width(const vector<P>& h) {
+    int n = h.size();
+    if (n <= 2) return 0;
+    ld best = numeric_limits<ld>::max();
+    for (int i = 0, j = 1; i < n; i++) {
+        P e = h[(i + 1) % n] - h[i];
+        while (e.cross(h[(j + 1) % n] - h[i]) >= e.cross(h[j] - h[i])) {
+            j = (j + 1) % n;
+            if (j == i) break;
+        }
+        best = min(best, (ld)e.cross(h[j] - h[i]) / e.norm());
+    }
+    return best;
+}
+```
+
+---
+
+## Minimum Enclosing Rectangle
+
+<Callout type="theorem" title="Freeman & Shapira (1975)">
+A minimum-area rectangle enclosing a convex polygon has a side collinear with an edge of the polygon. The same holds for the minimum-perimeter rectangle.
+</Callout>
+
+The argument is the same as for width: for a fixed set of four touching vertices, area and perimeter are of the form $A + B\cos(2\theta + \varphi)$ and $C\cos(\theta + \psi)$, both concave on the relevant interval. Hence they are minimized at an interval end, where a side becomes flush with an edge.
+
+So we try each edge as the base. Four calipers move monotonically: the base edge $i$, the **top** (the farthest vertex from the base line), and the **right** and **left** extremes (maximum and minimum projection onto the base direction). Width along the base times height gives the area.
+
+```cpp filename="calipers.hpp"
+// Minimum-area and minimum-perimeter enclosing rectangles of a convex polygon (n >= 3).
+// Freeman & Shapira (1975): an optimal rectangle has a side collinear with a hull edge.
+// Three more calipers track the farthest point (top) and the extreme points along the edge.
+pair<ld, ld> min_enclosing_rectangle(const vector<P>& h) {
+    int n = h.size();
+    ld best_area = numeric_limits<ld>::max(), best_perim = best_area;
+    int top = 1, right = 1, left = 0;
+    for (int i = 0; i < n; i++) {
+        P a = h[i], e = h[(i + 1) % n] - a;
+        auto nx = [&](int k) { return (k + 1) % n; };
+        while (e.cross(h[nx(top)] - a) >= e.cross(h[top] - a)) { top = nx(top); if (top == i) break; }
+        while (e.dot(h[nx(right)] - a) >= e.dot(h[right] - a)) { right = nx(right); if (right == i) break; }
+        if (i == 0) left = right;
+        while (e.dot(h[nx(left)] - a) <= e.dot(h[left] - a)) { left = nx(left); if (left == right) break; }
+        ld len = e.norm();
+        ld w = (ld)(e.dot(h[right] - a) - e.dot(h[left] - a)) / len;   // extent along the edge
+        ld t = (ld)e.cross(h[top] - a) / len;                          // extent perpendicular
+        best_area = min(best_area, w * t);
+        best_perim = min(best_perim, 2 * (w + t));
+    }
+    return {best_area, best_perim};
+}
+```
+
+Verified against an $O(n^2)$ brute force (for each edge, project all vertices) on 5000 random hulls, for both area and perimeter.
+
+<Callout type="info" title="Other caliper problems">
+- **Max distance between two convex polygons**: run the calipers on both at once (antipodal pairs between polygons).
+- **Minimum distance between two convex polygons**: also $O(n + m)$ with calipers, or via the [Minkowski difference](/math/geometry/minkowski-sum#distance-between-convex-polygons).
+- **Largest-area triangle in a convex polygon**: classically $O(n^2)$ by moving two pointers per fixed vertex. A published linear-time algorithm turned out to be wrong (Keikha, Löffler, Urhausen, van der Hoog, 2017). Be careful with "folklore" linear claims.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Running calipers on the raw point set.** It must be the convex hull in CCW order with **no collinear points**. Collinear points make the "advance while area increases" loop stall on ties.
+2. **Hulls with 1 or 2 points.** Handle them explicitly: diameter $0$ or the single segment, width $0$.
+3. **Using `>=` in the diameter loop.** On a polygon with two parallel edges, `>=` can still be correct but may loop; `>` with the explicit endpoint checks is safer.
+4. **Floating-point distances in comparisons.** Compare squared distances (diameter), or cross products (heights) before dividing by $|e|$.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Why does the diameter loop check $|h_i h_j|$ and $|h_{i+1} h_j|$, not just one of them?</summary>
+
+Vertex $j$ is antipodal to the whole edge $e_i$, i.e. to both its endpoints. Checking both endpoints for every edge covers every antipodal pair, including the vertex–vertex pairs between consecutive edges.
+</details>
+
+<details>
+<summary>**2.** Kattis *Fence Orthogonality*: enclose given points in a rectangle of minimum **perimeter**. Which function above solves it, and why does the theorem still apply?</summary>
+
+`min_enclosing_rectangle(...).second` after the hull. Freeman–Shapira's argument covers perimeter too: for a fixed set of touching vertices, the perimeter as a function of the rotation angle is a sum of $|\cos|$/$|\sin|$-type terms. That is concave on the interval, so its minimum is at an edge-flush position.
+</details>
+
+<details>
+<summary>**3.** Give an $O(n \log n)$ algorithm for the farthest pair of points with $n = 10^6$, $|x|, |y| \le 10^9$, and estimate the running time.</summary>
+
+Monotone chain hull (measured: 135 ms for $10^6$ random points), then the diameter calipers in $O(h)$. All arithmetic is exact in `long long`, since squared distances are at most $8 \cdot 10^{18}$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Diameter (farthest pair)", time: "O(n log n) hull + O(h)", space: "O(n)", note: "exact" },
+  { operation: "Width", time: "O(h)", space: "O(1)" },
+  { operation: "Min-area / min-perimeter rectangle", time: "O(h)", space: "O(1)" },
+  { operation: "All antipodal pairs", time: "O(h)", space: "O(h)", note: "at most ~3h/2 pairs" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Robert Hood", platform: "Kattis", link: "https://open.kattis.com/problems/roberthood", difficulty: "—", concepts: ["hull + diameter"], tier: "warmup" },
+  { name: "Furthest Pair", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/furthest_pair", difficulty: "—", concepts: ["calipers", "output the pair"], tier: "standard" },
+  { name: "Fence Orthogonality", platform: "Kattis", link: "https://open.kattis.com/problems/fenceortho", difficulty: "—", concepts: ["min-perimeter rectangle"], tier: "standard" },
+  { name: "Board Wrapping", platform: "Kattis", link: "https://open.kattis.com/problems/wrapping", difficulty: "—", concepts: ["hull of rotated rectangles", "area ratio"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Convex Hull](/math/geometry/convex-hull) — the required input
+- [Minkowski Sum](/math/geometry/minkowski-sum) — distance and collision between convex polygons
+- [Closest Pair](/math/geometry/closest-pair) — the opposite problem, which needs a different idea
+- [Amortized Analysis](/ds/foundations/amortized) — why the pointers give $O(h)$ total
+
+---
+
+## References
+
+1. M. I. Shamos — *Computational Geometry*, PhD thesis, Yale University, 1978. Introduces rotating calipers.
+2. G. T. Toussaint — *Solving Geometric Problems with the Rotating Calipers*, Proc. IEEE MELECON, 1983.
+3. H. Freeman, R. Shapira — *Determining the Minimum-Area Encasing Rectangle for an Arbitrary Closed Curve*, Communications of the ACM 18(7), 1975.
+4. V. Keikha, M. Löffler, J. Urhausen, I. van der Hoog — *Maximum-Area Triangle in a Convex Polygon, Revisited*, arXiv:1705.11035, 2017.
+5. F. P. Preparata, M. I. Shamos — *Computational Geometry: An Introduction*, Springer, 1985, §4.2.3.

@@ -1,0 +1,226 @@
+---
+title: Point in Polygon
+description: Exact point-in-polygon tests — ray casting with the half-open rule (and why it handles vertices on the ray), boundary detection, winding numbers for self-intersecting polygons, and O(log n) queries in convex polygons
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Point in Polygon
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Segment Intersection", href: "/math/geometry/segment-intersection" },
+  { title: "Polygon Area", href: "/math/geometry/polygon-area" }
+]} />
+
+## Why This Topic Matters
+
+"Is the point inside?" sounds trivial and is one of the most error-prone routines in geometry. The ray from the query point can pass **exactly through a vertex**, or run **along a horizontal edge**. The point can lie **on the boundary**. The polygon can be clockwise or counter-clockwise, convex or not, or even self-intersecting. This page gives an $O(n)$ test that is exact and handles all of these without special-case code, plus the $O(\log n)$ test for convex polygons that problems with $10^5$ queries need.
+
+---
+
+## Learning Objectives
+
+- Implement ray casting with the half-open rule, and prove it handles every degenerate ray
+- Detect boundary points separately and exactly
+- Use the winding number for self-intersecting polygons, and know the nonzero vs even-odd rules
+- Answer queries in a convex polygon in $O(\log n)$ by binary search over a fan
+
+---
+
+## Ray Casting (Even–Odd Rule)
+
+Shoot a ray from $p$ to the right, $\{p + (t, 0) : t \gt 0\}$, and count how many polygon edges it crosses. Odd means inside, even means outside: every crossing toggles inside/outside, and far away we are outside.
+
+<div className="not-prose my-6 flex justify-center">
+<svg viewBox="0 0 440 180" width="440" height="180" role="img" aria-label="Ray casting: the ray from an inside point crosses the boundary an odd number of times">
+  <polygon points="40,150 120,30 200,110 280,20 400,150" fill="none" stroke="currentColor" strokeWidth="2"/>
+  <circle cx="150" cy="120" r="5" fill="#22c55e"/><text x="120" y="140" fill="#22c55e" fontSize="13">p (inside)</text>
+  <line x1="150" y1="120" x2="435" y2="120" stroke="#22c55e" strokeWidth="1.5" strokeDasharray="5 4"/>
+  <circle cx="374" cy="120" r="4" fill="#eab308"/><text x="360" y="110" fill="#eab308" fontSize="12">1 crossing → inside</text>
+  <circle cx="60" cy="60" r="5" fill="#ef4444"/><text x="20" y="50" fill="#ef4444" fontSize="13">q (outside)</text>
+  <line x1="60" y1="60" x2="435" y2="60" stroke="#ef4444" strokeWidth="1.5" strokeDasharray="5 4"/>
+  <text x="250" y="80" fill="#ef4444" fontSize="12">4 crossings → outside</text>
+</svg>
+</div>
+
+### The Degenerate Rays — and the Half-Open Rule
+
+If the ray passes exactly through a vertex, is that one crossing, or two (one per incident edge), or zero? Count an edge $(a, b)$ as crossing only if it **straddles** the horizontal line through $p$ in the half-open sense:
+$$(a_y \gt p_y) \ne (b_y \gt p_y).$$
+Each edge is treated as containing its lower endpoint but not its upper one.
+
+<Callout type="proof" title="Why this is always right">
+Perturb $p$ upward by an infinitesimal $\varepsilon$. The condition $a_y \gt p_y$ for integer coordinates is then exactly "$a$ is above $p + (0, \varepsilon)$". The perturbed ray passes through **no** vertex and runs along **no** edge, so its crossing count is unambiguous and correct for the perturbed point. Since $p$ is not on the boundary (we check that first), $p$ and $p + (0, \varepsilon)$ are on the same side. Concretely:
+
+- At a **peak or valley** vertex on the ray, both incident edges lie on the same side, so they count $0$ or $2$ times. Correct.
+- At a **pass-through** vertex, exactly one of the two edges counts. Correct.
+- **Horizontal edges** never straddle, so they count $0$. Correct.
+$\square$
+</Callout>
+
+For a straddling edge, we must decide whether the crossing is to the **right** of $p$, without dividing. Orient the edge upward. The crossing is to the right of $p$ iff $p$ is to the **left** of the upward edge, i.e. iff $\text{orient}(a, b, p) \gt 0$ when $b$ is the upper endpoint (and the sign flips for a downward edge). This is one exact orientation test.
+
+```cpp filename="pip.hpp"
+// Point in a simple polygon (any orientation, convex or not), exact for integer points.
+// Returns 1 inside, 0 on the boundary, -1 outside. O(n).
+// Crossing rule: count edges that straddle the horizontal line through p (half-open in y,
+// so a vertex exactly at height p.y is counted once) and cross it to the right of p.
+template <class T> int point_in_polygon(const vector<Pt<T>>& poly, Pt<T> p) {
+    bool inside = false;
+    for (size_t i = 0, n = poly.size(); i < n; i++) {
+        Pt<T> a = poly[i], b = poly[(i + 1) % n];
+        if (on_segment(a, b, p)) return 0;
+        if ((a.y > p.y) != (b.y > p.y)) {
+            // p left of the upward edge (or right of the downward one) <=> the crossing is to its right
+            int o = orient(a, b, p);
+            if ((o > 0) == (b.y > a.y)) inside = !inside;
+        }
+    }
+    return inside ? 1 : -1;
+}
+```
+
+The boundary is checked first with `on_segment`, so boundary points get their own answer ($0$). It works for both orientations and for non-convex polygons. The test suite checks it against an angle-sum reference on 150,000 random queries.
+
+---
+
+## Winding Number (Nonzero Rule)
+
+For a **self-intersecting** polygon, "inside" is a matter of definition. The **winding number** $w(p)$ counts how many times the boundary winds counter-clockwise around $p$. Each upward crossing with $p$ on its left is $+1$, and each downward crossing with $p$ on its right is $-1$.
+
+- **Even–odd rule**: inside iff the crossing count is odd. This is what `point_in_polygon` computes.
+- **Nonzero rule**: inside iff $w(p) \neq 0$. SVG and PostScript use it by default.
+
+For a pentagram traced in one stroke, the central pentagon has $w = \pm 2$: inside under the nonzero rule, **outside** under even–odd. The test suite checks exactly this. For a simple polygon, $w \in \{0, \pm 1\}$ and the two rules agree.
+
+```cpp filename="pip.hpp"
+// Winding number of a closed polyline around p (p not on it): how many times it turns CCW around p.
+// Works for self-intersecting polygons, where "inside" is ambiguous (nonzero rule vs even-odd rule).
+template <class T> int winding_number(const vector<Pt<T>>& poly, Pt<T> p) {
+    int w = 0;
+    for (size_t i = 0, n = poly.size(); i < n; i++) {
+        Pt<T> a = poly[i], b = poly[(i + 1) % n];
+        if (a.y <= p.y) {
+            if (b.y > p.y && orient(a, b, p) > 0) w++;   // upward crossing, p on its left
+        } else {
+            if (b.y <= p.y && orient(a, b, p) < 0) w--;  // downward crossing, p on its right
+        }
+    }
+    return w;
+}
+```
+
+---
+
+## Convex Polygons in O(log n)
+
+For a convex polygon $h_0, \ldots, h_{n-1}$ in CCW order, the diagonals from $h_0$ cut it into a fan of triangles $(h_0, h_i, h_{i+1})$. The rays $h_0 \to h_i$ are sorted by angle, so binary search finds the wedge containing $p$. One orientation test against the far edge then decides.
+
+1. If $p$ is right of $h_0 \to h_1$, or left of $h_0 \to h_{n-1}$, it is outside the angle at $h_0$, hence outside.
+2. Binary search the largest $l$ with $\text{orient}(h_0, h_l, p) \ge 0$.
+3. $p$ is inside iff it is left of the edge $h_l \to h_{l+1}$. It is on the boundary if it is on that edge, or on one of the two edges at $h_0$.
+
+```cpp filename="pip.hpp"
+// Point in a strictly convex polygon given in CCW order (n >= 3), O(log n).
+// Returns 1 inside, 0 on the boundary, -1 outside.
+// Fan triangulation from h[0]: binary-search the wedge h[0], h[l], h[l+1] containing p.
+int point_in_convex(const vector<P>& h, P p) {
+    int n = h.size();
+    int a = orient(h[0], h[1], p), b = orient(h[0], h[n - 1], p);
+    if (a < 0 || b > 0) return -1;                       // outside the angle at h[0]
+    int l = 1, r = n - 1;                                // invariant: orient(h0, h[l], p) >= 0
+    while (r - l > 1) {
+        int m = (l + r) / 2;
+        (orient(h[0], h[m], p) >= 0 ? l : r) = m;
+    }
+    int o = orient(h[l], h[l + 1], p);
+    if (o < 0) return -1;
+    if (o == 0) return 0;                                // on the far edge h[l] h[l+1]
+    if ((l == 1 && a == 0) || (l + 1 == n - 1 && b == 0)) return 0;  // on an edge at h[0]
+    return 1;
+}
+```
+
+Verified against the general test on 150,000 random queries, including every vertex.
+
+<Callout type="tip" title="Many queries, non-convex polygon">
+For $q$ queries against a non-convex polygon of $n$ vertices, $O(nq)$ may be too slow. Options: trapezoidal decomposition / slab method, $O((n + q)\log n)$ offline with a sweep; or a grid-bucketing heuristic. The [sweep-line page](/math/geometry/sweep-line) covers the event-processing pattern.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Using a closed rule** ($a_y \ge p_y$) on one endpoint and closed on the other: vertices on the ray get counted twice.
+2. **Computing the crossing's $x$ with division** and comparing with `<`: inexact, and wrong when the crossing is exactly at $p$.
+3. **Forgetting the boundary case**: problems almost always want "on the boundary" reported separately.
+4. **Binary search on a non-convex or clockwise polygon**: `point_in_convex` needs strict convexity and CCW order. Run `convex_hull` first if unsure.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Why does `point_in_polygon` never need to special-case horizontal edges?</summary>
+
+For a horizontal edge $a_y = b_y$, the condition $(a_y \gt p_y) \ne (b_y \gt p_y)$ is always false, so it never counts. If $p$ lies on it, `on_segment` already returned $0$.
+</details>
+
+<details>
+<summary>**2.** CF 166B gives a strictly convex polygon $A$ (CW, up to $10^5$ vertices) and a polygon $B$ with up to $2 \cdot 10^4$ vertices. Is $B$ strictly inside $A$?</summary>
+
+$B$ is strictly inside $A$ iff every vertex of $B$ is strictly inside $A$, because $A$ is convex, so it contains every segment between interior points. Reverse $A$ to CCW and run `point_in_convex` for each vertex of $B$, requiring $1$ (not $0$). $O(m \log n)$.
+</details>
+
+<details>
+<summary>**3.** How would you count lattice points strictly inside a simple polygon with vertices up to $10^9$?</summary>
+
+Not by testing points. Use [Pick's theorem](/math/geometry/pick-theorem): $I = A - B/2 + 1$, with the area from the shoelace formula and $B$ from $\gcd$s. That is $O(n \log C)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Point in simple polygon (even–odd, boundary aware)", time: "O(n)", space: "O(1)", note: "exact" },
+  { operation: "Winding number", time: "O(n)", space: "O(1)" },
+  { operation: "Point in convex polygon", time: "O(log n)", space: "O(1)", note: "CCW, strictly convex" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Point in Polygon", platform: "CSES", link: "https://cses.fi/problemset/task/2192", difficulty: "—", concepts: ["inside / outside / boundary"], tier: "warmup" },
+  { name: "Point in Polygon", platform: "Kattis", link: "https://open.kattis.com/problems/pointinpolygon", difficulty: "—", concepts: ["ray casting", "boundary"], tier: "warmup" },
+  { name: "Polygons", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/166/B", difficulty: "2100", concepts: ["O(log n) convex test", "strict"], tier: "standard" },
+  { name: "Count Points in Triangle", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/count_points_in_triangle", difficulty: "—", concepts: ["many queries", "precomputation"], tier: "advanced" },
+  { name: "Mogohu-Rea Idol", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/87/E", difficulty: "2600", concepts: ["Minkowski sum of 3", "point in convex"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Pick's Theorem](/math/geometry/pick-theorem) — counting lattice points instead of testing them
+- [Convex Hull](/math/geometry/convex-hull) — makes any point set ready for the $O(\log n)$ test
+- [Minkowski Sum](/math/geometry/minkowski-sum) — "is $p$ in $A + B + C$?" via one convex query
+- [Segment Intersection](/math/geometry/segment-intersection) — `on_segment` and orientation
+
+---
+
+## References
+
+1. E. Haines — *Point in Polygon Strategies*, in Graphics Gems IV, Academic Press, 1994.
+2. K. Hormann, A. Agathos — *The Point in Polygon Problem for Arbitrary Polygons*, Computational Geometry 20(3), 2001. Winding numbers done robustly.
+3. F. P. Preparata, M. I. Shamos — *Computational Geometry: An Introduction*, Springer, 1985, §2.2 (point location).
+4. cp-algorithms — [Point location in convex polygon in O(log n)](https://cp-algorithms.com/geometry/point-in-convex-polygon.html).

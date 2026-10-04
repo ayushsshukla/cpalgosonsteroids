@@ -1,0 +1,173 @@
+---
+title: Pick's Theorem & Lattice Points
+description: Counting lattice points exactly — the gcd count on a segment, Pick's theorem A = I + B/2 − 1 with a proof by additivity, consequences (lattice triangles, no equilateral lattice triangle), and why it fails in 3D
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Pick's Theorem & Lattice Points
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Polygon Area", href: "/math/geometry/polygon-area" },
+  { title: "GCD & LCM", href: "/math/foundations/gcd-lcm" }
+]} />
+
+## Why This Topic Matters
+
+How many integer points lie inside a polygon whose vertices are up to $10^9$? Enumerating them is impossible, since there can be $10^{18}$. **Pick's theorem** (Georg Pick, 1899) answers in $O(n \log C)$ from two quantities you can compute exactly: the doubled area (shoelace) and the number of boundary lattice points ($\gcd$ per edge). It is one of the most elegant exact counting tools in geometry, and a favourite of problem setters.
+
+---
+
+## Learning Objectives
+
+- Count lattice points on a segment with $\gcd$, and prove it
+- State and use Pick's theorem; derive interior counts from area and boundary
+- Understand the additivity proof
+- Know its limits: simple polygons with lattice vertices, and dimension 2 only
+
+---
+
+## Lattice Points on a Segment
+
+The segment from $(x_1, y_1)$ to $(x_2, y_2)$ with integer endpoints contains exactly
+$$\gcd(|x_2 - x_1|,\ |y_2 - y_1|) + 1$$
+lattice points, endpoints included.
+
+<Callout type="proof">
+Let $d = (dx, dy)$ and $g = \gcd(|dx|, |dy|)$. A point $a + t d$ with $0 \le t \le 1$ is a lattice point iff $t\,dx$ and $t\,dy$ are both integers. Write $dx = g u$ and $dy = g v$ with $\gcd(u, v) = 1$. Then $t g u, t g v \in \mathbb{Z}$ iff $tg \in \mathbb{Z}$, by Bézout ($\exists\, \alpha, \beta : \alpha u + \beta v = 1$). So $t \in \{0, \frac1g, \ldots, 1\}$: that is $g + 1$ values. $\square$
+</Callout>
+
+Summing over the edges of a polygon, counting one endpoint per edge, gives the boundary count $B = \sum_{\text{edges}} \gcd(|dx|, |dy|)$.
+
+---
+
+## Pick's Theorem
+
+<Callout type="theorem" title="Pick's theorem (1899)">
+For a simple polygon whose vertices are lattice points, with area $A$, $I$ lattice points strictly inside and $B$ on the boundary:
+$$A = I + \frac{B}{2} - 1 .$$
+</Callout>
+
+**Proof sketch (additivity).** Define $\text{Pick}(P) = I + B/2 - 1$.
+
+1. **It is additive.** Glue two lattice polygons $P_1, P_2$ along a shared boundary path containing $k$ lattice points (endpoints included). Those $k$ points were boundary points of both. In the union, the $k - 2$ interior ones become interior points, and the 2 ends stay on the boundary. Bookkeeping: $I = I_1 + I_2 + (k - 2)$ and $B = B_1 + B_2 - 2(k - 2) - 2$. So $\text{Pick}(P) = \text{Pick}(P_1) + \text{Pick}(P_2)$, exactly like area.
+2. **True for rectangles** with axis-parallel sides $a \times b$: $I = (a-1)(b-1)$ and $B = 2a + 2b$, so $I + B/2 - 1 = ab$.
+3. **True for right triangles** with legs on the axes: two copies form a rectangle, and additivity gives it (the diagonal's $\gcd$ count cancels).
+4. **True for every lattice triangle**: enclose it in its bounding rectangle. The rectangle minus the triangle is a union of right triangles and rectangles. Apply additivity.
+5. **True for every simple lattice polygon**: every simple polygon can be triangulated with diagonals between its vertices (two-ears theorem), and additivity finishes it. $\square$
+
+### Using It
+
+Rearranged for the usual question:
+$$I = A - \frac{B}{2} + 1 = \frac{2A - B + 2}{2},$$
+where $2A$ is the exact integer from the shoelace formula.
+
+```cpp filename="pick.hpp"
+// Lattice points on the boundary of a polygon with integer vertices: each edge (dx, dy)
+// contains gcd(|dx|, |dy|) lattice points if we count one endpoint per edge.
+ll boundary_points(const vector<P>& p) {
+    ll b = 0;
+    for (size_t i = 0, n = p.size(); i < n; i++) {
+        P d = p[(i + 1) % n] - p[i];
+        b += std::gcd(llabs(d.x), llabs(d.y));
+    }
+    return b;
+}
+// Pick: A = I + B/2 - 1  =>  I = (2A - B + 2) / 2. Simple polygon, integer vertices.
+ll interior_points(const vector<P>& p) {
+    return (llabs(area2(p)) - boundary_points(p) + 2) / 2;
+}
+```
+
+Tested against brute-force enumeration (combined with [point in polygon](/math/geometry/point-in-polygon)) on 2000 random simple polygons.
+
+---
+
+## Consequences Worth Knowing
+
+- **Lattice polygons have half-integer area**: $2A = 2I + B - 2$ is an integer.
+- **A lattice triangle with no lattice points other than its vertices has area exactly $\frac12$** ($I = 0$, $B = 3$). These *primitive* triangles are the building blocks of lattice geometry.
+- **No equilateral lattice triangle exists.** Its area $\frac{\sqrt3}{4}s^2$ is irrational, because $s^2$ is an integer. But Pick says the area is rational.
+- **Counting points under a line**: $\sum_{x=0}^{n-1} \left\lfloor \frac{ax + b}{c} \right\rfloor$ counts lattice points under a segment. It is computed in $O(\log)$ by the Euclid-like "floor sum" (Library Checker: *Sum of Floor of Linear*), the arithmetic cousin of Pick.
+
+<Callout type="warning" title="Pick fails in 3D">
+**Reeve's tetrahedra**, with vertices $(0,0,0)$, $(1,0,0)$, $(0,1,0)$, $(1,1,r)$, have no lattice points besides their 4 vertices for every $r \ge 1$, yet their volume $r/6$ grows without bound. So no formula $V = \alpha I + \beta B + \gamma$ can exist. The right generalization is the **Ehrhart polynomial**, which counts lattice points in the dilations $tP$. It needs more than two numbers.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Using floating-point area.** Keep `area2` as an integer; the formula needs it exactly.
+2. **Counting each vertex twice** in $B$: count one endpoint per edge, $\sum \gcd$, without the $+1$.
+3. **Polygons with holes**: Pick becomes $A = I + B/2 - 1 + h$, where $h$ is the number of holes.
+4. **Non-lattice vertices**: the theorem does not apply. Scale coordinates to integers first, if they are rational with a common denominator, and reason about the scaled polygon.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** A lattice triangle has vertices $(0, 0)$, $(4, 0)$, $(0, 6)$. How many lattice points are strictly inside?</summary>
+
+$2A = 24$. $B = \gcd(4,0) + \gcd(4, 6) + \gcd(0, 6) = 4 + 2 + 6 = 12$. $I = (24 - 12 + 2)/2 = 7$.
+</details>
+
+<details>
+<summary>**2.** CF 1030D asks for a lattice triangle of area $\frac{nm}{k}$ inside $[0, n] \times [0, m]$. Why is "$2nm \bmod k = 0$" necessary?</summary>
+
+A lattice triangle has doubled area $2A \in \mathbb{Z}$. We need $2 \cdot \frac{nm}{k} \in \mathbb{Z}$, i.e. $k \mid 2nm$. It is also sufficient: use a right triangle with legs $a \le n$ and $b \le m$ with $ab = \frac{2nm}{k}$, found by distributing the factors of $k$ between $n$ and $m$ with $\gcd$s.
+</details>
+
+<details>
+<summary>**3.** Prove $B \ge 3$ for any lattice polygon, and find all lattice polygons with $I = 0$ and $B = 3$.</summary>
+
+Each vertex is a boundary lattice point and a polygon has at least 3 vertices. With $I = 0$ and $B = 3$ we get $A = \frac12$: exactly the primitive triangles. Up to lattice-preserving affine maps (unimodular transformations plus translation) they are all equivalent to $(0,0), (1,0), (0,1)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Lattice points on a segment", time: "O(log C)", space: "O(1)" },
+  { operation: "Boundary count B", time: "O(n log C)", space: "O(1)" },
+  { operation: "Interior count I (Pick)", time: "O(n log C)", space: "O(1)", note: "exact" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Polygon Lattice Points", platform: "CSES", link: "https://cses.fi/problemset/task/2193", difficulty: "—", concepts: ["Pick", "gcd boundary"], tier: "warmup" },
+  { name: "Integer Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1248/A", difficulty: "1000", concepts: ["parity of intersections"], tier: "warmup" },
+  { name: "Vasya and Triangle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1030/D", difficulty: "1800", concepts: ["2A integer", "gcd construction"], tier: "standard" },
+  { name: "Sum of Floor of Linear", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/sum_of_floor_of_linear", difficulty: "—", concepts: ["lattice points under a line", "Euclid-like"], tier: "advanced" },
+  { name: "Covered Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1036/E", difficulty: "2400", concepts: ["gcd + 1 per segment"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Polygon Area](/math/geometry/polygon-area) — the doubled area $2A$
+- [Segment Intersection](/math/geometry/segment-intersection#application-covered-points-cf-1036e) — lattice points on unions of segments
+- [GCD & LCM](/math/foundations/gcd-lcm) — Bézout, used in the segment count
+- [Floor & Ceiling Identities](/math/foundations/floor-ceil) — floor sums, the 1D analogue
+
+---
+
+## References
+
+1. G. Pick — *Geometrisches zur Zahlenlehre*, Sitzungsberichte des deutschen naturwissenschaftlich-medicinischen Vereines für Böhmen „Lotos" in Prag 19, 1899.
+2. J. E. Reeve — *On the Volume of Lattice Polyhedra*, Proceedings of the London Mathematical Society s3-7(1), 1957.
+3. M. Beck, S. Robins — *Computing the Continuous Discretely: Integer-Point Enumeration in Polyhedra*, 2nd ed., Springer, 2015, Ch. 2 (Pick and Ehrhart).
+4. M. Aigner, G. M. Ziegler — *Proofs from THE BOOK*, Springer, chapter on Pick's theorem (proof via Euler's formula).

@@ -1,0 +1,266 @@
+---
+title: Precision & Robustness
+description: Why geometry code fails on the 99th test — magnitude bounds, measured floating-point failures, exact predicates in 64 and 128 bits, exact rational intersections, epsilon discipline, and the robustness literature
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Precision & Robustness
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Vectors, Dot & Cross Products", href: "/math/geometry/vectors" },
+  { title: "Integer Overflow & Precision", href: "/math/foundations/integer-overflow" },
+  { title: "GCD & LCM", href: "/math/foundations/gcd-lcm" }
+]} />
+
+## Why This Topic Matters
+
+Geometry is the area of competitive programming where a *correct algorithm* most often gets **Wrong Answer**. The algorithms branch on signs ("is this point left of that line?"), and a sign computed from a rounded value can be **wrong**. One wrong branch can turn a convex hull into a non-convex polygon, or send a sweep line into an inconsistent state. Kettner et al. (2008) collected "classroom examples" in which textbook algorithms using floating point produce outright nonsense.
+
+The professional answer is **exact predicates**. The contest answer is the same, plus disciplined epsilons wherever exactness is impossible. This page gives you numbers, not folklore.
+
+---
+
+## Learning Objectives
+
+- Bound the magnitude of every intermediate value before choosing a type
+- Know what `double` and `long double` can and cannot represent exactly (measured below)
+- Write exact predicates in 64 and 128 bits, and exact rational constructions
+- Use one epsilon policy consistently when floating point is unavoidable
+
+---
+
+## Rule 1: Predicates on Integers Are Exact — If You Bound Them
+
+Most predicates are polynomials in the input coordinates: orientation (degree 2), in-circle (degree 4), 3D orientation (degree 3). With integer input, they are exact as long as nothing overflows. So first **compute the bound**:
+
+| Predicate | Degree | Max magnitude for $\lvert\text{coord}\rvert \le C$ | Fits `long long` for | Fits `__int128` for |
+|---|---|---|---|---|
+| dot / cross / orientation | 2 | $8C^2$ | $C \le 1.07 \cdot 10^9$ | $C \le 4.6 \cdot 10^{18}$ |
+| squared distance | 2 | $8C^2$ | $C \le 1.07 \cdot 10^9$ | — |
+| in-circle (Delaunay) | 4 | $6 \cdot (2C)(2C)(8C^2) = 192\,C^4$ | $C \le 1.4 \cdot 10^4$ | $C \le 9.7 \cdot 10^8$ |
+| 3D orientation (`vol6`) | 3 | $3 \cdot (8C^2)(2C) = 48\,C^3$ | $C \le 5.7 \cdot 10^5$ | $C \le 1.5 \cdot 10^{12}$ |
+
+<Callout type="tip">
+The common constraint $|x|, |y| \le 10^9$ is chosen precisely so that orientation fits in `long long`. Constraints like $10^{18}$, or comparing *two* cross products by multiplying them, need 128 bits.
+</Callout>
+
+### Exact Predicates Beyond 1e9
+
+```cpp filename="precision.hpp"
+// Exact orientation for |coordinates| up to ~1e18: differences fit in 63 bits,
+// products in 126 bits. Use when inputs exceed the 1e9 limit of the plain ll version.
+int orient128(P a, P b, P c) {
+    __int128 x1 = (__int128)b.x - a.x, y1 = (__int128)b.y - a.y;
+    __int128 x2 = (__int128)c.x - a.x, y2 = (__int128)c.y - a.y;
+    __int128 v = x1 * y2 - y1 * x2;
+    return (v > 0) - (v < 0);
+}
+```
+
+---
+
+## Rule 2: Know What Floating Point Actually Does (Measured)
+
+A `double` has a 53-bit mantissa, so it represents every integer up to $2^{53} \approx 9 \cdot 10^{15}$ exactly. Products of two coordinates near $10^9$ are around $10^{18}$, far beyond that, and they get **rounded**. When the true cross product is tiny compared with its two terms, the rounding errors of the terms can swamp it.
+
+**Adversarial experiment.** Take vectors $(p, q)$ and $(p', q')$ with $pq' - qp' = 1$ *exactly*, built with the extended Euclidean algorithm, with all coordinates at most $C$. The true orientation is $+1$. How often does floating point get the sign wrong?
+
+```cpp filename="precision_demo.hpp"
+// Adversarial orientation test: vectors u = (p, q), v = (p', q') with p q' - q p' = 1 exactly,
+// built with the extended Euclidean algorithm, |coordinates| <= C. Returns the fraction of
+// trials where double and long double get the sign of the cross product wrong.
+ll ext_gcd(ll a, ll b, ll& x, ll& y) {
+    if (!b) { x = 1, y = 0; return a; }
+    ll x1, y1, g = ext_gcd(b, a % b, x1, y1);
+    x = y1, y = x1 - (a / b) * y1;
+    return g;
+}
+pair<double, double> orientation_error_rate(ll C, int trials, uint64_t seed = 7) {
+    mt19937_64 gen(seed);
+    int wrong_d = 0, wrong_ld = 0, done = 0;
+    while (done < trials) {
+        ll p = gen() % C + 1, q = gen() % C + 1, x, y;
+        if (ext_gcd(p, q, x, y) != 1) continue;          // p x + q y = 1
+        ll pp = -y, qq = x;                              // then p qq - q pp = 1
+        ll k = pp > 0 ? -(pp / p) : (-pp) / p;           // shift (pp, qq) by k (p, q): same determinant
+        pp += k * p, qq += k * q;
+        if (llabs(pp) > C || llabs(qq) > C) continue;
+        double d = (double)p * (double)qq - (double)q * (double)pp;
+        long double e = (long double)p * qq - (long double)q * pp;
+        wrong_d += !(d > 0), wrong_ld += !(e > 0);       // the true value is +1
+        done++;
+    }
+    return {100.0 * wrong_d / trials, 100.0 * wrong_ld / trials};
+}
+```
+
+| $C$ | `double` wrong | `long double` (x86, 64-bit mantissa) wrong |
+|---|---|---|
+| $10^6$ | 0.00 % | 0.00 % |
+| $10^8$ | 0.00 % | 0.00 % |
+| $10^9$ | **65.37 %** | 0.00 % |
+
+(1,000,000 trials per row, g++ 14 on x86-64.)
+
+Why the cliff? Up to $10^8$ the products are at most $10^{16}$, which is around $2^{53}$, and the two rounding errors cancel or stay below $\frac12$. At $10^9$ the products reach $10^{18} \gg 2^{53}$. Each is rounded by up to $64$, and the difference of two such values is essentially noise compared with the true answer $1$.
+
+<Callout type="warning" title="long double is not portable">
+`long double` has a 64-bit mantissa on **x86 with GCC/Clang**, so products up to $2^{64} \approx 1.8 \cdot 10^{19}$ are exact, which is why it never fails above. On **MSVC** and on many ARM targets, `long double` is the same as `double`. Never rely on it for *exactness*; use integers.
+</Callout>
+
+---
+
+## Rule 3: Constructions Are Rational — Keep Them as Fractions
+
+An intersection of two lines through integer points is not an integer point, but it is **rational**:
+$$p = a + (b - a)\cdot\frac{t}{\text{den}}, \qquad t = (c - a) \times (d - c),\ \text{den} = (b - a) \times (d - c).$$
+If you need to **compare** intersection points, for example to count distinct points or decide whether an intersection is a lattice point, keep them as reduced fractions $(X/D, Y/D)$. Two equal points then have identical representations.
+
+### Exact Rational Intersection Points
+
+```cpp filename="precision.hpp"
+// Intersection of lines ab and cd with integer inputs, as an exact fraction (X/D, Y/D), D > 0,
+// reduced to lowest terms -- so equal points compare equal. Returns false if parallel.
+struct RatPt {
+    __int128 X, Y, D;
+    bool operator<(const RatPt& o) const { return tie(X, Y, D) < tie(o.X, o.Y, o.D); }
+    bool operator==(const RatPt& o) const { return X == o.X && Y == o.Y && D == o.D; }
+};
+__int128 gcd128(__int128 a, __int128 b) {
+    if (a < 0) a = -a;
+    if (b < 0) b = -b;
+    while (b) { a %= b; swap(a, b); }
+    return a;
+}
+bool line_intersection_exact(P a, P b, P c, P d, RatPt& out) {
+    __int128 den = (__int128)(b - a).cross(d - c);
+    if (den == 0) return false;
+    __int128 t = (__int128)(c - a).cross(d - c);      // point = a + (b - a) * t / den
+    __int128 X = (__int128)a.x * den + (__int128)(b.x - a.x) * t;
+    __int128 Y = (__int128)a.y * den + (__int128)(b.y - a.y) * t;
+    if (den < 0) X = -X, Y = -Y, den = -den;
+    __int128 g = gcd128(gcd128(X, Y), den);
+    out = {X / g, Y / g, den / g};
+    return true;
+}
+```
+
+The bound: with $|\text{coord}| \le 10^9$, $\text{den}$ and $t$ are below $8 \cdot 10^{18}$, and $X = a_x \cdot \text{den} + (b_x - a_x)\cdot t$ is below $2.4 \cdot 10^{28}$, which fits in `__int128` ($1.7 \cdot 10^{38}$). This exact form solves [CF 1036E *Covered Points*](/math/geometry/segment-intersection#application-covered-points-cf-1036e): it tells you whether a crossing is a lattice point, with no tolerance anywhere.
+
+---
+
+## Rule 4: When You Must Use Floating Point, Use One Epsilon Policy
+
+Circles, rotations, square roots and areas of curved regions force floating point. The discipline:
+
+1. **One `sgn` function, one EPS**, used for *every* comparison. Never write `if (x < 0)` next to `if (x < -EPS)`.
+2. **Scale EPS to the magnitude** of what you compare. A cross product of coordinates around $10^4$ is around $10^8$, and its rounding error is around $10^8 \cdot 2^{-64} \approx 10^{-11}$ in `long double`. EPS $= 10^{-9}$ is safe there. For coordinates around $10^6$, compare *normalized* quantities (divide by lengths) or use a relative EPS.
+3. **Compare squared distances**, not distances. Avoid `sqrt` until the output.
+4. **Clamp before `acos`/`asin`/`sqrt`**: `sqrt(max(0, x))`, `acos(clamp(x, -1, 1))`.
+5. **Prefer `atan2(cross, dot)`** to `acos(dot / (|a||b|))` for angles.
+6. **Print carefully**: `printf("%.10Lf")`, and add `+ 0.0` (or test with `sgn`) to avoid printing `-0.0000000000`.
+
+<Callout type="info" title="Where the EPS in this section's code comes from">
+`sgn` for floating types uses $10^{-9}$, which is tuned for `long double` with coordinates up to about $10^4$–$10^5$. Half-plane intersection uses $10^{-12}$ on direction cross products of moderate size. The circle routines use $10^{-12}$ on squared quantities. If your coordinates are much larger, rescale them first (it is safe to divide everything by the maximum coordinate) or adjust EPS by the scale factor.
+</Callout>
+
+---
+
+## Rule 5: Avoid the Computation Altogether
+
+The most robust code computes nothing it does not need:
+
+- Sort by angle with [exact half-plane comparisons](/math/geometry/polar-sort), not `atan2`.
+- Test "do segments intersect?" with orientations, not by computing the intersection point.
+- Decide "is the point on the circle?" with $\lvert p - c\rvert^2 = r^2$ in integers, not with `hypot`.
+- Count lattice points with $\gcd$ and Pick's theorem, not by sampling.
+
+---
+
+## The Wider Picture
+
+Robust geometric computation is a research field of its own:
+
+- **Exact Geometric Computation** (Yap): all predicates evaluated exactly, constructions represented symbolically or as rationals. This is how CGAL works.
+- **Adaptive-precision predicates** (Shewchuk, 1997): evaluate in floating point with a forward error bound. Recompute in higher precision only when the result is too close to zero to trust. This is fast in the common case and exact always.
+- **Symbolic perturbation** (Edelsbrunner–Mücke "Simulation of Simplicity", 1990): break ties (collinear or cocircular points) consistently, *as if* the input were perturbed infinitesimally. Use it when an algorithm assumes general position (see [3D hull](/math/geometry/3d-geometry) and [Delaunay](/math/geometry/delaunay-voronoi)).
+
+---
+
+## Common Mistakes
+
+1. **Silent `long long` overflow** for coordinates above $10^9$, or for products of cross products.
+2. **Using `double` because "it is precise enough"**: on adversarial tests it is not (see the table).
+3. **Different epsilons in different places**, which makes the predicates inconsistent with each other.
+4. **Comparing `atan2` values for equality**: two parallel integer vectors can give different `atan2` results in the last bit.
+5. **Assuming `long double` is 80-bit everywhere.**
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** You must sort $10^5$ integer vectors with $|x|, |y| \le 10^9$ by angle. Why is `atan2` risky, and what do you use instead?</summary>
+
+Two vectors with different directions can have angles differing by about $10^{-18}$ radians (consider $(10^9, 10^9 - 1)$ and $(10^9 - 1, 10^9 - 2)$), below `double` resolution. So `atan2` may order them wrongly or call them equal. Use the exact half-plane + cross-product comparator from [Polar Sort](/math/geometry/polar-sort). Its cross products fit in `long long`.
+</details>
+
+<details>
+<summary>**2.** The incircle determinant for coordinates up to $10^4$ — does it fit in `long long`?</summary>
+
+The six terms are like $\Delta x \cdot \Delta y \cdot \lvert\Delta\rvert^2$ with $\Delta \le 2 \cdot 10^4$ and $\lvert\Delta\rvert^2 \le 8 \cdot 10^8$, so each is up to $3.2 \cdot 10^{17}$ and the sum up to $192 C^4 \approx 1.9 \cdot 10^{18}$. That is under $9.2 \cdot 10^{18}$ — it fits, but with little margin. The library uses `__int128`, which makes the question moot up to about $9.7 \cdot 10^8$.
+</details>
+
+<details>
+<summary>**3.** How do you test, exactly, whether the intersection of two lines through integer points is itself an integer point?</summary>
+
+Compute it as a reduced fraction $(X/D, Y/D)$ with `line_intersection_exact`. It is a lattice point iff $D = 1$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "orient (ll, |coord| ≤ 1e9)", time: "O(1)", space: "O(1)", note: "exact" },
+  { operation: "orient128 (|coord| ≤ 1e18)", time: "O(1)", space: "O(1)", note: "exact, ~2× slower" },
+  { operation: "exact rational line intersection", time: "O(log C)", space: "O(1)", note: "gcd for normalization" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Area of Two Circles' Intersection", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/D", difficulty: "2000", concepts: ["long double", "cancellation"], tier: "standard", trick: "Coordinates up to 1e9; the naive double formula loses everything to cancellation — use long double and compute segment areas carefully." },
+  { name: "Nearest vectors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/598/C", difficulty: "2300", concepts: ["angle precision"], tier: "standard", trick: "Angles between adjacent sorted vectors must be compared with long double atan2 (or exactly)." },
+  { name: "Covered Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1036/E", difficulty: "2400", concepts: ["exact rational intersection"], tier: "advanced" },
+  { name: "Point Location Test", platform: "CSES", link: "https://cses.fi/problemset/task/2189", difficulty: "—", concepts: ["exact orientation, |coord| ≤ 1e9"], tier: "warmup" },
+]} />
+
+---
+
+## Related Topics
+
+- [Vectors](/math/geometry/vectors) — the primitives whose exactness this page analyzes
+- [Segment Intersection](/math/geometry/segment-intersection) — exact predicates in action
+- [Delaunay & Voronoi](/math/geometry/delaunay-voronoi) — degree-4 predicates and `__int128`
+- [Integer Overflow & Precision](/math/foundations/integer-overflow) — overflow in general
+
+---
+
+## References
+
+1. L. Kettner, K. Mehlhorn, S. Pion, S. Schirra, C. Yap — *Classroom Examples of Robustness Problems in Geometric Computations*, Computational Geometry: Theory and Applications 40(1), 2008.
+2. J. R. Shewchuk — *Adaptive Precision Floating-Point Arithmetic and Fast Robust Geometric Predicates*, Discrete & Computational Geometry 18(3), 1997.
+3. C. K. Yap — *Towards Exact Geometric Computation*, Computational Geometry: Theory and Applications 7(1–2), 1997.
+4. H. Edelsbrunner, E. P. Mücke — *Simulation of Simplicity*, ACM Transactions on Graphics 9(1), 1990.
+5. D. Goldberg — *What Every Computer Scientist Should Know About Floating-Point Arithmetic*, ACM Computing Surveys 23(1), 1991.

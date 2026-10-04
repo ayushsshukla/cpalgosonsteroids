@@ -1,14 +1,19 @@
 {
   "index": "Overview",
   "vectors": "Vectors & Dot/Cross Products",
+  "precision": "Precision & Robustness",
+  "polar-sort": "Polar Sort & Angular Sweep",
   "segment-intersection": "Segment & Line Intersection",
-  "convex-hull": "Convex Hull",
-  "polygon-area": "Polygon Area & Shoelace",
+  "polygon-area": "Polygon Area & Centroid",
   "point-in-polygon": "Point in Polygon",
   "pick-theorem": "Pick's Theorem",
+  "convex-hull": "Convex Hull",
   "rotating-calipers": "Rotating Calipers",
+  "closest-pair": "Closest Pair of Points",
+  "sweep-line": "Sweep Line",
   "half-plane-intersection": "Half-Plane Intersection",
   "minkowski-sum": "Minkowski Sum",
-  "3d-geometry": "3D Geometry Basics",
-  "circles": "Circle Geometry"
+  "circles": "Circle Geometry",
+  "3d-geometry": "3D Geometry",
+  "delaunay-voronoi": "Delaunay & Voronoi"
 }

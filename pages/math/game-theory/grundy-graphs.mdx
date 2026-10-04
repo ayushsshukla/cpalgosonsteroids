@@ -1,0 +1,246 @@
+---
+title: Grundy on Graphs & DAGs
+description: Games played on graphs — Grundy values on DAGs and token sums, loopy games with draws solved by retrograde analysis, and octal games (Kayles, Dawson's Kayles, Dawson's Chess) with their measured periods
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Grundy on Graphs & DAGs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Sprague–Grundy Theorem", href: "/math/game-theory/sprague-grundy" },
+  { title: "Topological Sort", href: "/graphs/connectivity" }
+]} />
+
+## Why This Topic Matters
+
+Every impartial game *is* a directed graph: positions are vertices, moves are edges. Seeing a game this way unlocks three standard tools:
+
+- **DAG games**: Grundy values in one reverse-topological pass, and XOR for several tokens;
+- **loopy games**, where play can go on forever: classify each vertex as win, lose or draw by **retrograde analysis**, the algorithm behind chess endgame tablebases;
+- **octal games**, the classical heap games such as Kayles, whose values are computed by a short loop and are famously periodic.
+
+---
+
+## Learning Objectives
+
+- Compute Grundy values on a DAG in $O(V + E)$, and use XOR for multi-token games
+- Solve win/lose/draw on graphs with cycles by retrograde BFS, and know why it is correct
+- Compute octal-game values and recognize their periods
+
+---
+
+## DAG Games and Token Sums
+
+A token sits on a vertex; a move pushes it along an outgoing edge; the player who cannot move loses. Then $g(v) = \text{mex}\{g(u) : v \to u\}$, computed in reverse topological order. With **several tokens**, a move pushes exactly one of them. That is a sum of games, so the first player wins iff $\bigoplus_i g(v_i) \ne 0$. Tokens may share a vertex.
+
+```cpp filename="graphs.hpp"
+// Grundy values of all vertices of a DAG (moves = edges), iteratively in reverse topological
+// order (Kahn's algorithm on the reversed graph), O(V + E). A token game "move one of several
+// tokens along an edge" is the SUM of single-token games: XOR the Grundy values of the tokens.
+vector<int> grundy_dag(const vector<vector<int>>& adj) {
+    int n = adj.size();
+    vector<vector<int>> radj(n);
+    vector<int> outdeg(n), g(n, 0), order;
+    for (int v = 0; v < n; v++) for (int u : adj[v]) radj[u].push_back(v), outdeg[v]++;
+    for (int v = 0; v < n; v++) if (!outdeg[v]) order.push_back(v);   // sinks first
+    for (size_t i = 0; i < order.size(); i++)
+        for (int p : radj[order[i]]) if (--outdeg[p] == 0) order.push_back(p);
+    for (int v : order) {                                // successors are all earlier in order
+        vector<int> vals;
+        for (int u : adj[v]) vals.push_back(g[u]);
+        g[v] = mex(vals);
+    }
+    return g;
+}
+```
+
+Verified against memoized recursion on 500 random DAGs.
+
+**Many problems are DAG games in disguise**:
+
+- grid moves only toward one corner;
+- number games where values strictly decrease;
+- string games where the length decreases.
+
+The state space is the DAG. If it is too big, compute small values and look for a pattern.
+
+---
+
+## Loopy Games: Win, Lose, Draw
+
+If the graph has **cycles**, play may never end, and "infinite play" is declared a **draw**. Grundy theory does not apply as-is (there is a "loopy" extension by Smith and Fraenkel, with values like $\infty_K$). For a single token the clean method is **retrograde analysis**:
+
+1. Terminal vertices are **LOSE**.
+2. A vertex with an edge to a LOSE vertex is **WIN**.
+3. A vertex all of whose edges go to WIN vertices is **LOSE**. Maintain a counter of unresolved out-edges and decrement it as successors become WIN.
+4. Vertices never labelled are **DRAW**.
+
+```cpp filename="graphs.hpp"
+// Games on graphs WITH CYCLES (loopy games): each vertex is WIN, LOSE or DRAW for the player
+// to move, where infinite play is a draw. Retrograde analysis (backward BFS from terminals):
+//  - a vertex with no moves is LOSE;
+//  - a vertex with a move to a LOSE vertex is WIN;
+//  - a vertex all of whose moves lead to WIN vertices is LOSE (count remaining moves);
+//  - everything never labelled is DRAW.  O(V + E).
+enum Outcome { DRAW = 0, WIN = 1, LOSE = 2 };
+vector<Outcome> retrograde(const vector<vector<int>>& adj) {
+    int n = adj.size();
+    vector<vector<int>> radj(n);
+    vector<int> left(n);
+    for (int v = 0; v < n; v++) { left[v] = adj[v].size(); for (int u : adj[v]) radj[u].push_back(v); }
+    vector<Outcome> res(n, DRAW);
+    queue<int> q;
+    for (int v = 0; v < n; v++) if (!left[v]) res[v] = LOSE, q.push(v);
+    while (!q.empty()) {
+        int v = q.front();
+        q.pop();
+        for (int p : radj[v]) {
+            if (res[p] != DRAW) continue;
+            if (res[v] == LOSE) res[p] = WIN, q.push(p);           // p can move to a losing vertex
+            else if (--left[p] == 0) res[p] = LOSE, q.push(p);     // every move from p wins for them
+        }
+    }
+    return res;
+}
+```
+
+<Callout type="proof" title="Why it is correct">
+A labelled WIN vertex has a forced win: move to the LOSE successor, whose label was assigned earlier, so by induction on the label order the opponent is losing there. A LOSE vertex has all moves leading to (earlier) WIN vertices. An unlabelled vertex has no move to a LOSE vertex, otherwise it would be WIN. And it has at least one move to another unlabelled vertex, otherwise all its moves would be WIN and it would be LOSE. So by staying among unlabelled vertices, the player to move can avoid losing forever, while the opponent can likewise avoid losing. $\square$
+</Callout>
+
+Verified against the independent "win within $k$ plies / lose within $k$ plies" fixed-point iteration (Zermelo's formulation) on 500 random graphs with cycles.
+
+**Two-player graph problems** (CF 786A *Berzerk*, CF 936B *Sleepy Game*) use exactly this, on the product graph (position × whose turn).
+
+---
+
+## Octal Games: Kayles and Dawson
+
+An **octal game** is a heap game given by digits $0.d_1d_2d_3\ldots$. Digit $d_k$ says what is allowed after removing $k$ tokens from a heap:
+
+- bit 1: leave nothing (take the whole heap);
+- bit 2: leave one heap;
+- bit 4: leave **two** heaps, splitting the remainder.
+
+Examples:
+
+- **Kayles** = 0.77: knock down 1 or 2 adjacent pins in a row, possibly splitting it.
+- **Dawson's Kayles** = 0.07: knock down exactly 2 adjacent pins.
+- **Dawson's Chess** = 0.137: the pawn endgame analysed by T. R. Dawson in 1934.
+
+```cpp filename="graphs.hpp"
+// Octal games: a heap of n; "remove k tokens (k = 1..len(code)) and leave 0, 1 or 2 heaps",
+// encoded by octal digits d_k (bit 1: may leave 0 heaps, bit 2: 1 heap, bit 4: 2 heaps).
+// Kayles is 0.77 (knock down 1 or 2 adjacent pins, possibly splitting the row);
+// Dawson's Kayles is 0.07. Grundy values via mex over all splits: O(N^2 * len).
+vector<int> octal_game(const string& digits, int N) {    // digits after "0.", e.g. "77"
+    vector<int> g(N + 1, 0);
+    for (int n = 1; n <= N; n++) {
+        vector<int> vals;
+        for (int k = 1; k <= (int)digits.size() && k <= n; k++) {
+            int d = digits[k - 1] - '0', rest = n - k;
+            if ((d & 1) && rest == 0) vals.push_back(0);           // take the whole heap
+            if ((d & 2) && rest > 0) vals.push_back(g[rest]);      // take from one end
+            if (d & 4)                                             // split into two non-empty heaps
+                for (int a = 1; a < rest; a++) vals.push_back(g[a] ^ g[rest - a]);
+        }
+        g[n] = mex(vals);
+    }
+    return g;
+}
+```
+
+**Measured periods** (computed to $n = 3000$ by the library, with the periodic part confirmed over 1000 values):
+
+| Game | Code | Preperiod | Period |
+|---|---|---|---|
+| Kayles | 0.77 | 71 | 12 |
+| Dawson's Kayles | 0.07 | 53 | 34 |
+| Dawson's Chess | 0.137 | 52 | 34 |
+
+<Callout type="info" title="The off-by-one in the literature">
+The often-quoted "period 34, last exception at $n = 51$" is for **Dawson's Chess**. Dawson's Kayles is the same sequence shifted by one ($g_{0.07}(n + 1) = g_{0.137}(n)$, verified for all $n \le 1000$), so its last exception is at $n = 52$. Likewise, Kayles is periodic with period 12 from $n = 71$ on, and the last exception is $n = 70$ (Guy & Smith 1956). All of these are checked by our test suite, and the first values are validated against a brute-force pin-row simulation.
+</Callout>
+
+**Why periodicity matters**: rows of up to $10^{18}$ pins become table lookups. **Guy–Smith periodicity theorem**: for a finite octal game whose code has $k$ digits, if $g(n + p) = g(n)$ holds for all $n$ in $[n_0,\ 2n_0 + p + k)$, then it holds forever. That turns the empirical period into a *proof* after finitely many checks.
+
+---
+
+## Common Mistakes
+
+1. **Recursion on deep DAGs**: use the iterative topological order (as above) to avoid stack overflow.
+2. **Treating cycles as DAGs**: a memoized recursion on a cyclic graph either loops forever or returns garbage. Use retrograde analysis.
+3. **Two-player turn structure**: if the players move *different* pieces (A moves along one graph, B along another), the state must include whose turn it is.
+4. **Wrong split rule in octal games**: bit 4 requires both resulting heaps to be **non-empty**.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Kayles: who wins a row of 70 pins? A row of 20 pins plus a separate row of 9?</summary>
+
+Compute $g$ with `octal_game("77", 70)`. The single row is an N-position iff $g(70) \ne 0$. The two rows form a sum, so the first player wins iff $g(20) \oplus g(9) \ne 0$. Note that Kayles' first player always wins a **single** row of $n \ge 1$ pins: knock down the middle 1 or 2 pins and mirror. This symmetry argument agrees with $g(n) \ne 0$ for all $n \ge 1$.
+</details>
+
+<details>
+<summary>**2.** CF 1823E *Removing Graph*: a graph whose components are cycles; a move removes a connected set of $l..r$ vertices (forming a path) from it. Grundy value of a cycle of length $n$?</summary>
+
+The first move on a cycle turns it into a path. A path of length $m$ allows removing $l..r$ consecutive vertices, possibly splitting it in two: a take-and-break game. For $l \lt r$, as the problem guarantees, brute force shows $g(\text{cycle}_n) = \lfloor n / l \rfloor$ for $l \le n \le l + r - 1$ and $0$ otherwise. We checked every $l \lt r \le 9$ and $n \le 44$. The formula is **false** for $l = r$: with $l = r = 1$ the values alternate $1, 0, 1, 0$. Always check the constraints your pattern depends on. Then XOR over the components.
+</details>
+
+<details>
+<summary>**3.** CF 786A *Berzerk*: two players on a circle of $n$ positions with different step sets, and a monster to push to position 1. For each start and who moves first, decide win/lose/loop.</summary>
+
+The states are (position, whose turn): $2n$ vertices, with edges given by each player's step set. Run retrograde analysis from the winning terminal states. That is $O(n(k_1 + k_2))$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Grundy values on a DAG", time: "O(V + E)", space: "O(V + E)" },
+  { operation: "Win/lose/draw on a general graph", time: "O(V + E)", space: "O(V + E)" },
+  { operation: "Octal game values up to N", time: "O(N² · |code|)", space: "O(N)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "MADMAX", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/917/B", difficulty: "1700", concepts: ["DAG game with non-decreasing letters", "memo DP"], tier: "warmup" },
+  { name: "Permutation Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1033/C", difficulty: "1600", concepts: ["DAG by increasing values"], tier: "warmup" },
+  { name: "Game On Leaves", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1363/C", difficulty: "1600", concepts: ["parity of n", "degree of x"], tier: "standard" },
+  { name: "Sleepy Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/936/B", difficulty: "2100", concepts: ["win / draw on a directed graph"], tier: "standard" },
+  { name: "Berzerk", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/786/A", difficulty: "2000", concepts: ["retrograde analysis", "loops"], tier: "advanced" },
+  { name: "Removing Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1823/E", difficulty: "2500", concepts: ["cycles → paths", "take-and-break"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — why DAG values XOR
+- [Game DP](/math/game-theory/game-dp) — scored games on DAGs
+- [Composite Games](/math/game-theory/composite-games) — remoteness on DAGs
+- [Graph Traversals](/graphs/connectivity) — BFS and topological order
+
+---
+
+## References
+
+1. R. K. Guy, C. A. B. Smith — *The G-values of Various Games*, Proc. Cambridge Philosophical Society 52(3), 1956.
+2. C. A. B. Smith — *Graphs and Composite Games*, Journal of Combinatorial Theory 1(1), 1966.
+3. A. S. Fraenkel, Y. Yesha — *The Generalized Sprague–Grundy Function and its Invariance under Certain Mappings*, Journal of Combinatorial Theory A 43(2), 1986 (loopy games).
+4. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1, Ch. 4 (octal games) and Vol. 2, Ch. 11–12 (loopy games).
+5. K. Thompson — *Retrograde Analysis of Certain Endgames*, ICCA Journal 9(3), 1986.

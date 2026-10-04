@@ -1,0 +1,151 @@
+---
+title: Staircase Nim
+description: Why only the odd steps matter — the reversal (mirror) argument, the formal reduction to Nim, and the classic disguises (Georgia and Bob, coins on a line, tree versions)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Staircase Nim
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Nim & Misère Nim", href: "/math/game-theory/nim" }
+]} />
+
+## Why This Topic Matters
+
+Staircase Nim is the canonical example of a game where **most of the position is irrelevant**. Only the coins on odd steps count, and the even steps are a "buffer" the winner uses to undo the opponent's moves. Recognizing a hidden staircase turns many "move pieces along a line" and "move tokens toward the root" problems into one XOR.
+
+---
+
+## Learning Objectives
+
+- State and prove the staircase theorem with the reversal argument
+- Map line and gap games onto a staircase
+- Generalize to trees (move coins toward the root; parity of depth)
+
+---
+
+## The Game
+
+Steps $0, 1, 2, \ldots$ hold $c_i$ coins. A move takes **any positive number** of coins from some step $i \ge 1$ and moves them **down one step**, to $i - 1$. Coins on step 0 are out of play. The player who cannot move loses.
+
+<Callout type="theorem" title="Theorem">
+A position is a P-position iff $c_1 \oplus c_3 \oplus c_5 \oplus \cdots = 0$, the XOR of the coin counts on the **odd** steps.
+</Callout>
+
+<Callout type="proof" title="Proof (reversal argument)">
+Play Nim on the odd steps. Moving coins from odd step $2k+1$ down to $2k$ removes them from the "odd Nim", which is exactly a Nim move. Moving coins from **even** step $2k$ to odd step $2k - 1$ *adds* coins to the odd Nim. The player who was winning simply **moves the same coins on**, from $2k-1$ to $2k - 2$, restoring the odd Nim position. This cannot go on forever: the total "height" of all coins strictly decreases with every move. So the even steps are a Poker-Nim-style reversible buffer, and the winner of the odd Nim wins the staircase. $\square$
+</Callout>
+
+```cpp filename="staircase.hpp"
+// Staircase Nim: coins on steps 0, 1, 2, ...; a move takes any positive number of coins from
+// step i >= 1 down to step i - 1. Step 0 is the floor (coins there are out of play).
+// P-position iff the XOR of the coin counts on ODD steps is 0.
+bool staircase_first_wins(const vector<u64>& c) {         // c[i] = coins on step i
+    u64 x = 0;
+    for (size_t i = 1; i < c.size(); i += 2) x ^= c[i];
+    return x != 0;
+}
+```
+
+Verified against a brute-force game tree for all staircases with up to 4 steps and 3 coins per step.
+
+---
+
+## Georgia and Bob
+
+**POJ 1704**: chessmen on a line at distinct cells. A move shifts one man **left** by any number of cells, without jumping over another man or leaving the board. The player who cannot move loses.
+
+**Reduction**: sort the positions. The **gaps** $g_0 = p_0 - 1$ and $g_i = p_i - p_{i-1} - 1$ are coins on a staircase. Moving man $i$ left by $d$ moves $d$ "gap units" from gap $i$ to gap $i + 1$. The rightmost gap's units disappear. So gap $i$ is step $n - i$, counted from the right, and only the gaps $g_{n-1}, g_{n-3}, \ldots$ (odd steps) matter:
+$$\text{first player wins} \iff (p_n - p_{n-1} - 1) \oplus (p_{n-2} - p_{n-3} - 1) \oplus \cdots \ne 0 .$$
+
+```cpp filename="staircase.hpp"
+// POJ 1704 "Georgia and Bob": chessmen on a line at distinct positions; a move shifts one man
+// left to any free cell without jumping over another man or past cell 1. Sort the positions;
+// the gaps g_0 = p_0 - 1, g_i = p_i - p_{i-1} - 1 form a staircase read from the right:
+// moving man i left by d shrinks gap i by d and grows gap i+1 by d (coins move "down" towards
+// the rightmost gap). So it is staircase Nim on the gaps with steps numbered from the RIGHT.
+bool georgia_bob_first_wins(vector<ll> p) {
+    sort(p.begin(), p.end());
+    int n = p.size();
+    vector<u64> steps(n + 1, 0);                          // step j = gap of man n - j (j = 1..n)
+    for (int i = 0; i < n; i++) {
+        ll gap = p[i] - (i ? p[i - 1] : 0) - 1;
+        steps[n - i] = gap;
+    }
+    return staircase_first_wins(steps);
+}
+```
+
+Verified against brute force on 2000 random boards.
+
+---
+
+## Staircases on Trees
+
+Coins sit on the vertices of a rooted tree, and a move takes any number of coins from a non-root vertex to its **parent**. Each vertex is a step whose height is its depth, so the position is P iff the XOR of the coin counts at **odd depth** is 0. The same reversal proof works along each root path. Variants: "move coins any distance toward the root", or "each vertex holds a single token".
+
+---
+
+## Common Mistakes
+
+1. **Counting steps from the wrong end**: the "floor" is where coins leave the game. Odd means odd distance from the floor.
+2. **Including step 0**: coins on the floor never matter.
+3. **Moves of more than one step at a time**: that is a different game. Check whether the reversal argument still applies.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CSES *Stair Game*: $n$ stairs with $p_i$ balls; a move moves balls from stair $k$ to $k - 1$. Who wins?</summary>
+
+XOR of $p_i$ over the **even-indexed** stairs when stairs are numbered from 1 (stair 1 is the floor, numbered 0 in this page's convention). That is exactly odd steps after shifting indices by one.
+</details>
+
+<details>
+<summary>**2.** Coins on a line at positions $x_1 \lt x_2 \lt \cdots$; a move shifts any coin left onto a free cell, not passing another coin, and cell 0 is a wall. What changes compared with Georgia and Bob?</summary>
+
+Only the floor offset: with a wall before cell 0, the first gap is $x_1$ instead of $x_1 - 1$. The pairing from the right is unchanged.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Decide a staircase position", time: "O(number of steps)", space: "O(1)" },
+  { operation: "Georgia and Bob", time: "O(n log n) (sorting)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Stair Game", platform: "CSES", link: "https://cses.fi/problemset/task/1099", difficulty: "—", concepts: ["odd steps XOR"], tier: "warmup" },
+  { name: "Georgia and Bob", platform: "POJ", link: "http://poj.org/problem?id=1704", difficulty: "—", concepts: ["gaps as staircase", "pair from the right"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Nim](/math/game-theory/nim) — Poker Nim and the reversal idea
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — combining staircases with other games
+- [Combinatorial Games Basics](/math/game-theory/basics) — mirror strategies
+
+---
+
+## References
+
+1. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1 (staircase and reversible moves).
+2. T. S. Ferguson — *Game Theory*, Part I, exercises on staircase Nim.
+3. POJ 1704 — *Georgia and Bob* (Asia Regional, classic reduction).

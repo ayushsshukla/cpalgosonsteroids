@@ -1,0 +1,227 @@
+---
+title: Green Hackenbush
+description: Cutting edges of a rooted graph — bamboo stalks are Nim heaps, the colon principle for trees, the fusion principle for arbitrary graphs with cycles and loops, and a bridge-tree algorithm verified against brute force
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Green Hackenbush
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Sprague–Grundy Theorem", href: "/math/game-theory/sprague-grundy" },
+  { title: "Bridges & 2-Edge-Connectivity", href: "/graphs/connectivity" }
+]} />
+
+## Why This Topic Matters
+
+**Hackenbush** (Conway, *On Numbers and Games*; *Winning Ways*, Ch. 2 and 7) is played on a graph attached to the **ground**. A move **cuts one edge**, and every edge no longer connected to the ground falls away. In **Green** Hackenbush every edge can be cut by either player, so the game is impartial and every position has a Grundy value. The structure theory is remarkably clean:
+
+- a **stalk** of $n$ edges is a Nim heap of size $n$;
+- **trees** are solved by the **colon principle**;
+- **any graph**, with cycles and loops, is solved by the **fusion principle**.
+
+Together these give an $O(V + E)$ algorithm. It is a showcase of how Sprague–Grundy decomposes a complex game.
+
+---
+
+## Learning Objectives
+
+- See why a bamboo stalk of length $n$ equals the Nim heap $*n$
+- Prove and apply the colon principle: value(tree) = XOR over branches of (value + 1)
+- Apply the fusion principle to cycles: even cycles vanish, odd cycles become one edge
+- Implement the full graph algorithm with bridges and 2-edge-connected components
+
+---
+
+## Stalks and Sums
+
+A **bamboo stalk** of $n$ edges from the ground: cutting edge $i$ (counting from the ground) leaves a stalk of $i - 1$ edges. So you can move to any shorter stalk. That is exactly a Nim heap of size $n$.
+
+Several stalks growing from the ground at different points form a sum, so the value is the XOR of their lengths.
+
+---
+
+## Trees: The Colon Principle
+
+<Callout type="theorem" title="Colon principle">
+If a vertex $v$ has branches $B_1, \ldots, B_k$ hanging from it, then replacing them by a single stalk of length $g(B_1) \oplus \cdots \oplus g(B_k)$ does not change the value of the whole game.
+</Callout>
+
+Branches at the same vertex are independent games, so the part above $v$ is equivalent to the Nim heap of the XOR. An edge with something of value $g$ above it is a stalk of length $g + 1$: cutting it gives 0, and any move above it gives a smaller stalk. Applied bottom-up:
+$$\text{value}(v) = \bigoplus_{c \text{ child of } v} \big(\text{value}(c) + 1\big).$$
+
+```cpp filename="hackenbush.hpp"
+// Green Hackenbush on a rooted tree (root = ground). A move deletes an edge; everything no
+// longer connected to the ground disappears. Colon principle: a vertex's subtrees are a sum,
+// and an edge on top of a subtree of value g has value g + 1. So
+//   value(v) = XOR over children c of (value(c) + 1).
+int hackenbush_tree(const vector<vector<int>>& adj, int root = 0) {
+    int n = adj.size();
+    vector<int> par(n, -1), order = {root}, val(n, 0);
+    par[root] = root;
+    for (size_t i = 0; i < order.size(); i++)
+        for (int u : adj[order[i]]) if (par[u] < 0) par[u] = order[i], order.push_back(u);
+    for (int i = n - 1; i > 0; i--) val[par[order[i]]] ^= val[order[i]] + 1;
+    return val[root];
+}
+```
+
+Verified against a brute-force game tree over edge subsets on 300 random trees.
+
+---
+
+## Graphs with Cycles: The Fusion Principle
+
+<Callout type="theorem" title="Fusion principle (Berlekamp, Conway, Guy)">
+The vertices of any cycle may be **fused** into a single vertex without changing the value of the game. The cycle's edges become **loops** at the fused vertex, and each loop is a single edge worth $*1$.
+</Callout>
+
+Consequences:
+- An **even** cycle hanging from a vertex is worth $0$ (an even number of loops). An **odd** cycle is worth $*1$: one edge.
+- More generally, every **2-edge-connected component** (a maximal piece with no bridges) fuses into one vertex carrying all of its edges as loops. Its own value is (number of edges) mod 2, as a XOR of $*1$'s.
+- The **bridges** form a tree over these fused vertices. Apply the colon principle to it.
+
+```cpp filename="hackenbush.hpp"
+// Green Hackenbush on any connected multigraph with a ground vertex (Fusion principle,
+// Berlekamp-Conway-Guy): vertices on a cycle can be fused into one vertex without changing the
+// value; edges inside become loops, and a loop is worth *1. So contract every 2-edge-connected
+// component: it becomes one vertex carrying (number of its non-bridge edges) loops, worth
+// that count mod 2. The bridges form a tree; apply the colon principle to it.
+int hackenbush_graph(int n, const vector<pair<int, int>>& edges, int ground = 0) {
+    int m = edges.size();
+    vector<vector<pair<int, int>>> adj(n);
+    for (int e = 0; e < m; e++) {
+        auto [u, v] = edges[e];
+        adj[u].push_back({v, e});
+        if (u != v) adj[v].push_back({u, e});
+    }
+    // bridges by DFS lowlink (iterative), skipping the edge we came in by (multi-edges safe)
+    vector<int> tin(n, -1), low(n), is_bridge(m, 0);
+    int timer = 0;
+    vector<tuple<int, int, size_t>> st = {{ground, -1, 0}};   // (vertex, incoming edge id, next index)
+    tin[ground] = low[ground] = timer++;
+    while (!st.empty()) {
+        auto& [v, pe, i] = st.back();
+        if (i < adj[v].size()) {
+            auto [u, e] = adj[v][i++];
+            if (e == pe) continue;
+            if (tin[u] < 0) { tin[u] = low[u] = timer++; st.push_back({u, e, 0}); }
+            else low[v] = min(low[v], tin[u]);
+        } else {
+            int vv = v, ee = pe;
+            st.pop_back();
+            if (!st.empty()) {
+                int p = get<0>(st.back());
+                low[p] = min(low[p], low[vv]);
+                if (low[vv] > tin[p]) is_bridge[ee] = 1;
+            }
+        }
+    }
+    // components after removing bridges; loops/non-bridge edges counted per component
+    vector<int> comp(n, -1);
+    int c = 0;
+    for (int s = 0; s < n; s++) {
+        if (comp[s] >= 0 || tin[s] < 0) continue;
+        vector<int> q = {s};
+        comp[s] = c;
+        for (size_t i = 0; i < q.size(); i++)
+            for (auto [u, e] : adj[q[i]]) if (!is_bridge[e] && comp[u] < 0) comp[u] = c, q.push_back(u);
+        c++;
+    }
+    vector<int> loops(c, 0);
+    vector<vector<int>> tree(c);
+    for (int e = 0; e < m; e++) {
+        auto [u, v] = edges[e];
+        if (tin[u] < 0) continue;                         // not connected to the ground: irrelevant
+        if (is_bridge[e]) tree[comp[u]].push_back(comp[v]), tree[comp[v]].push_back(comp[u]);
+        else loops[comp[u]]++;
+    }
+    // colon principle on the bridge tree, plus each component's loop parity
+    vector<int> par(c, -1), order = {comp[ground]}, val(c);
+    par[comp[ground]] = comp[ground];
+    for (size_t i = 0; i < order.size(); i++)
+        for (int u : tree[order[i]]) if (par[u] < 0) par[u] = order[i], order.push_back(u);
+    for (int x = 0; x < c; x++) val[x] = loops[x] & 1;
+    for (int i = order.size() - 1; i > 0; i--) val[par[order[i]]] ^= val[order[i]] + 1;
+    return val[comp[ground]];
+}
+```
+
+**Verification**: 1500 random connected multigraphs with up to 12 edges, including loops and parallel edges, and the ground anywhere. Each is checked against a brute-force game tree where a move cuts one edge and drops every edge disconnected from the ground. The algorithm agrees in all cases.
+
+<Callout type="info" title="What about Red and Blue edges?">
+If some edges can be cut only by Left (blue) and some only by Right (red), the game is **partizan**. Values are then Conway's numbers, not nimbers, and a single blue stalk of $n$ edges is worth $n$, not $*n$. See [Partizan Games](/math/game-theory/partizan-games#blue-red-hackenbush). Mixed Red–Blue–Green Hackenbush brings in both kinds of values, together with infinitesimals.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Forgetting the $+1$** in the colon principle: an edge on top of value $g$ is a stalk of $g + 1$.
+2. **XOR over all edges or all paths**: the value is *not* the edge count, and not a path-length XOR. Use the recursive rule.
+3. **Cycles treated as trees**: a cycle is not two branches. Use fusion.
+4. **Recursion depth** on path-like trees with $10^5$ vertices: use an iterative order, as in the code.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** A triangle attached to the ground at one vertex, with a stalk of length 2 hanging from the top vertex. What is the value?</summary>
+
+Fuse the triangle: all three of its vertices, including the top one, merge into the ground vertex, and its 3 edges become 3 loops worth $*1$ in total. The stalk now hangs from the ground, contributing $*2$. Total: $1 \oplus 2 = 3$, so the first player wins. (`hackenbush_graph` returns 3 on this graph.)
+</details>
+
+<details>
+<summary>**2.** AtCoder AGC017 D *Game on Tree*: Green Hackenbush on a tree rooted at vertex 1. Who wins?</summary>
+
+Exactly `hackenbush_tree`: Alice wins iff the root's value is nonzero. $O(n)$.
+</details>
+
+<details>
+<summary>**3.** POJ 3710 *Christmas Game*: several trees whose attached cycles are simple and share only one vertex with the rest. Who wins?</summary>
+
+Each simple cycle attached at a single vertex becomes a single edge if it is odd, and disappears if it is even (fusion). Then apply the colon principle per tree and XOR over the trees. `hackenbush_graph` handles the general case directly.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Tree (colon principle)", time: "O(n)", space: "O(n)" },
+  { operation: "General graph (bridges + fusion + colon)", time: "O(V + E)", space: "O(V + E)" },
+  { operation: "Brute force (checking)", time: "O(2^E · E²)", space: "O(2^E)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Game on Tree", platform: "AtCoder", link: "https://atcoder.jp/contests/agc017/tasks/agc017_d", difficulty: "—", concepts: ["colon principle"], tier: "standard" },
+  { name: "Christmas Game", platform: "POJ", link: "http://poj.org/problem?id=3710", difficulty: "—", concepts: ["fusion principle", "odd/even cycles"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — why branches XOR
+- [Partizan Games](/math/game-theory/partizan-games) — Blue-Red Hackenbush and numbers
+- [Graph Connectivity](/graphs/connectivity) — bridges and 2-edge-connected components
+
+---
+
+## References
+
+1. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1, Ch. 2 (Hackenbush), Ch. 7 (Green Hackenbush, colon and fusion principles).
+2. J. H. Conway — *On Numbers and Games*, 2nd ed., A K Peters, 2001.
+3. T. S. Ferguson — *Game Theory*, Part I, §7 (Green Hackenbush: bamboo, trees, the fusion principle).

@@ -1,0 +1,242 @@
+---
+title: Partizan Games & Conway Numbers
+description: When the players have different moves — the four outcome classes, games as {L | R}, sums and negatives, numbers and the simplicity rule, Blue-Red Hackenbush stalks via Berlekamp's sign expansion, and pointers to infinitesimals and temperature
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Partizan Games & Conway Numbers
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Sprague–Grundy Theorem", href: "/math/game-theory/sprague-grundy" },
+  { title: "Green Hackenbush", href: "/math/game-theory/green-hackenbush" }
+]} />
+
+## Why This Topic Matters
+
+In chess, Go and checkers the two players have **different** moves: the game is **partizan**. Grundy values no longer suffice. Conway's theory (*On Numbers and Games*, 1976) assigns each partizan game a value in a much richer group. That group contains the integers, the dyadic fractions, the nimbers $*n$, infinitesimals like $\uparrow$, and "hot" games. Most contest problems only need the **numbers** part. A sum of games that are all numbers is decided by **adding** their values, and the sign of the total says who wins. This page builds that part rigorously and computes Blue-Red Hackenbush, the standard example, exactly.
+
+---
+
+## Learning Objectives
+
+- Classify positions into four outcome classes (L, R, N, P)
+- Write games as $\{L \mid R\}$; define sums, negatives and comparison
+- Evaluate games that are numbers with the simplicity rule
+- Compute Blue-Red Hackenbush stalks exactly, two ways
+- Know what lies beyond: nimbers inside the partizan world, infinitesimals, temperature
+
+---
+
+## Outcome Classes
+
+The players are **Left** (blue, positive) and **Right** (red, negative). Normal play: the player who cannot move loses. Every position falls into one of four classes:
+
+| Class | Who wins | Value sign |
+|---|---|---|
+| **L** | Left wins, whoever starts | $G \gt 0$ |
+| **R** | Right wins, whoever starts | $G \lt 0$ |
+| **P** | the second player wins | $G = 0$ |
+| **N** | the first player wins | $G \parallel 0$ ("fuzzy", incomparable with 0) |
+
+Impartial games only have P and N, which is why one bit (Grundy $= 0$?) was enough before.
+
+---
+
+## Games as Option Sets
+
+A game is written $G = \{G^L \mid G^R\}$: the sets of positions Left and Right can move to.
+
+- $0 = \{\ \mid\ \}$: nobody can move, so whoever must move loses. The second player wins.
+- $1 = \{0 \mid\ \}$: Left has a free move; Right has none. $n + 1 = \{n \mid\ \}$, $-1 = \{\ \mid 0\}$.
+- $* = \{0 \mid 0\}$: whoever moves wins. This is an N-position, the nimber $*1$.
+- $\frac12 = \{0 \mid 1\}$: worth exactly half a free move. Indeed $\frac12 + \frac12 - 1 = 0$.
+
+**Sum** $G + H$: move in exactly one component. **Negative** $-G$: swap the roles of Left and Right. **Comparison**: $G \ge H$ iff $G - H \ge 0$, i.e. Left wins $G - H$ whenever Right moves first. With these definitions, games form an ordered abelian group under $+$, and equal values are interchangeable in any sum.
+
+---
+
+## Numbers and the Simplicity Rule
+
+A game is a **number** if all its options are numbers and every Left option is less than every Right option. Numbers behave like real numbers: they add, and **a sum of numbers is won by Left iff it is positive**. Moving in a number only hurts the mover, so players delay moving in numbers.
+
+<Callout type="theorem" title="Simplicity rule (Conway)">
+If $G = \{a \mid b\}$ with numbers $a \lt b$ (the best Left option and the best Right option), then $G$ is the **simplest number strictly between $a$ and $b$**:
+- if some integer lies strictly between, the one with the **smallest absolute value**;
+- otherwise, the dyadic fraction $\frac{p}{2^q}$ in between with the **smallest $q$**.
+
+An empty side means $-\infty$ (Left) or $+\infty$ (Right).
+</Callout>
+
+Finite games that are numbers always have **dyadic** values $\frac{p}{2^q}$.
+
+```cpp filename="partizan.hpp"
+// Dyadic rationals p / 2^q, the values of finite partizan games that are numbers.
+struct Dyadic {
+    ll p = 0;
+    int q = 0;                                           // value = p / 2^q, kept reduced
+    Dyadic() {}
+    Dyadic(ll p_, int q_ = 0) : p(p_), q(q_) { norm(); }
+    void norm() { while (q > 0 && p % 2 == 0) p /= 2, q--; }
+    friend bool operator<(Dyadic a, Dyadic b) {          // compare a.p / 2^a.q with b.p / 2^b.q
+        int q = max(a.q, b.q);
+        return (__int128)a.p * (1LL << (q - a.q)) < (__int128)b.p * (1LL << (q - b.q));
+    }
+    friend bool operator==(Dyadic a, Dyadic b) { return a.p == b.p && a.q == b.q; }
+    friend Dyadic operator+(Dyadic a, Dyadic b) {
+        int q = max(a.q, b.q);
+        return Dyadic(a.p * (1LL << (q - a.q)) + b.p * (1LL << (q - b.q)), q);
+    }
+};
+```
+
+```cpp filename="partizan.hpp"
+// Conway's simplicity rule: if every Left option is less than every Right option, the game
+// {L | R} is the SIMPLEST number strictly between max L and min R (empty sides = -inf / +inf):
+//  - if an integer fits, the one of smallest absolute value;
+//  - otherwise, the dyadic with the smallest denominator 2^q that fits.
+Dyadic simplest_between(optional<Dyadic> lo, optional<Dyadic> hi) {
+    auto fits = [&](Dyadic x) { return (!lo || *lo < x) && (!hi || x < *hi); };
+    if (fits(Dyadic(0))) return Dyadic(0);
+    // 0 does not fit, so the whole interval lies on one side of 0
+    if (lo && !(*lo < Dyadic(0))) {                      // lo >= 0: smallest integer > lo
+        ll k = 1;
+        while (!fits(Dyadic(k)) && (!hi || Dyadic(k) < *hi)) k++;
+        if (fits(Dyadic(k))) return Dyadic(k);
+    } else if (hi && !(Dyadic(0) < *hi)) {               // hi <= 0: largest integer < hi
+        ll k = -1;
+        while (!fits(Dyadic(k)) && (!lo || *lo < Dyadic(k))) k--;
+        if (fits(Dyadic(k))) return Dyadic(k);
+    }
+    for (int q = 1; q < 60; q++) {                       // no integer fits: smallest denominator
+        // candidates p / 2^q strictly between lo and hi; lo and hi are finite here
+        ll start = (ll)floorl((long double)lo->p / (1LL << lo->q) * (1LL << q)) - 1;
+        for (ll p = start; p < start + 4; p++) if (fits(Dyadic(p, q))) return Dyadic(p, q);
+    }
+    return Dyadic(0);                                    // unreachable for valid input
+}
+```
+
+Spot checks in the test suite: $\{0 \mid 2\} = 1$, $\{1 \mid 2\} = \frac32$, and $\{\ \mid -3\} = -4$.
+
+---
+
+## Blue-Red Hackenbush
+
+Edges are **blue** (only Left may cut them) or **red** (only Right may cut them). Cut edges fall with everything above them, as in [Green Hackenbush](/math/game-theory/green-hackenbush). Every Blue-Red Hackenbush position is a **number**.
+
+**Stalks** (a single path from the ground) have a beautiful closed form, **Berlekamp's sign-expansion rule**:
+- the initial run of edges with the **same colour** as the bottom edge counts $\pm 1$ each;
+- after the first colour change, the edges count $\pm\frac12, \pm\frac14, \pm\frac18, \ldots$ in order, with the sign given by each edge's colour.
+
+So `B` $= 1$, `BR` $= 1 - \frac12 = \frac12$, `BRR` $= 1 - \frac12 - \frac14 = \frac14$, and `BBR` $= 2 - \frac12 = \frac32$.
+
+```cpp filename="partizan.hpp"
+// Blue-Red Hackenbush strings (a stalk on the ground): 'B' edges can be cut only by Left,
+// 'R' only by Right; cutting an edge removes it and everything above it.
+// Berlekamp's rule: the run of edges equal to the bottom edge counts +-1 each; after the first
+// change of colour, each further edge is worth half the previous one, with its own sign.
+Dyadic stalk_value(const string& s) {
+    Dyadic v(0);
+    if (s.empty()) return v;
+    size_t i = 0;
+    int sign0 = s[0] == 'B' ? 1 : -1;
+    while (i < s.size() && s[i] == s[0]) v = v + Dyadic(sign0), i++;
+    for (int q = 1; i < s.size(); i++, q++) v = v + Dyadic(s[i] == 'B' ? 1 : -1, q);
+    return v;
+}
+// Value of a stalk straight from the definition: options of cutting edge j are stalk[0..j).
+Dyadic stalk_value_recursive(const string& s) {
+    optional<Dyadic> lo, hi;                             // max Left option, min Right option
+    for (size_t j = 0; j < s.size(); j++) {
+        Dyadic o = stalk_value_recursive(s.substr(0, j));
+        if (s[j] == 'B') { if (!lo || *lo < o) lo = o; }
+        else { if (!hi || o < *hi) hi = o; }
+    }
+    return simplest_between(lo, hi);
+}
+```
+
+**Verification**: `stalk_value` (the closed-form rule) is compared with `stalk_value_recursive`, which evaluates the game straight from the definition: options are the shorter stalks, and the value comes from the simplicity rule. All $2^{13} - 1$ stalks of length at most 12 agree.
+
+**Sums of stalks**: several stalks on the ground form a sum, so **add** their values. Left wins as the second player iff the total is $\ge 0$, and as the first player iff it is $\gt 0$.
+
+---
+
+## Beyond Numbers
+
+- **Nimbers inside partizan games**: $*n$ is the impartial Nim heap. $* + * = 0$, and $*$ is incomparable with 0 but smaller than every positive number. This is how Green edges enter mixed Hackenbush.
+- **Infinitesimals**: $\uparrow = \{0 \mid *\}$ is positive but smaller than every positive number. It is crucial in Go endgames and Domineering.
+- **Hot games and temperature**: games like $\{10 \mid -10\}$, where moving is urgent. Thermography (Conway; Berlekamp) measures *how* urgent. Berlekamp and Wolfe used it to solve late-stage Go endgames.
+- **Domineering, Toads and Frogs, Cut-cake**: the classic partizan examples in *Winning Ways* and *Lessons in Play*.
+
+<Callout type="tip" title="In contests">
+Partizan problems appear mostly as "sum of independent partizan components, each of which is a number". For example, each component reduces to a count of free moves that each player has, with fractional values from small gadgets. Compute each value by recursion with the simplicity rule (memoized on component states), add, and compare the total with 0. When components are not numbers, a contest problem will almost always have a special structure that reduces it to numbers or nimbers.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Using XOR for partizan sums**: values **add** (in Conway's group). XOR is only for nimbers.
+2. **Assuming every game is a number**: $* = \{0 \mid 0\}$ is not. If a Left option is $\ge$ a Right option, the game is not a number.
+3. **"Midpoint" instead of "simplest"**: $\{0 \mid 10\} = 1$, not $5$.
+4. **Sign conventions**: Left/blue is positive throughout.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** What are $\{0 \mid 1\}$, $\{1 \mid 3\}$, $\{-\frac12 \mid \frac14\}$, $\{\frac14 \mid \frac12\}$?</summary>
+
+$\frac12$; $2$ (an integer fits, so take the one closest to 0); $0$; $\frac38$ (no integer and no half fits; between $\frac14 = \frac28$ and $\frac12 = \frac48$ the only $\frac{p}{8}$ is $\frac38$).
+</details>
+
+<details>
+<summary>**2.** Blue-Red Hackenbush: stalks `BRB` and `RBB` side by side. Who wins?</summary>
+
+`BRB` $= 1 - \frac12 + \frac14 = \frac34$, and `RBB` $= -1 + \frac12 + \frac14 = -\frac14$. The total is $\frac12 \gt 0$, so Left wins whoever starts.
+</details>
+
+<details>
+<summary>**3.** Why are moves in numbers bad for the mover?</summary>
+
+For a number $x$, every Left option is $\lt x$ and every Right option is $\gt x$ (the number avoidance / "numbers are cold" principle). Moving in a number changes your total for the worse, so players move elsewhere whenever possible. In a sum of numbers only, each move strictly worsens the mover's position, so the sign of the total decides the outcome.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Stalk value (sign expansion)", time: "O(length)", space: "O(1)" },
+  { operation: "Simplest number between two dyadics", time: "O(log of denominators)", space: "O(1)" },
+  { operation: "Recursive value of a game with S states", time: "O(S · options)", space: "O(S)" },
+]} />
+
+---
+
+## Related Topics
+
+- [Green Hackenbush](/math/game-theory/green-hackenbush) — the impartial version
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — nimbers are the impartial part of Conway's group
+- [Strategy Stealing](/math/game-theory/strategy-stealing) — existence arguments for partizan games like Hex
+
+---
+
+## References
+
+1. J. H. Conway — *On Numbers and Games*, Academic Press, 1976; 2nd ed., A K Peters, 2001.
+2. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1, Ch. 1–6 (Blue-Red Hackenbush, numbers, simplicity).
+3. M. H. Albert, R. J. Nowakowski, D. Wolfe — *Lessons in Play*, Ch. 4–6 (values, numbers, infinitesimals).
+4. A. N. Siegel — *Combinatorial Game Theory*, AMS, 2013, Ch. II.
+5. E. R. Berlekamp, D. Wolfe — *Mathematical Go: Chilling Gets the Last Point*, A K Peters, 1994.
+6. D. E. Knuth — *Surreal Numbers*, Addison-Wesley, 1974.

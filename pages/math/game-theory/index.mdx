@@ -1,83 +1,71 @@
 ---
 title: Game Theory
-description: Combinatorial game theory for competitive programming
+description: Combinatorial game theory for competitive programming, from first principles to Conway's numbers — P/N positions, Nim, Sprague–Grundy, graph and octal games, game DP, Wythoff, Hackenbush, compounds, partizan games and strategy stealing
 ---
 
 import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+import { Callout } from '../../../components/Callout'
 
 # Game Theory
 
+Two players, perfect information, no luck: who wins with optimal play? This section builds the theory that answers it, from the beginner's P/N tables, through Bouton's Nim and the Sprague–Grundy theorem, to Conway's numbers. It draws on the canonical sources: *Winning Ways* (Berlekamp–Conway–Guy), *On Numbers and Games* (Conway), *Lessons in Play* (Albert–Nowakowski–Wolfe), Siegel's *Combinatorial Game Theory*, and Ferguson's notes.
+
+<Callout type="info" title="Every claim checked">
+Every code block comes from one library, tested under AddressSanitizer and UBSan against brute-force game trees. That covers Nim and misère Nim, Moore's Nim$_k$, Grundy's game (against OEIS), and Kayles and Dawson's games (against pin simulations, plus their periods). It also covers retrograde analysis (against Zermelo iteration), Hackenbush with cycles (against edge-subset search), compounds (against product-state search), and Blue-Red stalks (Berlekamp's rule against Conway's definition). Exercise answers marked as checked were verified by separate brute-force scripts.
+</Callout>
+
+## Learning Path
+
+<LearningPath steps={[
+  { title: "Combinatorial Games Basics", href: "/math/game-theory/basics", difficulty: "beginner", time: "2h", description: "P/N positions, subtraction games, periodicity, symmetry" },
+  { title: "Nim & Misère Nim", href: "/math/game-theory/nim", difficulty: "easy", time: "2h", description: "Bouton's proof, winning moves, misère, Moore's Nim_k" },
+  { title: "Game DP", href: "/math/game-theory/game-dp", difficulty: "easy", time: "2h", description: "Negamax, take-from-ends, discovering greedies" },
+  { title: "Sprague–Grundy Theorem", href: "/math/game-theory/sprague-grundy", difficulty: "medium", time: "3h", description: "Full proof, mex, take-and-break games" },
+  { title: "Grundy on Graphs & DAGs", href: "/math/game-theory/grundy-graphs", difficulty: "medium", time: "3h", description: "Token sums, win/lose/draw, octal games" },
+  { title: "Staircase Nim", href: "/math/game-theory/staircase-nim", difficulty: "medium", time: "1h", description: "Odd steps only; Georgia and Bob" },
+  { title: "Wythoff's Game", href: "/math/game-theory/wythoff", difficulty: "hard", time: "2h", description: "Golden ratio, Beatty, exact tests" },
+  { title: "Strategy Stealing", href: "/math/game-theory/strategy-stealing", difficulty: "hard", time: "2h", description: "Chomp, Hex, pairing strategies, interactive problems" },
+  { title: "Composite Games", href: "/math/game-theory/composite-games", difficulty: "hard", time: "2h", description: "Conjunctive/selective compounds, remoteness" },
+  { title: "Green Hackenbush", href: "/math/game-theory/green-hackenbush", difficulty: "expert", time: "3h", description: "Colon and fusion principles" },
+  { title: "Partizan Games & Conway Numbers", href: "/math/game-theory/partizan-games", difficulty: "legendary", time: "4h", description: "Outcome classes, simplicity rule, Blue-Red Hackenbush" },
+]} />
+
+## Which Tool Do I Need?
+
+| The game is… | Tool |
+|---|---|
+| one heap / one counter, last move wins | [backward induction](/math/game-theory/basics), then look for a period |
+| several independent games, move in one per turn | [Sprague–Grundy](/math/game-theory/sprague-grundy): XOR of Grundy values |
+| exactly Nim (or Nim-like with reversible moves) | [Bouton](/math/game-theory/nim), [Poker Nim / staircase](/math/game-theory/staircase-nim) |
+| last move **loses** | [misère](/math/game-theory/nim#misère-nim): case analysis near the end |
+| tokens on a graph without cycles | [Grundy on DAGs](/math/game-theory/grundy-graphs) |
+| play can loop forever (draws) | [retrograde analysis](/math/game-theory/grundy-graphs#loopy-games-win-lose-draw) |
+| scores, not win/lose | [negamax / interval DP](/math/game-theory/game-dp) |
+| move in **every** component / any subset | [remoteness / selective rule](/math/game-theory/composite-games) |
+| cutting edges of a rooted graph | [Hackenbush](/math/game-theory/green-hackenbush) |
+| players have different moves | [partizan theory](/math/game-theory/partizan-games) |
+| "who wins?" with an extra-move-never-hurts structure | [strategy stealing](/math/game-theory/strategy-stealing) |
+
+## How to Approach a Game Problem
+
+1. **Classify**: impartial or partizan? normal or misère? can it loop? scores or win/lose? independent components?
+2. **Brute force** small cases and print the table of outcomes or Grundy values.
+3. **Spot the pattern** (period, parity, XOR, golden ratio, …) and **prove** it by exhibiting the strategy: from N, move to P; from P, every move goes to N.
+4. **Combine**: XOR for disjunctive sums, remoteness for conjunctive compounds, addition for partizan numbers.
+
+## All Topics
+
 <TopicGrid>
-  <TopicCard
-    title="Nim & Misère Nim"
-    href="/math/game-theory/nim"
-    description="Classic Nim: XOR of heap sizes. Misère: same except terminal case."
-    difficulty="easy"
-    time="1h"
-    tags={["Nim", "XOR", "misère"]}
-  />
-  <TopicCard
-    title="Sprague-Grundy Theorem"
-    href="/math/game-theory/sprague-grundy"
-    description="Every impartial game equals a Nim heap. Grundy values, mex, composite games."
-    difficulty="medium"
-    time="3h"
-    tags={["Grundy", "mex", "composite"]}
-  />
-  <TopicCard
-    title="Grundy on Graphs & DAGs"
-    href="/math/game-theory/grundy-graphs"
-    description="Compute Grundy values via topological sort. Game on DAG."
-    difficulty="medium"
-    time="2h"
-    tags={["DAG", "topological", "Grundy"]}
-  />
-  <TopicCard
-    title="Game DP"
-    href="/math/game-theory/game-dp"
-    description="Win/lose state DP. Minimax for small games. Alpha-beta idea."
-    difficulty="easy"
-    time="2h"
-    tags={["P/N position", "minimax", "DP"]}
-  />
-  <TopicCard
-    title="Staircase Nim"
-    href="/math/game-theory/staircase-nim"
-    description="Only odd positions matter. Elegant reduction to standard Nim."
-    difficulty="medium"
-    time="1h"
-    tags={["staircase", "odd positions"]}
-  />
-  <TopicCard
-    title="Wythoff's Game"
-    href="/math/game-theory/wythoff"
-    description="Two piles, remove from one or equal from both. Golden ratio pattern."
-    difficulty="medium"
-    time="1h"
-    tags={["Wythoff", "golden ratio", "φ"]}
-  />
-  <TopicCard
-    title="Green Hackenbush"
-    href="/math/game-theory/green-hackenbush"
-    description="Remove edges from a graph. Grundy = XOR of cycle-independent values."
-    difficulty="hard"
-    time="3h"
-    tags={["Hackenbush", "graph", "XOR"]}
-  />
-  <TopicCard
-    title="Composite Games"
-    href="/math/game-theory/composite-games"
-    description="Sum of independent games. XOR Grundy values."
-    difficulty="medium"
-    time="1h"
-    tags={["composite", "sum", "XOR"]}
-  />
-  <TopicCard
-    title="Strategy Stealing"
-    href="/math/game-theory/strategy-stealing"
-    description="First player always has a winning strategy in symmetric games."
-    difficulty="medium"
-    time="1h"
-    tags={["strategy stealing", "symmetry", "existence"]}
-  />
+  <TopicCard title="Combinatorial Games Basics" href="/math/game-theory/basics" description="Game definitions, P/N positions, subtraction games and periodicity, symmetry strategies." difficulty="beginner" time="2h" tags={["P/N", "periodicity"]} />
+  <TopicCard title="Nim & Misère Nim" href="/math/game-theory/nim" description="Bouton's theorem with proof, misère Nim, Moore's Nim_k, disguised Nim." difficulty="easy" time="2h" tags={["Nim", "XOR", "misère"]} />
+  <TopicCard title="Sprague–Grundy Theorem" href="/math/game-theory/sprague-grundy" description="Grundy values, complete proof of the XOR rule, take-and-break games." difficulty="medium" time="3h" tags={["Grundy", "mex"]} />
+  <TopicCard title="Grundy on Graphs & DAGs" href="/math/game-theory/grundy-graphs" description="DAG games, retrograde analysis with draws, Kayles and Dawson periods." difficulty="medium" time="3h" tags={["DAG", "loopy", "octal"]} />
+  <TopicCard title="Game DP" href="/math/game-theory/game-dp" description="Negamax for scores, take-from-ends DP, brute force to discover greedies." difficulty="easy" time="2h" tags={["minimax", "interval DP"]} />
+  <TopicCard title="Staircase Nim" href="/math/game-theory/staircase-nim" description="The reversal argument; Georgia and Bob; staircases on trees." difficulty="medium" time="1h" tags={["staircase", "odd steps"]} />
+  <TopicCard title="Wythoff's Game" href="/math/game-theory/wythoff" description="Golden-ratio P-positions, Beatty's theorem, exact 128-bit test, Zeckendorf." difficulty="hard" time="2h" tags={["Wythoff", "φ", "Beatty"]} />
+  <TopicCard title="Green Hackenbush" href="/math/game-theory/green-hackenbush" description="Stalks, colon principle, fusion principle, bridge-tree algorithm." difficulty="expert" time="3h" tags={["Hackenbush", "fusion"]} />
+  <TopicCard title="Composite Games" href="/math/game-theory/composite-games" description="Disjunctive, conjunctive and selective compounds; Smith's remoteness." difficulty="hard" time="2h" tags={["remoteness", "compounds"]} />
+  <TopicCard title="Partizan Games & Conway Numbers" href="/math/game-theory/partizan-games" description="Outcome classes, {L | R}, simplicity rule, Blue-Red Hackenbush." difficulty="legendary" time="4h" tags={["Conway", "numbers", "partizan"]} />
+  <TopicCard title="Strategy Stealing" href="/math/game-theory/strategy-stealing" description="Nash's argument, Chomp, Hex, pairing strategies, interactive problems." difficulty="hard" time="2h" tags={["Hex", "Chomp", "existence"]} />
 </TopicGrid>

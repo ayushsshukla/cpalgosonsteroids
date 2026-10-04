@@ -1,12 +1,14 @@
 {
   "index": "Overview",
+  "basics": "Combinatorial Games Basics",
   "nim": "Nim & Misère Nim",
+  "game-dp": "Game DP",
   "sprague-grundy": "Sprague-Grundy Theorem",
   "grundy-graphs": "Grundy on Graphs & DAGs",
-  "game-dp": "Game DP",
   "staircase-nim": "Staircase Nim",
   "wythoff": "Wythoff's Game",
-  "green-hackenbush": "Green Hackenbush",
+  "strategy-stealing": "Strategy Stealing",
   "composite-games": "Composite Games",
-  "strategy-stealing": "Strategy Stealing"
+  "green-hackenbush": "Green Hackenbush",
+  "partizan-games": "Partizan Games & Conway Numbers"
 }

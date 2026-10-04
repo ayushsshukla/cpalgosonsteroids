@@ -1,0 +1,215 @@
+---
+title: Nim & Misère Nim
+description: Bouton's theorem with a complete proof, computing the winning move, misère Nim and why it differs only at the end, Moore's Nim_k with its base-(k+1) digit sums, and the classic Nim variants that reduce to it
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Nim & Misère Nim
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Combinatorial Games Basics", href: "/math/game-theory/basics" },
+  { title: "Boolean Algebra & Bitwise", href: "/math/algebra/boolean-algebra" }
+]} />
+
+## Why This Topic Matters
+
+**Nim** is the game every impartial game secretly is. Heaps of stones; a move removes any positive number of stones from a single heap; the player who cannot move loses. Bouton's 1901 solution, *XOR the heap sizes*, was the first complete analysis of a non-trivial game. Through the [Sprague–Grundy theorem](/math/game-theory/sprague-grundy), it became the universal currency of impartial games. This page proves Bouton's theorem properly, shows how to *play* (not just predict), and covers the variants that appear in contests.
+
+---
+
+## Learning Objectives
+
+- Prove Bouton's theorem, and compute a winning move
+- Play misère Nim, and understand exactly where it differs from normal Nim
+- Solve Moore's Nim$_k$ (remove from up to $k$ heaps)
+- Recognize disguised Nim: Poker Nim, Northcott's game, coins on a strip
+
+---
+
+## Bouton's Theorem
+
+<Callout type="theorem" title="Bouton (1901)">
+A Nim position $(h_1, \ldots, h_n)$ is a P-position if and only if $h_1 \oplus h_2 \oplus \cdots \oplus h_n = 0$ (bitwise XOR, the "nim-sum").
+</Callout>
+
+<Callout type="proof">
+Let $X = h_1 \oplus \cdots \oplus h_n$. Check the two characterizing properties of P-positions:
+
+1. **From $X = 0$, every move leads to $X \ne 0$.** A move changes one heap $h_i$ to $h_i' \ne h_i$. The new nim-sum is $X \oplus h_i \oplus h_i' = h_i \oplus h_i' \ne 0$.
+2. **From $X \ne 0$, some move leads to $X = 0$.** Let $d$ be the highest set bit of $X$. An odd number of heaps have bit $d$ set; pick one, $h_i$. Then $h_i' = h_i \oplus X$ has bit $d$ cleared and the higher bits unchanged, so $h_i' \lt h_i$, which is a legal move. The new nim-sum is $X \oplus h_i \oplus h_i' = X \oplus X = 0$.
+
+The terminal position (all heaps empty) has $X = 0$ and is P. Since every finite play ends, the sets $\{X = 0\}$ and $\{X \ne 0\}$ are exactly the P- and N-positions. $\square$
+</Callout>
+
+```cpp filename="nim.hpp"
+// Nim (Bouton 1901): the position is a P-position (previous player wins) iff the XOR of all heap
+// sizes is 0. Winning move: pick a heap h with h ^ X < h (one containing the top bit of X)
+// and reduce it to h ^ X. Returns {heap index, new size}, or {-1, -1} from a P-position.
+bool nim_first_wins(const vector<u64>& h) {
+    u64 x = 0;
+    for (u64 v : h) x ^= v;
+    return x != 0;
+}
+pair<int, u64> nim_winning_move(const vector<u64>& h) {
+    u64 x = 0;
+    for (u64 v : h) x ^= v;
+    if (x == 0) return {-1, 0};
+    for (size_t i = 0; i < h.size(); i++)
+        if ((h[i] ^ x) < h[i]) return {(int)i, h[i] ^ x};
+    return {-1, 0};                                      // unreachable
+}
+```
+
+The winning move follows the proof: reduce any heap $h$ with $h \oplus X \lt h$ to $h \oplus X$. Verified against brute-force game trees for all 3-heap positions with heaps up to 6, including that every computed move really reaches a P-position.
+
+**Why XOR?** Each bit position behaves like an independent parity count. XOR is addition in $(\mathbb{Z}/2)^{\text{bits}}$, and the proof shows that any single move can fix all the parities at once, by touching the heap that owns the top odd bit.
+
+---
+
+## Misère Nim
+
+Same moves, but whoever takes the **last** stone **loses**.
+
+<Callout type="theorem" title="Misère Nim (Bouton 1901)">
+- If **every heap has size $\le 1$**: the first player wins iff the number of non-empty heaps is **even**.
+- Otherwise: the first player wins iff the nim-sum is **nonzero**. This is the same rule as normal Nim.
+</Callout>
+
+**Strategy**: play normal Nim *until* your move would leave only heaps of size $\le 1$. At that moment, instead leave an **odd** number of size-1 heaps. You can always choose, because exactly one heap is larger than 1 at that point: reduce it to 0 or 1, whichever makes the count odd. From then on the game is forced, and your opponent takes the last stone.
+
+```cpp filename="nim.hpp"
+// Misere Nim (last mover LOSES): play exactly as in normal Nim, except near the end.
+// If every heap has size <= 1, the first player wins iff the number of non-empty heaps is even.
+// Otherwise, the first player wins iff the XOR is nonzero (same as normal play).
+bool misere_nim_first_wins(const vector<u64>& h) {
+    bool big = false;
+    u64 x = 0, ones = 0;
+    for (u64 v : h) { x ^= v; big |= v > 1; ones += v == 1; }
+    if (!big) return ones % 2 == 0;
+    return x != 0;
+}
+```
+
+Verified against brute-force misère game trees.
+
+<Callout type="warning" title="Misère is hard in general">
+Nim is a lucky case. For general impartial games, misère play has **no** Sprague–Grundy-like theory: sums do not decompose. Conway's genus theory and Plambeck–Siegel's misère quotients handle special classes. In contests, misère variants are solved case by case, often by "normal play until the endgame".
+</Callout>
+
+---
+
+## Moore's Nim$_k$
+
+A move removes stones from **between 1 and $k$ heaps** (any positive amounts from each chosen heap).
+
+<Callout type="theorem" title="Moore (1910)">
+Write all heap sizes in binary. The position is P iff, **for every bit position**, the number of heaps having that bit set is divisible by $k + 1$.
+</Callout>
+
+For $k = 1$ this is Nim: the counts must be even. The proof follows Bouton's: moving to a P-position fixes the highest "bad" bit column using at most $k$ heaps, and adjusts lower bits through heaps already touched.
+
+```cpp filename="nim.hpp"
+// Moore's Nim_k (1910): a move removes stones from between 1 and k heaps (any amounts).
+// P-position iff, writing all heap sizes in binary, for every bit position the number of heaps
+// with that bit set is divisible by k + 1. (k = 1 is ordinary Nim.)
+bool moore_first_wins(const vector<u64>& h, int k) {
+    for (int b = 0; b < 64; b++) {
+        int c = 0;
+        for (u64 v : h) c += v >> b & 1;
+        if (c % (k + 1)) return true;
+    }
+    return false;
+}
+```
+
+Verified against brute force for $k = 2$ with 4 heaps.
+
+---
+
+## Disguised Nim
+
+- **Poker Nim**: you may also *add* stones to a heap (from a private pile). It changes nothing: if the opponent adds, you remove the same amount, and adding cannot go on forever. The winner is still decided by the nim-sum.
+- **Northcott's game**: each row of a board has a black and a white checker that move horizontally toward each other. The **gap** between them is a Nim heap. Moving back (increasing the gap) is the Poker Nim reversal.
+- **Coins on a strip / turning games**: many "flip a coin and some coins to its left" games have positions equal to sums of Nim heaps (see *Winning Ways*, Ch. 14).
+- **Staircase Nim**: only the odd steps count. It has its [own page](/math/game-theory/staircase-nim).
+
+---
+
+## Common Mistakes
+
+1. **"The first player wins iff the sum is odd"**: no, it is the XOR.
+2. **Misère: applying the "count ones" rule when some heap is $\ge 2$**: that rule only holds when all heaps are $\le 1$.
+3. **Moving from the wrong heap**: the reduced heap must contain the **highest** set bit of $X$. Otherwise $h \oplus X \gt h$, which is an illegal move.
+4. **Nim$_k$ with XOR**: the condition is counts divisible by $k+1$ per bit, not XOR.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Heaps $(3, 5, 6)$. Who wins, and with what move?</summary>
+
+$3 \oplus 5 \oplus 6 = 0$: a P-position, so the first player loses against perfect play. From $(3, 5, 7)$: $X = 1$, and heap 3 has bit 0 set, so reduce it to $3 \oplus 1 = 2$, giving $(2, 5, 7)$ with $2 \oplus 5 \oplus 7 = 0$.
+</details>
+
+<details>
+<summary>**2.** CF 15C *Industrial Nim*: quarry $i$ has dumpers with $x_i, x_i + 1, \ldots, x_i + m_i - 1$ stones. Who wins?</summary>
+
+XOR all dumper sizes, i.e. XOR over the consecutive ranges. Use $f(n) = 0 \oplus 1 \oplus \cdots \oplus n$, which is periodic mod 4 with values $n, 1, n+1, 0$ for $n \bmod 4 = 0, 1, 2, 3$. A range XOR is then $f(b) \oplus f(a - 1)$. That is $O(1)$ per quarry.
+</details>
+
+<details>
+<summary>**3.** CF 1147C *Thanos Nim*: $n$ heaps ($n$ even); a move removes stones from exactly $n/2$ non-empty heaps. Who wins?</summary>
+
+Let $c$ be the number of heaps equal to the minimum. If $c \gt n/2$, the first player loses: every move must touch some minimum heap, which drops below the minimum, and the opponent restores the configuration. Otherwise, the first player can reduce $n/2$ heaps down to the minimum, creating more than $n/2$ minimum heaps, and wins. This is not Nim at all, but the same "move to a losing configuration" reasoning.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Decide Nim / misère Nim", time: "O(n)", space: "O(1)" },
+  { operation: "Find a winning move", time: "O(n)", space: "O(1)" },
+  { operation: "Moore's Nim_k", time: "O(n · bits)", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Nim Game I", platform: "CSES", link: "https://cses.fi/problemset/task/1730", difficulty: "—", concepts: ["Bouton"], tier: "warmup" },
+  { name: "Nim Game II", platform: "CSES", link: "https://cses.fi/problemset/task/1098", difficulty: "—", concepts: ["remove 1–3 per move", "g = n mod 4"], tier: "warmup" },
+  { name: "Matches Game", platform: "POJ", link: "http://poj.org/problem?id=2234", difficulty: "—", concepts: ["plain Nim"], tier: "warmup" },
+  { name: "Industrial Nim", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/15/C", difficulty: "2000", concepts: ["XOR of ranges"], tier: "standard" },
+  { name: "Thanos Nim", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1147/C", difficulty: "2000", concepts: ["count of minimum heaps"], tier: "standard" },
+  { name: "Stoned Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1396/B", difficulty: "1800", concepts: ["can't take from the heap just used", "max vs sum"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — every impartial game is a Nim heap
+- [Staircase Nim](/math/game-theory/staircase-nim) — Nim on the odd steps
+- [Composite Games](/math/game-theory/composite-games) — what changes when you must move in several heaps at once
+- [XOR Basis](/math/linear-algebra/xor-basis) — the linear algebra behind XOR
+
+---
+
+## References
+
+1. C. L. Bouton — *Nim, A Game with a Complete Mathematical Theory*, Annals of Mathematics 3(1/4), 1901–1902.
+2. E. H. Moore — *A Generalization of the Game Called Nim*, Annals of Mathematics 11(3), 1910.
+3. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1, Ch. 2 (Nim) and Ch. 13 (misère).
+4. T. E. Plambeck, A. N. Siegel — *Misère Quotients for Impartial Games*, Journal of Combinatorial Theory A 115(4), 2008.
+5. T. S. Ferguson — *Game Theory*, Part I, §2.

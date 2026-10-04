@@ -1,0 +1,188 @@
+---
+title: Wythoff's Game
+description: Two heaps, remove from one or equally from both — the P-positions (⌊kφ⌋, ⌊kφ²⌋), Beatty's theorem and complementary sequences, an exact integer test valid to 10^18, the greedy mex construction, and the Fibonacci/Zeckendorf connection
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Wythoff's Game
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Nim & Misère Nim", href: "/math/game-theory/nim" },
+  { title: "Precision & Robustness", href: "/math/geometry/precision" }
+]} />
+
+## Why This Topic Matters
+
+Two heaps. A move removes any positive number of tokens from **one** heap, or the **same** number from **both**. That is Nim plus a "diagonal" move, played like a queen moving toward a corner of a chessboard. The diagonal move destroys the XOR structure. The answer, found by Wythoff in 1907, is far more surprising: the P-positions are governed by the **golden ratio**. It is a beautiful meeting of game theory and number theory, and a standard trap for floating-point code.
+
+---
+
+## Learning Objectives
+
+- Find the P-positions by the greedy mex construction
+- Prove they are $(\lfloor k\varphi\rfloor, \lfloor k\varphi^2\rfloor)$ via Beatty's theorem
+- Test positions exactly for heaps up to $10^{18}$ without floating point
+- Know the Fibonacci/Zeckendorf description
+
+---
+
+## The P-Positions by Construction
+
+List the P-positions $(a_k, b_k)$ with $a_k \le b_k$, in order:
+
+| $k$ | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|---|
+| $a_k$ | 0 | 1 | 3 | 4 | 6 | 8 | 9 | 11 |
+| $b_k$ | 0 | 2 | 5 | 7 | 10 | 13 | 15 | 18 |
+
+Two rules generate the table:
+- $a_k$ is the smallest non-negative integer **not yet used** in any earlier pair (its mex);
+- $b_k = a_k + k$: the differences $0, 1, 2, \ldots$ are all distinct.
+
+**Why**: two P-positions cannot share a value (one heap equal means you could move along the other heap from one to the other), nor a difference (you could move diagonally from one to the other). And every integer must appear: from any position, a P-position must be reachable. The greedy rule takes each value as early as possible, and each difference exactly once.
+
+```cpp filename="wythoff.hpp"
+// Wythoff P-positions (a_k, b_k) by the greedy mex construction (no irrationals): a_k = mex of all
+// previously used numbers, b_k = a_k + k. Every positive integer appears exactly once among
+// the a's and b's (complementary Beatty sequences: 1/phi + 1/phi^2 = 1).
+vector<pair<u64, u64>> wythoff_pairs(int K) {
+    vector<pair<u64, u64>> res = {{0, 0}};
+    set<u64> used = {0};
+    u64 cand = 1;
+    for (int k = 1; k <= K; k++) {
+        while (used.count(cand)) cand++;
+        res.push_back({cand, cand + k});
+        used.insert(cand), used.insert(cand + k);
+    }
+    return res;
+}
+```
+
+---
+
+## The Golden Ratio
+
+<Callout type="theorem" title="Wythoff (1907)">
+$a_k = \lfloor k\varphi \rfloor$ and $b_k = \lfloor k\varphi^2 \rfloor = a_k + k$, where $\varphi = \frac{1 + \sqrt 5}{2}$.
+</Callout>
+
+<Callout type="theorem" title="Beatty's theorem (Rayleigh 1894, Beatty 1926)">
+If $\alpha, \beta \gt 1$ are irrational with $\frac1\alpha + \frac1\beta = 1$, then the sequences $\lfloor k\alpha \rfloor$ and $\lfloor k\beta \rfloor$ ($k \ge 1$) partition the positive integers: every positive integer is in exactly one of them.
+</Callout>
+
+With $\alpha = \varphi$ and $\beta = \varphi^2 = \varphi + 1$: $\frac{1}{\varphi} + \frac{1}{\varphi^2} = 1$, since $\varphi^2 = \varphi + 1$. So $\{\lfloor k\varphi\rfloor\}$ and $\{\lfloor k\varphi^2\rfloor\}$ are complementary, and $\lfloor k\varphi^2 \rfloor = \lfloor k\varphi\rfloor + k$. These are exactly the two properties of the greedy table, so they define the same pairs.
+
+**Proof sketch of Beatty**: count how many terms of each sequence are below $N$: $\lfloor N/\alpha \rfloor + \lfloor N/\beta \rfloor$, which equals $N - 1$ because $N/\alpha + N/\beta = N$ and both fractional parts are nonzero. So exactly one new term appears in each interval $[N, N+1)$.
+
+---
+
+## Exact Test Without Floating Point
+
+`(long long)(k * 1.6180339887…)` is wrong for large $k$: at $k \approx 10^{17}$, `double` cannot even represent $k\varphi$ to the nearest integer. Exact arithmetic instead: $k\varphi = \frac{k + k\sqrt 5}{2}$, and $k\sqrt 5$ is irrational, so
+$$\lfloor k\varphi \rfloor = \left\lfloor \frac{k + \lfloor\sqrt{5k^2}\rfloor}{2} \right\rfloor .$$
+That needs only an exact integer square root of $5k^2$, which is up to $5 \cdot 10^{36}$, so it uses 128-bit arithmetic.
+
+```cpp filename="wythoff.hpp"
+// Wythoff's game (1907): two heaps; remove any number from one heap, or the SAME number from
+// both. The P-positions are (a_k, b_k) = (floor(k phi), floor(k phi^2)) = (a_k, a_k + k),
+// phi = (1 + sqrt 5) / 2. Exact integer test, valid up to ~1e18: floor(k phi) = floor((k + s)/2)
+// with s = floor(k sqrt 5) = isqrt(5 k^2), since k sqrt 5 is irrational for k >= 1.
+u64 isqrt128(unsigned __int128 x) {
+    u64 r = (u64)sqrtl((long double)x);
+    while ((unsigned __int128)r * r > x) r--;
+    while ((unsigned __int128)(r + 1) * (r + 1) <= x) r++;
+    return r;
+}
+u64 wythoff_a(u64 k) {                                  // floor(k * phi)
+    u64 s = isqrt128((unsigned __int128)5 * k * k);
+    return (k + s) / 2;
+}
+bool wythoff_is_P(u64 x, u64 y) {
+    if (x > y) swap(x, y);
+    return wythoff_a(y - x) == x;                       // the pair with difference k is (a_k, a_k + k)
+}
+```
+
+A position $(x, y)$ with $x \le y$ is P iff $x = \lfloor (y - x)\varphi \rfloor$, since the P-pair with difference $k$ is $(a_k, a_k + k)$. Verified against the full $150 \times 150$ brute-force table and against the greedy construction for $k \le 10^5$.
+
+---
+
+## Fibonacci Connection
+
+Write $n$ in **Zeckendorf form**, as a sum of non-consecutive Fibonacci numbers. Then $n$ is an $a_k$ iff its smallest Fibonacci term has even index (with $F_2 = 1, F_3 = 2, \ldots$), and $b_k$ is obtained by shifting every term up one index. This gives another exact, float-free characterization, and connects Wythoff's game to the Fibonacci word.
+
+---
+
+## Variants
+
+- **Misère Wythoff**: the P-positions are the same except near the corner: $(0,1)$ and $(2,2)$ replace $(0, 0)$ and $(1, 2)$. Brute force gives $(0,1), (2,2), (3,5), (4,7), (6,10), \ldots$
+- **Generalized diagonal moves** (remove $x \ge 1$ from one heap and $y \ge 1$ from the other with $|x - y| \lt t$; $t = 1$ is Wythoff's game): P-positions become $(\lfloor k\alpha\rfloor, \lfloor k\alpha\rfloor + tk)$ with $\alpha$ solving $\frac1\alpha + \frac{1}{\alpha + t} = 1$ (Fraenkel 1982). We confirmed the difference $tk$ by brute force for $t = 2, 3$; the strict inequality matters.
+- **Grundy values of Wythoff's game** (for sums with other games) have **no** known closed form. They are an active research topic.
+
+---
+
+## Common Mistakes
+
+1. **Floating-point $\varphi$** for large inputs: off by one around $10^{15}$ and beyond.
+2. **Forgetting to sort** $(x, y)$ before testing.
+3. **Using XOR**: Wythoff is not Nim. The diagonal move breaks Bouton's argument.
+4. **Summing Wythoff games with others using P/N only**: you need Grundy values, which must be computed numerically (they are not 0/1).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Is $(6, 10)$ a P-position? What is the winning move from $(6, 12)$?</summary>
+
+$k = 4$: $\lfloor 4\varphi\rfloor = 6$, so $(6, 10)$ is P. From $(6, 12)$ move to $(6, 10)$ by taking 2 from the larger heap.
+</details>
+
+<details>
+<summary>**2.** Prove that every positive integer appears in exactly one P-pair.</summary>
+
+That is Beatty's theorem with $\alpha = \varphi$, $\beta = \varphi^2$. Constructively: the greedy table takes every integer either as some $a_k$ (when it is the smallest unused) or as some $b_k$ (when it equals $a_k + k$).
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Test a position exactly (≤ 10¹⁸)", time: "O(1) with 128-bit isqrt", space: "O(1)" },
+  { operation: "List the first K P-positions", time: "O(K log K)", space: "O(K)" },
+  { operation: "Brute-force N × N table (for checking)", time: "O(N³)", space: "O(N²)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "取石子游戏 (Wythoff)", platform: "POJ", link: "http://poj.org/problem?id=1067", difficulty: "—", concepts: ["⌊kφ⌋ test"], tier: "warmup" },
+]} />
+
+---
+
+## Related Topics
+
+- [Nim](/math/game-theory/nim) — what the diagonal move breaks
+- [Precision & Robustness](/math/geometry/precision) — exact integer square roots
+- [Combinatorial Games Basics](/math/game-theory/basics) — P-positions by backward induction
+
+---
+
+## References
+
+1. W. A. Wythoff — *A Modification of the Game of Nim*, Nieuw Archief voor Wiskunde 7, 1907.
+2. S. Beatty — Problem 3173, American Mathematical Monthly 33, 1926; solutions 34, 1927.
+3. A. S. Fraenkel — *How to Beat Your Wythoff Games' Opponent on Three Fronts*, American Mathematical Monthly 89(6), 1982.
+4. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1 (Wythoff's game and the Fibonacci connection).

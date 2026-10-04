@@ -1,0 +1,221 @@
+---
+title: Combinatorial Games Basics
+description: The foundations — what a combinatorial game is, normal vs misère play, P- and N-positions by backward induction, subtraction games and eventual periodicity, symmetry and pairing strategies, and how to find patterns by brute force
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Combinatorial Games Basics
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[
+  { title: "DP Foundations", href: "/dp/foundations" }
+]} />
+
+## Why This Topic Matters
+
+"Alice and Bob play a game; who wins if both play optimally?" is one of the most common problem types in competitive programming, from Div. 2 A to the hardest ICPC problems. Almost all of them rest on a small theory with one core idea: **classify every position as winning or losing for the player about to move**. This page builds that idea from scratch: what counts as a game, how to classify positions mechanically, why answers often follow a **pattern**, and the "mirror" trick that solves many problems without any computation.
+
+---
+
+## Learning Objectives
+
+- Recognize combinatorial games, and know which assumptions the theory needs
+- Classify positions as P (previous player wins) or N (next player wins) by backward induction
+- Analyze subtraction games, and find their periodic patterns
+- Use symmetry and pairing strategies
+- Use brute force to discover patterns before proving them
+
+---
+
+## What Is a Combinatorial Game?
+
+The theory (Bouton 1901; Sprague, Grundy 1930s; Berlekamp–Conway–Guy, *Winning Ways*) studies games with:
+
+1. **Two players** who alternate moves.
+2. **Perfect information**: no hidden cards, no dice.
+3. **No chance**: every move is a deterministic choice.
+4. **Finiteness**: every play ends after finitely many moves. (Infinite play is treated on the [graph games page](/math/game-theory/grundy-graphs#loopy-games-win-lose-draw).)
+5. **A winner decided by the last move**:
+   - **normal play**: the player who **cannot move loses**. This is the default.
+   - **misère play**: the player who cannot move **wins**.
+
+A game is **impartial** if both players have the same moves from every position (Nim, subtraction games). It is **partizan** if they differ (chess, Hackenbush with colours; see [Partizan Games](/math/game-theory/partizan-games)).
+
+<Callout type="info" title="Why these restrictions">
+Chess satisfies 1–3, but has draws and loops. Poker violates 2 and 3. The clean theory of this section needs all five. When a problem has a draw, chance, or simultaneous moves, use [game DP](/math/game-theory/game-dp), [loopy game analysis](/math/game-theory/grundy-graphs#loopy-games-win-lose-draw), or [probability](/math/probability), not Nim values.
+</Callout>
+
+---
+
+## P-Positions and N-Positions
+
+<Callout type="theorem" title="Zermelo (1913), for finite games">
+Every position of a finite two-player game with perfect information and no chance is either
+- an **N-position**: the **N**ext player (the one to move) can force a win, or
+- a **P-position**: the **P**revious player (who just moved) can force a win.
+</Callout>
+
+Under normal play they are characterized recursively:
+
+- a **terminal** position (no moves) is **P**;
+- a position is **N** iff **some** move leads to a P-position;
+- a position is **P** iff **every** move leads to an N-position.
+
+**Backward induction** computes this for every position, from the terminal ones up. The winning strategy is then: *from an N-position, always move to a P-position*. The opponent then faces only P-positions, from which every move gives you an N-position again, and so on until they face a terminal position.
+
+---
+
+## Subtraction Games
+
+A heap of $n$ stones; a move removes $s$ stones for some $s$ in a fixed set $S$. Normal play.
+
+| $n$ | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|---|
+| $S = \{1,2,3\}$ | P | N | N | N | **P** | N | N | N | **P** |
+| $S = \{1,3,4\}$ | P | N | **P** | N | N | N | N | **P** | N |
+
+For $S = \{1, 2, 3\}$ the P-positions are exactly the multiples of 4. The proof is the strategy: from $n \not\equiv 0$, remove $n \bmod 4$; from $n \equiv 0$, any move leaves a non-multiple. For $S = \{1, 3, 4\}$ they are $n \equiv 0, 2 \pmod 7$, which you would discover by computing the table.
+
+```cpp filename="basics.hpp"
+#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+using u64 = uint64_t;
+
+// Subtraction game S: from a heap of n you may remove s stones for any s in S (s <= n).
+// Normal play: the player who cannot move loses. win[n] = true iff n is an N-position.
+// Backward induction: n is N iff some move reaches a P-position.
+vector<bool> subtraction_win(const vector<int>& S, int N) {
+    vector<bool> win(N + 1, false);                      // win[0] = false: no moves, you lose
+    for (int n = 1; n <= N; n++)
+        for (int s : S)
+            if (s <= n && !win[n - s]) { win[n] = true; break; }
+    return win;
+}
+```
+
+---
+
+## Eventual Periodicity
+
+<Callout type="theorem" title="Theorem">
+For any finite subtraction set $S$ with maximum $m$, the win/lose sequence is eventually periodic.
+</Callout>
+
+<Callout type="proof">
+Position $n$'s status is determined by the statuses of $n - 1, \ldots, n - m$: a window of $m$ booleans. There are only $2^m$ possible windows, so some window repeats (pigeonhole). From then on, the whole sequence repeats deterministically. $\square$
+</Callout>
+
+So the standard technique for "$n \le 10^{18}$" is: **compute the first few hundred values, detect the period, and look the answer up**. Detecting a period from finitely many values is a heuristic until you prove it. The pigeonhole bound tells you how far you must check to be certain: the preperiod plus the period is at most $2^m$, and once a window of $m$ values repeats, the repetition is guaranteed forever.
+
+```cpp filename="basics.hpp"
+// Find the eventual period of a sequence: smallest (pre, per) with a[i] = a[i + per] for all
+// i >= pre within the computed range, requiring the repetition to be confirmed over `confirm`
+// full periods. Subtraction games with finite S are eventually periodic (pigeonhole on the last
+// max(S) values), so this turns "n up to 1e18" into a table lookup.
+template <class T> pair<int, int> find_period(const vector<T>& a, int confirm = 3) {
+    int n = a.size();
+    for (int per = 1; per * (confirm + 1) <= n; per++)
+        for (int pre = 0; pre + per * (confirm + 1) <= n; pre++) {
+            bool ok = true;
+            for (int i = pre; i + per < n && ok; i++) ok = a[i] == a[i + per];
+            if (ok) return {pre, per};
+        }
+    return {-1, -1};
+}
+```
+
+Tested: for 300 random subtraction sets, the detected period holds over the whole computed range, and $S = \{1,3,4\}$ gives preperiod 0 and period 7, as stated.
+
+---
+
+## Symmetry and Pairing Strategies
+
+Many games are won with **no computation at all**:
+
+- **Mirror strategy**: after the opponent's move, make the symmetric move. If you can always respond, you never run out of moves first. Example: two equal Nim heaps. Whatever your opponent takes from one heap, take the same from the other. You make the last move.
+- **Central symmetry**: CF 197A *Plate Game*. Players place equal round plates on a rectangular table without overlap. The first player puts a plate exactly at the **center** and then mirrors every opponent move through the center. If the first plate does not fit at all, the first player loses immediately.
+- **Pairing strategy**: partition the possible moves into pairs such that whenever the opponent uses one element of a pair, you can use the other. This is how "the second player can always draw" proofs work in tic-tac-toe variants and in Hex-like games.
+
+<Callout type="tip" title="Always try brute force first">
+Before guessing a formula, write the backward induction for small parameters and **print the table**. Patterns such as "$n \bmod 4$", "$n$ odd", or "Fibonacci numbers" jump out immediately. Then prove the pattern by exhibiting the strategy, as with $S = \{1,2,3\}$ above. This is how most contest game problems are actually solved.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Mixing up P and N**: P means the player who just moved wins. The player *to move* loses at a P-position.
+2. **Forgetting the terminal condition** (normal vs misère). It changes everything near the end.
+3. **Assuming a pattern from 10 values**: check far enough (at least preperiod + several periods), or prove it.
+4. **Applying impartial theory to partizan games**: if the players' moves differ, Grundy values do not apply.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CF 1194D *1-2-K Game*: remove 1, 2 or $k$ stones from $n$. Who wins?</summary>
+
+Brute force reveals: if $k \bmod 3 \ne 0$, the game behaves like $\{1, 2\}$, so P-positions are $n \equiv 0 \pmod 3$. If $3 \mid k$, the pattern has period $k + 1$. Let $r = n \bmod (k+1)$. The position is P iff $r \bmod 3 = 0$ and $r \ne k$, since $r = k$ is a win via the $k$-move.
+</details>
+
+<details>
+<summary>**2.** Two players alternately put a coin (all coins identical) on a round table without overlap. Who wins?</summary>
+
+The first player: place the first coin at the center, then mirror each opponent's coin through the center. The mirrored position is always free, because the configuration is centrally symmetric before the opponent's move, and the opponent's coin cannot cover its own mirror image.
+</details>
+
+<details>
+<summary>**3.** CSES *Stick Game*: subtraction game with an arbitrary set $S$ and $n \le 10^6$. Complexity?</summary>
+
+Backward induction: $O(n \cdot |S|)$, with exactly `subtraction_win`.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Backward induction, n positions, |S| moves", time: "O(n |S|)", space: "O(n)" },
+  { operation: "Period detection (naive) on N values", time: "O(N²)", space: "O(N)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Stick Game", platform: "CSES", link: "https://cses.fi/problemset/task/1729", difficulty: "—", concepts: ["backward induction"], tier: "warmup" },
+  { name: "Stones", platform: "AtCoder", link: "https://atcoder.jp/contests/dp/tasks/dp_k", difficulty: "—", concepts: ["subtraction game DP"], tier: "warmup" },
+  { name: "Plate Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/197/A", difficulty: "1600", concepts: ["central symmetry"], tier: "warmup" },
+  { name: "1-2-K Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1194/D", difficulty: "1700", concepts: ["pattern by brute force", "period k+1"], tier: "standard" },
+  { name: "Deleting Divisors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1537/D", difficulty: "1700", concepts: ["parity", "odd powers of 2"], tier: "standard" },
+  { name: "Alice and Bob", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/346/A", difficulty: "1600", concepts: ["invariant: final set = multiples of gcd"], tier: "standard" },
+  { name: "Circle Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1451/D", difficulty: "1700", concepts: ["symmetry along the diagonal"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Nim](/math/game-theory/nim) — the first non-trivial game with a closed-form solution
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — combining several games
+- [Game DP](/math/game-theory/game-dp) — scores instead of win/lose
+- [Strategy Stealing](/math/game-theory/strategy-stealing) — existence proofs without strategies
+
+---
+
+## References
+
+1. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways for your Mathematical Plays*, 2nd ed., A K Peters, 2001–2004, Vol. 1, Ch. 1–4.
+2. M. H. Albert, R. J. Nowakowski, D. Wolfe — *Lessons in Play: An Introduction to Combinatorial Game Theory*, A K Peters, 2007, Ch. 1–2.
+3. T. S. Ferguson — *Game Theory*, Part I: Impartial Combinatorial Games (UCLA lecture notes), §1–2.
+4. E. Zermelo — *Über eine Anwendung der Mengenlehre auf die Theorie des Schachspiels*, Proc. 5th Int. Congress of Mathematicians, 1913.

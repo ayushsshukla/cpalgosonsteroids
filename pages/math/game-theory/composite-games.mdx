@@ -1,0 +1,178 @@
+---
+title: Composite Games
+description: Ways to combine games and the theory each needs — disjunctive sums (Grundy/XOR), conjunctive compounds (Smith's remoteness, min rule), selective compounds, and the pitfalls of misère and mixed compounds
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+
+# Composite Games
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Sprague–Grundy Theorem", href: "/math/game-theory/sprague-grundy" },
+  { title: "Grundy on Graphs", href: "/math/game-theory/grundy-graphs" }
+]} />
+
+## Why This Topic Matters
+
+"Several games are played at once" can mean very different things, and each needs a different tool. Sprague–Grundy covers only one of them: the **disjunctive** sum, where each turn moves in exactly one component. If each turn moves in **every** component, or in **any non-empty subset** of them, the XOR rule is simply wrong. The correct tools are **remoteness** (Smith 1966) and a one-line rule. Knowing which compound you face is half the problem.
+
+---
+
+## Learning Objectives
+
+- Distinguish disjunctive, conjunctive and selective compounds
+- Compute remoteness on a DAG and apply the "minimum remoteness" rule for conjunctive compounds
+- Decide selective compounds with the "some component is N" rule
+- Know why misère compounds have no general theory
+
+---
+
+## Three Compounds
+
+| Compound | A move is… | The game ends when… | Theory | Decision |
+|---|---|---|---|---|
+| **Disjunctive sum** | a move in **exactly one** component | no component has a move | Sprague–Grundy | XOR of Grundy values $\ne 0$ |
+| **Conjunctive compound** | a move in **every** component | **some** component has no move | remoteness | minimum remoteness is **odd** |
+| **Selective compound** | a move in **any non-empty subset** | no component has a move | outcome classes | **some** component is N |
+
+All three use normal play: the player who cannot move loses.
+
+---
+
+## Remoteness
+
+In a conjunctive compound, the game stops as soon as the **first** component ends. So what matters is not *who* would win a component but **how fast**. The winner wants to finish a winning component quickly; the loser wants to stretch a losing one out. **Remoteness** (Steinhaus; Smith 1966) captures this:
+
+- $R(\text{terminal}) = 0$;
+- if some option has **even** remoteness (a P-position), then $R = 1 + \min\{R(\text{option}) : \text{even}\}$: the winner hurries;
+- otherwise (all options odd, so this is a P-position), $R = 1 + \max\{R(\text{option})\}$: the loser delays.
+
+$R$ is **odd** exactly for N-positions. The test suite checks this parity against plain win/lose on random DAGs.
+
+```cpp filename="composite.hpp"
+// Remoteness (Smith 1966, Steinhaus): how long the game lasts if the winner hurries and the
+// loser drags it out. On a DAG with sinks = terminal (player to move loses):
+//   R(terminal) = 0;
+//   if some successor has EVEN remoteness (a P-position): R = 1 + min even successor R;
+//   otherwise (all successors odd, a P-position):         R = 1 + max successor R.
+// R is odd exactly for N-positions.
+vector<int> remoteness(const vector<vector<int>>& adj) {
+    int n = adj.size();
+    vector<int> R(n, -1);
+    auto rec = [&](auto&& self, int v) -> int {
+        if (R[v] >= 0) return R[v];
+        if (adj[v].empty()) return R[v] = 0;
+        int best_even = INT_MAX, max_odd = -1;
+        for (int u : adj[v]) {
+            int r = self(self, u);
+            if (r % 2 == 0) best_even = min(best_even, r);
+            else max_odd = max(max_odd, r);
+        }
+        return R[v] = best_even != INT_MAX ? best_even + 1 : max_odd + 1;
+    };
+    for (int v = 0; v < n; v++) rec(rec, v);
+    return R;
+}
+```
+
+<Callout type="theorem" title="Conjunctive compounds (Smith)">
+In a conjunctive compound (move in all components; you lose if you cannot move in some component), the first player wins iff the **minimum** remoteness over the components is **odd**.
+</Callout>
+
+Intuition: the component with the smallest remoteness is the one that ends the game. Its winner can force it to end on their own terms, and in no more than $R$ moves, while in every other component they play to survive (delay) at least that long.
+
+---
+
+## Selective Compounds
+
+If you may move in any non-empty subset of components, you are in a strong position: if **any** component is an N-position, move in exactly those N-components to P-positions. Then every component is P, and the opponent must move some components into N-positions, from which you repeat. If all components are P, every move hands the opponent at least one N-component.
+
+```cpp filename="composite.hpp"
+// Compounds of several games played on DAGs (positions pos[i] in game i), normal play:
+//  - DISJUNCTIVE sum (move in exactly one component): XOR of Grundy values  (Sprague-Grundy).
+//  - CONJUNCTIVE compound (move in EVERY component; you lose when some component has no move):
+//      first player wins iff the MINIMUM remoteness over components is odd (Smith).
+//  - SELECTIVE compound (move in any non-empty subset of components):
+//      first player wins iff at least one component is an N-position.
+bool conjunctive_first_wins(const vector<vector<int>>& R, const vector<int>& pos) {
+    int mn = INT_MAX;
+    for (size_t i = 0; i < pos.size(); i++) mn = min(mn, R[i][pos[i]]);
+    return mn % 2 == 1;
+}
+bool selective_first_wins(const vector<vector<int>>& R, const vector<int>& pos) {
+    for (size_t i = 0; i < pos.size(); i++) if (R[i][pos[i]] % 2 == 1) return true;
+    return false;
+}
+```
+
+Both rules are verified against brute-force search over the product state space (all components moving simultaneously) on 300 random multi-DAG instances.
+
+---
+
+## Misère and Mixed Compounds
+
+- **Misère disjunctive sums** have no general decomposition. Misère Nim is a special case (see [Nim](/math/game-theory/nim#misère-nim)). General theory needs misère quotients (Plambeck–Siegel), which are far beyond contest scope.
+- **Shortened selective compound** (the game ends as soon as any component ends) and **continued conjunctive compound** (play continues on components that still have moves) need yet other functions. Smith's *suspense* number handles one of them.
+- **Ordinal sums** $G : H$ (moving in $G$ destroys $H$; moving in $H$ leaves $G$) are the structure behind the Hackenbush [colon principle](/math/game-theory/green-hackenbush#trees-the-colon-principle).
+
+---
+
+## Common Mistakes
+
+1. **Using XOR for "move in every pile"**: that is a conjunctive compound. Use remoteness.
+2. **Computing remoteness with the wrong extremum**: the winner minimizes over *winning* (even) options; the loser maximizes over all options.
+3. **Confusing "move in any subset" with "move in exactly one"**: the selective compound has a trivial rule.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Two Nim heaps of sizes 3 and 5, but each turn you must take at least one stone from **both** heaps. Who wins?</summary>
+
+That is a conjunctive compound of two single-heap Nims. A heap of $n \ge 1$ has remoteness 1, since taking everything wins at once, and $R(0) = 0$. The minimum remoteness is 1, which is odd, so the first player wins: empty both heaps at once.
+</details>
+
+<details>
+<summary>**2.** Compute the remoteness of $n$ in the subtraction game $S = \{1, 2\}$ for $n = 0..6$.</summary>
+
+$R = 0, 1, 1, 2, 3, 3, 4$. Here $n \equiv 0 \pmod 3$ is P (even $R$), and the losing player delays by removing 1 each time.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Remoteness on a DAG", time: "O(V + E)", space: "O(V)" },
+  { operation: "Conjunctive / selective decision", time: "O(number of components)", space: "O(1)" },
+  { operation: "Brute force over product states (checking)", time: "O(∏ |V_i| · ∏ deg)", space: "O(∏ |V_i|)" },
+]} />
+
+---
+
+## Practice
+
+Pure conjunctive and selective compounds are rare as standalone contest problems. They usually appear as one step inside a bigger game ("each turn, every token must move"). The best practice is to generate random small instances and check the remoteness rules against the brute force in this page's test suite, then recognize the pattern when it appears. For disjunctive sums, see the problem lists of [Sprague–Grundy](/math/game-theory/sprague-grundy#problems) and [Grundy on Graphs](/math/game-theory/grundy-graphs#problems).
+
+---
+
+## Related Topics
+
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — the disjunctive case
+- [Grundy on Graphs](/math/game-theory/grundy-graphs) — the DAG machinery remoteness runs on
+- [Nim](/math/game-theory/nim) — misère and Moore's Nim$_k$ (another way of moving in several heaps)
+
+---
+
+## References
+
+1. C. A. B. Smith — *Graphs and Composite Games*, Journal of Combinatorial Theory 1(1), 1966.
+2. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 2, Ch. 9 ("If you can't beat 'em, join 'em!": conjunctive and selective compounds).
+3. T. E. Plambeck, A. N. Siegel — *Misère Quotients for Impartial Games*, Journal of Combinatorial Theory A 115(4), 2008.

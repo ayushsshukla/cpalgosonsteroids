@@ -1,0 +1,194 @@
+---
+title: Game DP
+description: Games that are not just win/lose — the negamax recurrence for zero-sum scores, interval DP for taking from the ends, win/lose DP tables, brute-force minimax as a pattern-discovery tool, and when a greedy strategy is provably optimal
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Game DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Combinatorial Games Basics", href: "/math/game-theory/basics" },
+  { title: "Interval DP", href: "/dp/classical-dimensions" }
+]} />
+
+## Why This Topic Matters
+
+Many contest games are **not** "last mover wins". Players collect points, and each tries to maximize their own total, or the difference. Sprague–Grundy is useless here; the tool is **minimax DP**. Every state stores the best achievable outcome for the player to move, assuming the opponent also plays optimally. With the **negamax** formulation for zero-sum scores, the recurrence is one line. This page covers the recurrence, the classic "take from either end" interval DP, and how to use brute-force minimax to discover greedy strategies.
+
+---
+
+## Learning Objectives
+
+- Write the negamax recurrence for zero-sum games with scores
+- Solve "take from the ends" games with interval DP in $O(n^2)$
+- Use win/lose DP for impartial games with arbitrary moves
+- Discover and verify greedy strategies with a brute-force minimax
+
+---
+
+## Negamax
+
+For a two-player **zero-sum** game where each move scores points for the mover, define
+$$\text{dp}[s] = \text{(mover's total from } s\text{)} - \text{(opponent's total from } s\text{)}$$
+under optimal play by both. After a move $s \to t$ that gains $c$ points, the roles swap, so
+$$\text{dp}[s] = \max_{s \to t}\big(c(s, t) - \text{dp}[t]\big), \qquad \text{dp}[\text{terminal}] = 0.$$
+This single formula replaces separate "max for player 1, min for player 2" tables. It works because the game is zero-sum: my gain is your loss.
+
+**AtCoder EDPC L *Deque***: a sequence; players alternately take the first or last element, adding it to their score. The state is the remaining interval $[l, r)$:
+
+```cpp filename="gamedp.hpp"
+// Zero-sum game with scores: dp[state] = (score of the player to move) - (score of the other),
+// under optimal play by both. Every move gains some points and passes the turn, so
+//   dp[s] = max over moves (gain - dp[next]).
+// AtCoder EDPC L "Deque": take from either end of a sequence; X - Y difference, O(n^2).
+ll deque_game(const vector<ll>& a) {
+    int n = a.size();
+    vector<vector<ll>> dp(n + 1, vector<ll>(n + 1, 0));   // dp[l][r] for a[l..r)
+    for (int len = 1; len <= n; len++)
+        for (int l = 0; l + len <= n; l++) {
+            int r = l + len;
+            dp[l][r] = max(a[l] - dp[l + 1][r], a[r - 1] - dp[l][r - 1]);
+        }
+    return dp[0][n];
+}
+```
+
+$O(n^2)$ states with $O(1)$ transitions each. Verified against a generic memoized minimax on 500 random sequences, including negative values.
+
+---
+
+## Win/Lose DP
+
+For "the player who cannot move loses", the table of N/P positions is the special case with no scores. A position is N iff some move reaches a P-position:
+
+```cpp filename="gamedp.hpp"
+// Win/lose DP for a counter game (AtCoder EDPC K "Stones"): from k stones remove a_i <= k.
+// win[k] = exists i with !win[k - a_i]. The same pattern underlies every impartial game DP.
+vector<bool> stones_win(const vector<int>& a, int K) {
+    vector<bool> win(K + 1, false);
+    for (int k = 1; k <= K; k++)
+        for (int x : a) if (x <= k && !win[k - x]) { win[k] = true; break; }
+    return win;
+}
+```
+
+When the state is a single counter and the moves are fixed, this is a [subtraction game](/math/game-theory/basics#subtraction-games), and the table is eventually periodic.
+
+---
+
+## Brute-Force Minimax as a Discovery Tool
+
+Most game problems with large constraints have a **greedy** or **closed-form** optimal strategy:
+
+- always take the largest remaining value;
+- mirror the opponent;
+- the answer depends only on parity;
+- …
+
+Finding it by thinking alone is risky. The reliable workflow:
+
+1. Write a generic memoized minimax for tiny inputs.
+2. Print outcomes for many small cases.
+3. Guess the rule, then **prove** it with an exchange or strategy-stealing argument.
+4. Keep the brute force as a stress-test oracle.
+
+```cpp filename="gamedp.hpp"
+// Sanity tool: brute-force minimax over a small game tree given as a recursive function.
+// Use it to discover or verify a greedy/closed-form strategy before submitting.
+// value(state) returns the best achievable difference for the player to move.
+template <class State, class Moves, class Gain>
+ll minimax(const State& s, Moves moves, Gain gain, map<State, ll>& memo) {
+    auto it = memo.find(s);
+    if (it != memo.end()) return it->second;
+    vector<State> nxt = moves(s);
+    ll best = nxt.empty() ? 0 : LLONG_MIN;
+    for (const State& t : nxt) best = max(best, gain(s, t) - minimax(t, moves, gain, memo));
+    return memo[s] = best;
+}
+```
+
+<Callout type="tip" title="Typical provable greedies">
+- **Each player picks from a common pool, adding to their own sum**: sort by value and alternate picks. Taking the largest is optimal by an exchange argument.
+- **Items valued differently by the two players** (worth $a_i$ to A and $b_i$ to B): sort by $a_i + b_i$ descending. Taking item $i$ both gains $a_i$ and denies the opponent $b_i$. This "total value" key is a recurring exchange-argument pattern.
+- **Take from the ends of an even-length array**: the first player can guarantee at least the larger of the even-index sum and the odd-index sum, by forcing the opponent's parity. That is not necessarily optimal, but it is a guaranteed bound. Interval DP gives the optimum.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Separate max and min tables with mismatched turns**: negamax avoids the bookkeeping.
+2. **Non-zero-sum games**: if each player maximizes their *own* total and totals do not sum to a constant, negamax is wrong. You need the full pair of values, and the definition of "optimal" must be specified.
+3. **Greedy without proof**: test it against the brute force on thousands of random small cases before submitting.
+4. **Memory**: an $n \times n$ table of `long long` for $n = 5000$ is 200 MB. Use rolling arrays by interval length.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CF 1728D *Letter Picking*: Alice and Bob alternately take the first or last letter of a string and prepend it to their own string. The lexicographically smaller final string wins. Who wins?</summary>
+
+The interval DP outcome per state is one of three values (Alice wins, draw, Bob wins), considering both of Alice's choices and then both of Bob's replies. Brute force reveals that **Bob never wins**: Alice wins or it is a draw. We checked this exhaustively for all 66,429 even-length strings of length at most 10 over 3 letters; the editorial proves it in general. So the $O(n^2)$ DP only needs to decide "Alice wins" versus "draw" per interval.
+</details>
+
+<details>
+<summary>**2.** AtCoder EDPC L: why is the answer $X - Y$ and not $X$?</summary>
+
+Negamax naturally computes the difference, because both players use the same objective (maximize own minus other). Given the total sum $T$, you can recover $X = (T + \text{dp})/2$.
+</details>
+
+<details>
+<summary>**3.** CF 794C *Naming Company*: Oleg wants the lexicographically smallest name, Igor the largest; they alternately fill positions with their own letters. Strategy?</summary>
+
+Sort Oleg's best $\lceil n/2 \rceil$ letters ascending and Igor's best $\lfloor n/2 \rfloor$ descending. Each player places their best letter at the **front** while it beats the opponent's best remaining letter. Otherwise they place their *worst* letter at the **back**, so as not to help the opponent. It is greedy, with an exchange proof.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Negamax over a DAG of states", time: "O(states · moves)", space: "O(states)" },
+  { operation: "Take-from-ends interval DP", time: "O(n²)", space: "O(n²) or O(n) rolling" },
+  { operation: "Win/lose DP (counter game)", time: "O(K · |moves|)", space: "O(K)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Deque", platform: "AtCoder", link: "https://atcoder.jp/contests/dp/tasks/dp_l", difficulty: "—", concepts: ["negamax", "interval DP"], tier: "warmup" },
+  { name: "Stones", platform: "AtCoder", link: "https://atcoder.jp/contests/dp/tasks/dp_k", difficulty: "—", concepts: ["win/lose DP"], tier: "warmup" },
+  { name: "Fox and Card Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/388/C", difficulty: "2000", concepts: ["piles from top/bottom", "greedy halves + middle cards"], tier: "standard" },
+  { name: "Naming Company", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/794/C", difficulty: "1800", concepts: ["greedy front/back placement"], tier: "standard" },
+  { name: "Letter Picking", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1728/D", difficulty: "1800", concepts: ["interval DP with 3 outcomes"], tier: "standard" },
+  { name: "World is Mine", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1987/D", difficulty: "1800", concepts: ["DP over grouped values"], tier: "standard" },
+  { name: "Game on Sum (Easy Version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1628/D1", difficulty: "2100", concepts: ["real-valued minimax", "dp[n][m]"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Combinatorial Games Basics](/math/game-theory/basics) — win/lose positions
+- [Grundy on Graphs](/math/game-theory/grundy-graphs) — game DP on graphs with cycles
+- [Interval DP](/dp/classical-dimensions) — the DP technique behind take-from-ends games
+- [Strategy Stealing](/math/game-theory/strategy-stealing) — arguments that avoid DP entirely
+
+---
+
+## References
+
+1. J. von Neumann — *Zur Theorie der Gesellschaftsspiele*, Mathematische Annalen 100, 1928 (minimax).
+2. D. E. Knuth, R. W. Moore — *An Analysis of Alpha-Beta Pruning*, Artificial Intelligence 6(4), 1975 (negamax formulation).
+3. AtCoder — *Educational DP Contest*, problems K and L.

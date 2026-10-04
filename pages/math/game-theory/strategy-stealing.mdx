@@ -1,0 +1,213 @@
+---
+title: Strategy Stealing & Existence Arguments
+description: Proving who wins without finding the strategy — Nash's strategy-stealing argument for Hex, Chomp, why the second player can never win such games, pairing strategies, exhaustive search as proof, and interactive "choose your side" problems
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Strategy Stealing & Existence Arguments
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Combinatorial Games Basics", href: "/math/game-theory/basics" },
+  { title: "Game DP", href: "/math/game-theory/game-dp" }
+]} />
+
+## Why This Topic Matters
+
+Sometimes you can **prove** that the first player wins without having any idea how. The **strategy-stealing argument**, attributed to John Nash in the 1940s, shows that in a large class of games the second player can never have a winning strategy: if they did, the first player could "steal" it. Problems like "print `First` or `Second`" frequently reduce to such an argument. Its cousins, **pairing strategies** and **symmetry**, give explicit strategies that are often needed in interactive problems.
+
+---
+
+## Learning Objectives
+
+- Run the strategy-stealing argument, and state exactly what it needs
+- Apply it to Chomp and Hex, and check Chomp by exhaustive search
+- Use pairing and symmetry strategies for "choose first or second" interactive problems
+- Know when exhaustive search is the proof
+
+---
+
+## The Argument
+
+<Callout type="theorem" title="Strategy stealing">
+Consider a finite game with no draws, where (i) **an extra move never hurts**: having an additional move or piece is never a disadvantage, or there is a move that can be "wasted" harmlessly. Then the **first player wins**.
+</Callout>
+
+<Callout type="proof">
+By Zermelo, one of the players has a winning strategy. Suppose it is the second player, with strategy $\sigma$. The first player makes an arbitrary move $m$, then **pretends to be the second player** and follows $\sigma$, ignoring $m$. If $\sigma$ ever asks for the move $m$, which is already made, the first player makes another arbitrary move. By (i), the extra move does no harm. So the first player wins too: a contradiction, since both cannot win. Hence the first player has the winning strategy. $\square$
+</Callout>
+
+The proof is **non-constructive**. It tells you the outcome, not the strategy.
+
+---
+
+## Chomp
+
+An $a \times b$ chocolate bar with the bottom-left square poisoned (Gale 1974; Schuh 1952 for the divisor version). A move picks a remaining square and eats it together with every square above and to the right. Whoever eats the poison loses.
+
+**Strategy stealing**: suppose the second player wins. The first player eats only the **top-right** square. Whatever the second player answers with is a move the first player could have made at the start, because eating any square also eats the top-right one. So that answer position would have been reachable as a first move, and it is a winning position for the player who just moved. Contradiction. So the **first player wins every rectangle except $1 \times 1$**. Yet no explicit winning strategy is known in general, except for special shapes ($n \times n$, $2 \times n$).
+
+```cpp filename="strategy.hpp"
+// Chomp (Gale 1974): an a x b chocolate bar, the bottom-left square is poisoned. A move picks a
+// square and eats it together with everything above and to the right. Whoever eats the poison
+// loses. Strategy stealing proves the first player wins every rectangle except 1x1, yet no
+// explicit strategy is known in general. Brute force over Young-diagram states (row lengths,
+// non-increasing) confirms it on small boards.
+bool chomp_first_wins(int a, int b) {                    // a rows of length b
+    map<vector<int>, bool> memo;
+    auto win = [&](auto&& self, const vector<int>& rows) -> bool {
+        if (rows[0] == 1 && (rows.size() == 1 || rows[1] == 0)) return false;   // only poison left
+        auto it = memo.find(rows);
+        if (it != memo.end()) return it->second;
+        bool res = false;
+        for (int r = 0; r < (int)rows.size() && !res; r++)
+            for (int c = 0; c < rows[r] && !res; c++) {
+                if (r == 0 && c == 0) continue;            // eating the poison is never chosen
+                vector<int> nxt = rows;
+                for (int i = r; i < (int)nxt.size(); i++) nxt[i] = min(nxt[i], c);
+                if (!self(self, nxt)) res = true;
+            }
+        return memo[rows] = res;
+    };
+    return win(win, vector<int>(a, b));
+}
+```
+
+Exhaustive search confirms it for all boards up to $6 \times 6$. The states are Young diagrams (non-increasing row lengths), which keeps the search small.
+
+---
+
+## Hex
+
+On an $n \times n$ rhombus of hexagons, each player tries to connect their two opposite sides. Two facts:
+1. **No draws**: a full board always contains exactly one winning chain (equivalent to the Brouwer fixed-point theorem, Gale 1979).
+2. **An extra stone never hurts.**
+
+So strategy stealing applies, and **the first player wins Hex on every $n \times n$ board** (Nash). Explicit strategies are known only for small boards (solved by computer up to about $9 \times 9$ and beyond). That is why tournament Hex uses the **swap rule**: the second player may take over the first move.
+
+---
+
+## When the Argument Fails
+
+- **Draws possible** (chess, tic-tac-toe): stealing only shows the second player cannot *win*. The first player can at least draw. Exhaustive search shows tic-tac-toe is a **draw**:
+
+```cpp filename="strategy.hpp"
+// Exhaustive minimax for tic-tac-toe: +1 if the first player (X) can force a win,
+// 0 for a draw, -1 for a loss. The answer, 0, is why nobody wins with perfect play.
+int tictactoe_value() {
+    map<string, int> memo;
+    auto line = [](const string& b, char c) {
+        int L[8][3] = {{0,1,2},{3,4,5},{6,7,8},{0,3,6},{1,4,7},{2,5,8},{0,4,8},{2,4,6}};
+        for (auto& l : L) if (b[l[0]] == c && b[l[1]] == c && b[l[2]] == c) return true;
+        return false;
+    };
+    auto rec = [&](auto&& self, string& b, char turn) -> int {   // value for X
+        if (line(b, 'X')) return 1;
+        if (line(b, 'O')) return -1;
+        if (b.find('.') == string::npos) return 0;
+        string key = b + turn;
+        auto it = memo.find(key);
+        if (it != memo.end()) return it->second;
+        int best = turn == 'X' ? -2 : 2;
+        for (int i = 0; i < 9; i++) if (b[i] == '.') {
+            b[i] = turn;
+            int v = self(self, b, turn == 'X' ? 'O' : 'X');
+            b[i] = '.';
+            best = turn == 'X' ? max(best, v) : min(best, v);
+        }
+        return memo[key] = best;
+    };
+    string b(9, '.');
+    return rec(rec, b, 'X');
+}
+```
+
+- **Moves can hurt** (zugzwang): in Nim, an extra move can be fatal, and indeed the second player wins P-positions. Strategy stealing is not available.
+
+---
+
+## Pairing and Symmetry in Interactive Problems
+
+Interactive "choose to go first or second, then play against the judge" problems need an **explicit** strategy. Typical constructions:
+
+- **Pairing**: partition the moves into pairs. Whenever the judge takes one, you take its partner. You never run out of replies, so you never lose.
+- **Symmetry**: mirror the judge's move through a center or an axis (CF 197A *Plate Game*).
+- **Invariant maintenance**: keep a quantity (XOR, parity, a sorted structure) in a "losing for the mover" state after each of your moves.
+- **CF 1375F *Integer Game***: choose to go first and force a win within 3 moves by setting up an arithmetic progression. A constructive endgame.
+
+---
+
+## Common Mistakes
+
+1. **Applying strategy stealing when moves can hurt.** Check condition (i).
+2. **Forgetting draws**: the conclusion becomes "the first player does not lose", not "the first player wins".
+3. **Expecting a strategy from the argument**: it gives none. For interactive problems you need a constructive idea.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Divisor game (Schuh): players alternately name a divisor of $N$ that is not a multiple of any previously named number; whoever names 1 loses. Who wins for $N \gt 1$?</summary>
+
+The first player, by strategy stealing. Naming $N$ itself is the "extra move": any later number would not be a multiple of $N$ (other than $N$ itself), so it removes nothing useful from the opponent. This is Chomp on the divisor lattice of $N$.
+</details>
+
+<details>
+<summary>**2.** Why doesn't strategy stealing prove that the first player wins Nim?</summary>
+
+In Nim, making a move can hurt you. From a P-position every move loses, so you cannot "pass" or waste a move harmlessly. The argument's condition (i) fails.
+</details>
+
+<details>
+<summary>**3.** CF 3C *Tic-tac-toe*: given a board, report whether it is legal, and if so whose turn it is or who has won. What must the legality check include?</summary>
+
+Count X and O: either $x = o$ or $x = o + 1$. Both players cannot have winning lines. If X has won, then $x = o + 1$; if O has won, then $x = o$. Then report the winner, a draw (full board), or whose turn it is. This is case analysis, without search.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Strategy-stealing argument", time: "O(1) (it is a proof)", space: "—" },
+  { operation: "Chomp exhaustive search, a × b", time: "O(C(a+b, a) · ab)", space: "O(C(a+b, a))" },
+  { operation: "Tic-tac-toe full minimax", time: "≈ 5,500 states", space: "small" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Plate Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/197/A", difficulty: "1600", concepts: ["central symmetry"], tier: "warmup" },
+  { name: "Tic-tac-toe", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/3/C", difficulty: "1800", concepts: ["legality case analysis"], tier: "warmup" },
+  { name: "3-Coloring", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1503/B", difficulty: "1700", concepts: ["interactive", "bipartite pairing strategy"], tier: "standard" },
+  { name: "XOR Break — Game Version", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1934/D2", difficulty: "2400", concepts: ["interactive", "choose side by popcount parity"], tier: "advanced" },
+  { name: "Integer Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1375/F", difficulty: "2600", concepts: ["interactive", "force an arithmetic progression"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Combinatorial Games Basics](/math/game-theory/basics) — Zermelo's theorem and mirror strategies
+- [Partizan Games](/math/game-theory/partizan-games) — Hex is partizan
+- [Game DP](/math/game-theory/game-dp) — exhaustive search when stealing doesn't apply
+
+---
+
+## References
+
+1. D. Gale — *A Curious Nim-Type Game*, American Mathematical Monthly 81(8), 1974 (Chomp).
+2. D. Gale — *The Game of Hex and the Brouwer Fixed-Point Theorem*, American Mathematical Monthly 86(10), 1979.
+3. F. Schuh — *Spel van delers* (The game of divisors), Nieuw Tijdschrift voor Wiskunde 39, 1952.
+4. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 3 (Chomp, Hex and strategy stealing).
+5. R. B. Hayward, B. Toft — *Hex: The Full Story*, CRC Press, 2019.

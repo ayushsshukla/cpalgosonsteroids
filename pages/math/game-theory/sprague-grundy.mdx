@@ -1,6 +1,6 @@
 ---
 title: Sprague-Grundy Theorem
-description: The universal theory of combinatorial games — Grundy values, Nim-equivalence, composite games
+description: Every impartial game is a Nim heap — the mex operation, Grundy values, a complete proof that sums of games XOR their Grundy values, computing values in practice, take-and-break games, and the famous open problem of Grundy's game
 ---
 
 import { Callout } from '../../../components/Callout'
@@ -15,239 +15,167 @@ import { ProblemTable } from '../../../components/ProblemTable'
 </div>
 
 <Prerequisites items={[
-  { title: "Nim Game", href: "/math/game-theory/nim" },
-  { title: "Game DP (basics)", href: "/math/game-theory/game-dp" }
+  { title: "Nim & Misère Nim", href: "/math/game-theory/nim" },
+  { title: "Combinatorial Games Basics", href: "/math/game-theory/basics" }
 ]} />
 
 ## Why This Topic Matters
 
-Sprague-Grundy is the **unification theorem for combinatorial game theory**. It says:
-
-> Every impartial game is equivalent to a single Nim heap of some size.
-
-This reduces any combinatorial game to Nim. Once you know Grundy values, you can solve multi-pile composite games by XOR-ing the Grundy values.
-
-**Contest relevance**: Codeforces Div.2 D/E, Div.1 B/C. Recognizing that a problem is a combinatorial game and computing Grundy values is often the entire solution.
+Win/lose tables solve **one** game. Contest problems usually give **many independent games played together**: several heaps, several tokens, several boards. On your turn you move in exactly one of them, and the player who cannot move anywhere loses. The table of the combined game is exponentially large. The **Sprague–Grundy theorem** (Sprague 1935, Grundy 1939) makes it trivial. Give every position of every component one number, its **Grundy value**, and XOR them: the combination is lost iff the XOR is 0. This page proves the theorem completely and shows how to compute Grundy values in practice.
 
 ---
 
 ## Learning Objectives
 
-- Define Grundy (Nim) values recursively via mex
-- Compute Grundy values for any impartial game
-- Apply Sprague-Grundy to reduce composite games to XOR
-- Recognize P-positions and N-positions
-- Solve problems involving Grundy values on DAGs
+- Compute mex and Grundy values
+- Prove that a game with Grundy value $g$ behaves exactly like a Nim heap of size $g$, and that sums XOR
+- Compute Grundy values by memoized search, tables, and patterns
+- Handle take-and-break games, where a move splits one heap into several
 
 ---
 
-## P-positions and N-positions
+## mex and the Grundy Value
 
-Any game state is either:
+$\text{mex}(S)$ ("minimum excludant") is the smallest non-negative integer **not** in $S$: $\text{mex}\{0, 1, 3\} = 2$ and $\text{mex}\{\} = 0$.
 
-- **P-position** (Previous player wins / current player **Loses**): all moves lead to N-positions
-- **N-position** (Next player wins / current player **Wins**): at least one move leads to a P-position
+The **Grundy value** (nim-value, nimber) of a position $x$ in an impartial game is defined recursively:
+$$g(x) = \text{mex}\{\, g(y) : x \to y \text{ is a move} \,\}.$$
+Terminal positions have $g = 0$. **$x$ is a P-position iff $g(x) = 0$**: from $g(x) = 0$ no move reaches 0 (by the definition of mex), and from $g(x) \gt 0$ some move does.
 
-Terminal positions (no moves available) are P-positions.
+```cpp filename="sg.hpp"
+// mex(S) = smallest non-negative integer not in S. O(|S|) with a marker array:
+// the answer is at most |S|, so values above |S| can be ignored.
+int mex(const vector<int>& vals) {
+    vector<char> seen(vals.size() + 1, 0);
+    for (int v : vals) if (v >= 0 && v <= (int)vals.size()) seen[v] = 1;
+    int m = 0;
+    while (seen[m]) m++;
+    return m;
+}
+```
 
-**Recursive rule**:
-- State is **P** if all successors are **N**
-- State is **N** if some successor is **P**
-
----
-
-## Nim Values (Grundy Numbers)
-
-**Theorem (Grundy Number)**: The **Grundy number** $G(s)$ of a game state $s$ is:
-
-$$G(s) = \text{mex}\{G(s') : s \to s' \text{ is a valid move}\}$$
-
-where $\text{mex}(S) = \min\{k \geq 0 : k \notin S\}$ is the minimum excludant.
-
-- $G(s) = 0$ iff $s$ is a P-position (current player loses).
-- $G(s) > 0$ iff $s$ is an N-position.
-
-### Example: Single Nim Heap of size $n$
-
-From a heap of size $n$, you can remove $1, 2, \ldots, n$ stones.
-
-$$G(0) = \text{mex}(\{\}) = 0$$
-$$G(1) = \text{mex}(\{G(0)\}) = \text{mex}(\{0\}) = 1$$
-$$G(2) = \text{mex}(\{G(0), G(1)\}) = \text{mex}(\{0, 1\}) = 2$$
-$$G(n) = n$$
-
-So a single Nim heap of size $n$ has Grundy value $n$. (This is where the name comes from.)
+**A Nim heap of size $n$** has $g = \text{mex}\{0, \ldots, n-1\} = n$. That is the whole point: a game with Grundy value $g$ "is" a Nim heap of size $g$.
 
 ---
 
-## The Sprague-Grundy Theorem
+## The Theorem
 
-**Theorem (Sprague-Grundy)**: For a composite game of independent games $G_1, G_2, \ldots, G_k$:
+The **sum** $G + H$ of two games: a position is a pair $(x, y)$, and a move is a move in **exactly one** component.
 
-$$G(G_1 + G_2 + \cdots + G_k) = G(G_1) \oplus G(G_2) \oplus \cdots \oplus G(G_k)$$
+<Callout type="theorem" title="Sprague–Grundy (1935, 1939)">
+$g(x, y) = g(x) \oplus g(y)$. Consequently a sum of games is a P-position iff the XOR of the components' Grundy values is 0.
+</Callout>
 
-where $\oplus$ is XOR. The combined game is a P-position iff the XOR of all Grundy values is 0.
+<Callout type="proof">
+Induction on the total number of remaining moves (the games are finite). Let $a = g(x)$, $b = g(y)$, and let $c = a \oplus b$. We show (i) no option of $(x, y)$ has value $c$, and (ii) every value $d \lt c$ is the value of some option. Together these mean $\text{mex} = c$.
 
-This is the key theorem. It reduces any composite game to Nim.
+(i) An option is $(x', y)$ or $(x, y')$. By induction its value is $g(x') \oplus b$ or $a \oplus g(y')$. Since $g(x') \ne a$ (mex excludes it), $g(x') \oplus b \ne a \oplus b = c$. The other case is symmetric.
 
-**Proof sketch**: Induction using the fact that Grundy numbers are defined so that from any state with XOR $\neq 0$, you can move to XOR $= 0$, and from XOR $= 0$ every move leads to XOR $\neq 0$.
+(ii) Let $d \lt c$ and $e = d \oplus c \ne 0$, with highest bit $k$. Since $d \lt c$, bit $k$ is set in $c$ but not in $d$. So bit $k$ is set in exactly one of $a, b$; say $a$. Then $a \oplus e \lt a$, so by the definition of mex some option $x'$ has $g(x') = a \oplus e$. The option $(x', y)$ has value $a \oplus e \oplus b = c \oplus e = d$. $\square$
+</Callout>
+
+This is exactly Bouton's proof for Nim, carried out on Grundy values instead of heap sizes. It is the reason the theory "reduces everything to Nim".
 
 ---
 
-## Computing Grundy Values: Algorithm
+## Computing Grundy Values
 
-```cpp
-// Game state: integer (or encode more complex states)
-// moves[s] = set of states reachable from s
+1. **Memoized recursion** over states, for small state spaces or integer states with structured moves:
 
-unordered_map<int, int> memo;
-
-int grundy(int state) {
-    if (memo.count(state)) return memo[state];
-
-    set<int> reachable;
-    for (int next : get_moves(state)) {
-        reachable.insert(grundy(next));
+```cpp filename="sg.hpp"
+// Grundy value of a game whose states are integers, given a move generator.
+// g(s) = mex { g(t) : s -> t }. Memoized recursion; the game graph must be acyclic.
+struct Grundy {
+    function<vector<ll>(ll)> moves;
+    unordered_map<ll, int> memo;
+    int operator()(ll s) {
+        auto it = memo.find(s);
+        if (it != memo.end()) return it->second;
+        vector<int> vals;
+        for (ll t : moves(s)) vals.push_back((*this)(t));
+        return memo[s] = mex(vals);
     }
-
-    // mex of reachable set
-    int mex_val = 0;
-    while (reachable.count(mex_val)) mex_val++;
-
-    return memo[state] = mex_val;
-}
-
-// Check if first player wins from initial state(s)
-bool first_player_wins(vector<int> initial_states) {
-    int xor_sum = 0;
-    for (int s : initial_states) xor_sum ^= grundy(s);
-    return xor_sum != 0;
-}
+};
 ```
 
----
+2. **Tables** for a one-parameter family (subtraction games, heaps): fill $g[0..N]$ in increasing order. The values are often **eventually periodic**, and [find_period](/math/game-theory/basics#eventual-periodicity) turns $n \le 10^{18}$ into a lookup.
+3. **Graphs**: Grundy values of DAG vertices in reverse topological order; see [Grundy on Graphs](/math/game-theory/grundy-graphs).
+4. **Guess and prove**: print a table, spot the pattern ($n \bmod 4$, the highest power of 2 dividing $n$, …), and prove it by checking both mex conditions.
 
-## Examples
-
-### Example 1: Subtraction Game
-
-Players alternately remove 1, 2, or 3 stones from a heap of $n$.
-
-Grundy values:
-| $n$ | Moves to | Grundy |
-|-----|----------|--------|
-| 0 | {} | 0 |
-| 1 | {0} | mex{0} = 1 |
-| 2 | {0,1} | mex{0,1} = 2 |
-| 3 | {0,1,2} | mex{0,1,2} = 3 |
-| 4 | {1,2,3} | mex{1,2,3} = 0 |
-| 5 | {2,3,4} | mex{2,3,0} = 1 |
-
-Pattern: $G(n) = n \bmod 4$.
-
-**General subtraction game** with move set $S = \{s_1, \ldots, s_k\}$: Grundy values are eventually periodic.
-
-### Example 2: Nim
-
-$k$ heaps of sizes $n_1, n_2, \ldots, n_k$. First player wins iff $n_1 \oplus n_2 \oplus \cdots \oplus n_k \neq 0$.
-
-This follows directly from Sprague-Grundy since $G(\text{heap of size } n) = n$.
-
-### Example 3: Staircase Nim
-
-Stones on positions $0, 1, 2, \ldots$. Move: take $k$ stones from position $i > 0$ and put them on position $i-1$.
-
-**Result**: only odd-position heap sizes matter. XOR of odd-position heap sizes.
-
----
-
-## Grundy Values on DAGs
-
-When the game state is a node in a DAG, compute Grundy values via topological sort:
-
-```cpp
-// Precompute Grundy values for DAG
-vector<vector<int>> adj(n);  // adjacency list
-vector<int> G(n, -1);
-
-int grundy_dag(int v) {
-    if (G[v] != -1) return G[v];
-    set<int> S;
-    for (int u : adj[v]) S.insert(grundy_dag(u));
-    int mex = 0;
-    while (S.count(mex)) mex++;
-    return G[v] = mex;
-}
-```
-
-**Application**: Each game piece is at some node. Players move pieces. All pieces are independent → XOR of Grundy values.
-
----
-
-## Nim on Graphs
-
-**Problem**: $k$ tokens on nodes of a graph. Players move any one token along an edge. Last move wins.
-
-Solution: XOR of Grundy values of initial positions.
-
-Grundy value of a node = mex of Grundy values of its neighbors.
-
----
-
-## Staircase Nim
-
-Heaps on positions $0, 1, \ldots, n$. Move: transfer any positive number of stones from position $i$ to position $i-1$. Goal: empty all heaps.
-
-<Callout type="theorem" title="Staircase Nim Theorem">
-Position is losing (P-position) iff XOR of stones on **odd** positions is 0.
-</Callout>
-
-**Intuition**: moving stones to an even position is "giving to the opponent" — they can mirror the move to put them back on odd positions. Only odd-position stones matter.
-
----
-
-## Misère Nim
-
-Normal Nim but last move **loses**.
-
-<Callout type="theorem" title="Misère Nim Theorem">
-In misère Nim:
-- If all heaps have size ≤ 1: first player wins iff the number of heaps is even.
-- Otherwise: first player wins iff the XOR of heap sizes is **nonzero**.
-
-Combined: same as normal Nim, except when all heaps are size ≤ 1.
+<Callout type="tip" title="Grundy values are small">
+A position with $k$ options has $g \le k$. Values in contest games rarely exceed a few hundred, so `mex` with a small marker array is fast, and XORs fit in an `int`.
 </Callout>
 
 ---
 
-## Green Hackenbush
+## Take-and-Break Games
 
-Edges on a rooted graph. Players alternately remove an edge; all edges disconnected from root also vanish.
+Some moves **split** a heap into several heaps. The result is a *sum*, so its value is the XOR of the parts. **Grundy's game**: a move splits one heap into two non-empty heaps of **different** sizes.
+$$g(n) = \text{mex}\{\, g(a) \oplus g(n - a) : 1 \le a \lt n - a \,\}.$$
 
-Grundy value = XOR over all paths of their lengths (modulo 2 for each edge).
+```cpp filename="sg.hpp"
+// Take-and-break game example -- Grundy's game (1939): a move splits one heap into two
+// NON-EMPTY heaps of DIFFERENT sizes. A heap of n splits into (a, n - a) with 1 <= a < n - a,
+// and the resulting position is a SUM of two heaps, so its value is g(a) XOR g(n - a).
+// Grundy's game is conjectured to be eventually periodic, but no period has been found
+// even after computing billions of values -- a famous open problem.
+vector<int> grundys_game(int N) {
+    vector<int> g(N + 1, 0);
+    for (int n = 3; n <= N; n++) {
+        vector<int> vals;
+        for (int a = 1; 2 * a < n; a++) vals.push_back(g[a] ^ g[n - a]);
+        g[n] = mex(vals);
+    }
+    return g;
+}
+```
 
-For trees: XOR of all edge counts in each connected subtree.
+The first values, $0, 0, 0, 1, 0, 2, 1, 0, 2, 1, 0, 2, 1, 3, 2, 1, 3, 2, 4, 3, 0$ (OEIS A002188), are verified in our tests against a brute-force game tree over multisets of heaps. Pairs of heaps $(a, b)$ are checked against $g(a) \oplus g(b)$, which tests the Sprague–Grundy theorem itself.
+
+<Callout type="info" title="An open problem">
+Guy conjectured that Grundy's game is eventually periodic, like every finite octal game studied so far. It has been computed for heaps up to at least $2^{35}$ without a period appearing. Whether *every* finite octal game is eventually periodic is one of the big open questions of the field. See [octal games](/math/game-theory/grundy-graphs#octal-games-kayles-and-dawson).
+</Callout>
 
 ---
 
-## Practical Pattern Recognition
+## Common Mistakes
 
-When you see a game theory problem, ask:
-
-1. Is it **impartial**? (Both players have the same moves available.) → Sprague-Grundy applies.
-2. Is it **partizan**? (Players have different moves.) → More complex (combinatorial game theory).
-3. Is the game a **sum of independent games**? → XOR Grundy values.
-4. Can you find a **pattern** in Grundy values? → Often periodic.
+1. **XORing win/lose booleans instead of Grundy values**: a sum of two N-positions can be P or N. You need the actual values.
+2. **Treating a move that affects two components as a sum**: Sprague–Grundy needs moves in **exactly one** component. For "move in all" or "move in any subset", see [Composite Games](/math/game-theory/composite-games).
+3. **Applying it to misère or partizan games**: the theorem is about normal-play impartial games only.
+4. **Forgetting that a split produces a sum**: the value of a split is the XOR of the parts, not their sum.
 
 ---
 
-## Complexity Analysis
+## Exercises
+
+<details>
+<summary>**1.** Prove $g(n) = n \bmod (k+1)$ for the subtraction game $S = \{1, \ldots, k\}$.</summary>
+
+Induction. From $n$ the options are $n-1, \ldots, n-k$ (those $\ge 0$), whose values $(n - i) \bmod (k+1)$ for $i = 1..k$ cover every residue except $n \bmod (k+1)$, and include all residues below it. So the mex is $n \bmod (k+1)$. (For $n \lt k$, the options are $0..n-1$ and the mex is $n$.)
+</details>
+
+<details>
+<summary>**2.** CSES *Grundy's Game*: decide who wins a single heap of size $n \le 10^6$.</summary>
+
+An $O(n^2)$ table is too slow at $10^6$. The known solution: the last P-position is $n = 1222$. We confirmed this up to $n = 20000$ with `grundys_game`, and extensive published computations find no later one. So compute the table up to about 1300 and answer "first player wins" for larger $n$. This is a typical "brute force, then observe" solution.
+</details>
+
+<details>
+<summary>**3.** CF 768E *Game of Stones*: in each heap, every removal amount can be used at most once. Grundy value of a heap of $s \le 60$?</summary>
+
+The state of one heap is (stones left, set of amounts used), which is small enough to search. Pattern: $g(s)$ is the largest $k$ with $1 + 2 + \cdots + k \le s$ (the maximum number of moves with distinct amounts). We checked it against the exhaustive search for every $s \le 22$. XOR over the heaps.
+</details>
+
+---
+
+## Complexity Summary
 
 <ComplexityTable rows={[
-  { operation: "Compute G(s) for one state (top-down)", time: "O(|moves| per state)", space: "O(states) memo" },
-  { operation: "Compute all G values on DAG (topological)", time: "O(V + E)", space: "O(V)" },
-  { operation: "mex computation (with hash set)", time: "O(|moves|)", space: "O(|moves|)" },
-  { operation: "Composite game XOR", time: "O(k)", note: "k = number of independent games" },
+  { operation: "mex of k values", time: "O(k)", space: "O(k)" },
+  { operation: "Grundy table of a subtraction game up to N", time: "O(N |S|)", space: "O(N)" },
+  { operation: "Take-and-break (split into two) up to N", time: "O(N²)", space: "O(N)" },
+  { operation: "Sum of m games", time: "O(m) XORs", space: "O(1)" },
 ]} />
 
 ---
@@ -255,87 +183,30 @@ When you see a game theory problem, ask:
 ## Problems
 
 <ProblemTable problems={[
-  {
-    name: "Staircase Nim",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1730",
-    difficulty: "1400",
-    concepts: ["Nim", "staircase Nim"],
-    tier: "warmup"
-  },
-  {
-    name: "Nim Game",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/768/D",
-    difficulty: "1400",
-    concepts: ["Nim", "Sprague-Grundy"],
-    tier: "warmup"
-  },
-  {
-    name: "Alice and Bob Again",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/234/D",
-    difficulty: "1700",
-    concepts: ["Sprague-Grundy", "Nim on graph"],
-    tier: "standard"
-  },
-  {
-    name: "A and B and Game of Stones",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/451/E",
-    difficulty: "1900",
-    concepts: ["Sprague-Grundy", "subtraction game", "periodicity"],
-    tier: "standard"
-  },
-  {
-    name: "Yet Another Nim Problem",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/1628/E",
-    difficulty: "2000",
-    concepts: ["Nim", "prime factorization", "Sprague-Grundy"],
-    trick: "Map each number to its factorization; treat prime exponents as independent Nim heaps",
-    tier: "advanced"
-  },
-  {
-    name: "Another Staircase Nim",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/327/E",
-    difficulty: "2200",
-    concepts: ["Staircase Nim", "tree"],
-    tier: "advanced"
-  },
-  {
-    name: "Divisor Game (advanced)",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/1033D",
-    difficulty: "2100",
-    concepts: ["Grundy on DAG", "factorization"],
-    tier: "advanced"
-  },
-  {
-    name: "Green Hackenbush on Trees",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/850/C",
-    difficulty: "2400",
-    concepts: ["Green Hackenbush", "XOR of edge counts"],
-    tier: "killer"
-  },
-  {
-    name: "Turning Turtles",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/27/E",
-    difficulty: "2500",
-    concepts: ["Sprague-Grundy", "complex game"],
-    tier: "killer"
-  }
+  { name: "Nim Game II", platform: "CSES", link: "https://cses.fi/problemset/task/1098", difficulty: "—", concepts: ["g = n mod 4", "XOR"], tier: "warmup" },
+  { name: "Grundy's Game", platform: "CSES", link: "https://cses.fi/problemset/task/2207", difficulty: "—", concepts: ["take-and-break", "table + observation"], tier: "standard" },
+  { name: "Interval Game 2", platform: "AtCoder", link: "https://atcoder.jp/contests/abc206/tasks/abc206_f", difficulty: "—", concepts: ["choosing an interval splits the line", "interval Grundy DP"], tier: "standard" },
+  { name: "Game of Stones", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/768/E", difficulty: "2100", concepts: ["each amount once", "pattern"], tier: "standard" },
+  { name: "Lieges of Legendre", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/603/C", difficulty: "2200", concepts: ["split 2x into k heaps of x", "parity of k"], tier: "advanced" },
+  { name: "Arpa and a game with Mojtaba", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/850/C", difficulty: "2200", concepts: ["one game per prime", "Grundy of exponent masks"], tier: "advanced" },
+  { name: "Not a Nim Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/2004/E", difficulty: "2100", concepts: ["gcd moves", "Grundy = index of smallest prime factor"], tier: "advanced" },
 ]} />
+
+---
+
+## Related Topics
+
+- [Nim](/math/game-theory/nim) — the game every impartial game equals
+- [Grundy on Graphs](/math/game-theory/grundy-graphs) — DAGs, loops, octal games
+- [Composite Games](/math/game-theory/composite-games) — other ways to combine games
+- [Partizan Games](/math/game-theory/partizan-games) — what replaces Grundy values when players differ
 
 ---
 
 ## References
 
-1. Sprague — *Equivalence of games* (1935)
-2. Grundy — *Mathematics and games* (1939)
-3. cp-algorithms — [Sprague-Grundy Theorem](https://cp-algorithms.com/game_theory/sprague-grundy-nim.html)
-4. Berlekamp, Conway, Guy — *Winning Ways for your Mathematical Plays*
-5. USACO Guide — [Intro to Game Theory](https://usaco.guide/gold/game-theory)
+1. R. P. Sprague — *Über mathematische Kampfspiele*, Tôhoku Mathematical Journal 41, 1935–36.
+2. P. M. Grundy — *Mathematics and Games*, Eureka 2, 1939.
+3. E. R. Berlekamp, J. H. Conway, R. K. Guy — *Winning Ways*, Vol. 1, Ch. 3–4.
+4. A. N. Siegel — *Combinatorial Game Theory*, Graduate Studies in Mathematics 146, AMS, 2013, Ch. IV.
+5. A. Flammenkamp — *Sprague-Grundy values of octal games* (online tables, including Grundy's game).

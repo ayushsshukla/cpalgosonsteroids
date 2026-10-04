@@ -1,11 +1,13 @@
 {
   "index": "Overview",
   "basic-probability": "Basic Probability",
+  "probability-mod-p": "Probability mod p",
   "expected-value": "Expected Value",
   "probability-dp": "Probability DP",
+  "coupon-collector": "Coupon Collector & Birthday Paradox",
   "markov-chains": "Markov Chains",
   "random-walks": "Random Walks",
+  "continuous-probability": "Continuous Probability",
   "randomized-algorithms": "Randomized Algorithms",
-  "hashing-probability": "Hashing & Collision Probability",
-  "coupon-collector": "Coupon Collector & Birthday Paradox"
+  "hashing-probability": "Hashing & Collision Probability"
 }

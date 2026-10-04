@@ -1,0 +1,134 @@
+---
+title: Suffix Trie
+description: The trie of all suffixes — the simplest full-text index, O(n²) construction, nodes = distinct substrings, occurrence counts, and how compression (suffix tree) and minimization (suffix automaton) make it linear
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Suffix Trie
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Basic Trie", href: "/ds/trie/basic-trie" }
+]} />
+
+## Why This Topic Matters
+
+Insert every suffix of $s$ into a trie. Every substring of $s$ is a prefix of some suffix, so **every substring is a path from the root**, and every node is a distinct substring. That makes the suffix trie the simplest possible full-text index. It is $O(n^2)$ in size, so it only works for $n$ up to a few thousand, but it is the conceptual parent of the two linear structures:
+
+- **compress** unary paths → [suffix tree](/ds/strings/suffix-tree);
+- **merge** nodes with equal futures → [suffix automaton](/ds/strings/suffix-automaton).
+
+Use it directly when $n \le 5000$, and as the mental model for the others.
+
+---
+
+## Learning Objectives
+
+- Build the suffix trie and see why nodes ↔ distinct substrings
+- Count occurrences of any substring by counting suffixes through a node
+- Understand the $\Theta(n^2)$ size and the two ways to shrink it
+
+---
+
+## Construction and Counting
+
+Insert suffix $i$ for $i = 0..n-1$, incrementing a counter on every node passed. A node's counter is then the number of suffixes that pass through it, i.e. the **number of occurrences** of its substring.
+
+```cpp filename="suffixtrie.hpp"
+// Naive suffix trie: insert every suffix into a trie. O(n^2) nodes and time -- the conceptual
+// ancestor of the suffix tree (compress unary paths) and the suffix automaton (merge
+// equivalent nodes). Nodes other than the root correspond 1:1 to distinct substrings.
+struct SuffixTrie {
+    vector<array<int, 26>> next = {{}};
+    vector<int> cnt = {0};                               // occurrences of the node's substring
+    SuffixTrie(const string& s) {
+        for (size_t i = 0; i < s.size(); i++) {
+            int v = 0;
+            for (size_t j = i; j < s.size(); j++) {
+                int c = s[j] - 'a';
+                if (!next[v][c]) next[v][c] = next.size(), next.push_back({}), cnt.push_back(0);
+                v = next[v][c];
+                cnt[v]++;                                // suffix i passes through: one occurrence
+            }
+        }
+    }
+    ll distinct_substrings() const { return next.size() - 1; }
+    int occurrences(const string& p) const {
+        int v = 0;
+        for (char ch : p) { v = next[v][ch - 'a']; if (!v) return 0; }
+        return cnt[v];
+    }
+};
+```
+
+Tested: distinct substrings and occurrence counts agree with the suffix array, the SAM and brute force on 2000 random strings.
+
+---
+
+## Size: Why Linear Structures Exist
+
+The suffix trie of a string with all distinct characters has $\binom{n+1}{2} + 1$ nodes, one per substring. Two observations shrink it:
+
+| Observation | Structure | Size |
+|---|---|---|
+| Most nodes have one child: merge chains into labelled edges | [suffix tree](/ds/strings/suffix-tree) | $\le 2n$ nodes |
+| Many subtrees are identical (substrings with the same `endpos`): merge them | [suffix automaton](/ds/strings/suffix-automaton) | $\le 2n - 1$ states |
+
+The suffix automaton is in fact the **minimal DFA** equivalent to the suffix trie (viewed as an automaton accepting all substrings, or all suffixes with terminal marks).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** How many nodes does the suffix trie of `aaaa` have, and of `abcd`?</summary>
+
+`aaaa`: the substrings are `a`, `aa`, `aaa`, `aaaa`, so 4 nodes plus the root makes 5. `abcd`: $\binom{5}{2} = 10$ substrings plus the root makes 11. The trie's size depends on the number of distinct substrings, which is $\Theta(n)$ for unary strings and $\Theta(n^2)$ in general.
+</details>
+
+<details>
+<summary>**2.** CF 271D *Good Substrings*: count distinct substrings with at most $k$ "bad" letters, $|s| \le 1500$.</summary>
+
+Insert each suffix, but stop as soon as the bad count exceeds $k$. The answer is the number of nodes created (minus the root). $O(n^2)$ nodes is fine for $n = 1500$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build", time: "O(n²)", space: "O(n² σ)" },
+  { operation: "Distinct substrings", time: "O(1) after build", space: "—" },
+  { operation: "Occurrences of p", time: "O(|p|)", space: "—" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Good Substrings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/271/D", difficulty: "1800", concepts: ["suffix trie with early stop"], tier: "warmup" },
+  { name: "Petr#", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/113/B", difficulty: "2000", concepts: ["distinct substrings with constraints"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Suffix Tree](/ds/strings/suffix-tree) — path-compressed suffix trie
+- [Suffix Automaton](/ds/strings/suffix-automaton) — minimized suffix trie
+- [Compressed Trie](/ds/trie/compressed-trie) — path compression in general
+
+---
+
+## References
+
+1. D. Gusfield — *Algorithms on Strings, Trees, and Sequences*, §5.1 (suffix tries and trees).
+2. A. Blumer et al. — *The Smallest Automaton Recognizing the Subwords of a Text*, Theoretical Computer Science 40, 1985.

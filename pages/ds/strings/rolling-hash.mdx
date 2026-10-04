@@ -1,0 +1,216 @@
+---
+title: Rolling Hash
+description: Polynomial string hashing as a practical tool — O(1) substring hashes, LCP and suffix comparison by binary search, palindrome tests, the mod 2^61 − 1 implementation, and the collision analysis that tells you when hashing is safe
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Rolling Hash
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Hashing & Collision Probability", href: "/math/probability/hashing-probability" },
+  { title: "Prefix Function & Z-Function", href: "/ds/strings/prefix-z" }
+]} />
+
+## Why This Topic Matters
+
+Hashing reduces "are these two substrings equal?" to comparing two integers, in $O(1)$ after $O(n)$ preprocessing. That one primitive replaces a surprising amount of heavy machinery:
+
+- **LCP of two suffixes** in $O(\log n)$, via binary search;
+- **lexicographic comparison** of substrings, hence suffix sorting in $O(n \log^2 n)$;
+- **palindrome tests**, by comparing with the reversed string;
+- **longest repeated substring**, by binary search on the length plus a hash set.
+
+It is the fastest way to *write* many string solutions. Its correctness is probabilistic, so this page pairs each technique with the exact error bound. (The probability theory itself, including why mod $2^{64}$ is broken, is on the [hashing page](/math/probability/hashing-probability).)
+
+---
+
+## Learning Objectives
+
+- Compute substring hashes in $O(1)$ with prefix hashes and powers
+- Implement hashing mod $2^{61} - 1$ with a random base
+- Turn equality into LCP, comparison and palindrome queries
+- Bound the probability that a whole solution fails, and pick the modulus accordingly
+
+---
+
+## Prefix Hashes
+
+With base $B$ and modulus $p$, define $h[i] = \sum_{j \lt i} (s_j + 1)\,B^{i - 1 - j}$, which satisfies $h[i+1] = h[i]\cdot B + (s_i + 1)$. Then
+$$H(s[l..r)) = h[r] - h[l]\cdot B^{r - l} \pmod p,$$
+because $h[r]$ "contains" $h[l]$ shifted by $r - l$ positions. The $+1$ ensures no character maps to $0$; otherwise strings of different lengths, such as `a` and `aa` with `a`$\mapsto 0$, collide trivially.
+
+```cpp filename="strhash.hpp"
+// Substring hashing modulo 2^61 - 1 with a random base (see the probability section for why
+// this modulus: collision probability <= (L-1) / (2^61 - 1) per comparison, and no
+// Thue-Morse attack like mod 2^64).
+struct StrHash {
+    static constexpr u64 MOD = (1ULL << 61) - 1;
+    static u64 mul(u64 a, u64 b) {
+        __uint128_t c = (__uint128_t)a * b;
+        u64 r = (u64)(c & MOD) + (u64)(c >> 61);
+        return r >= MOD ? r - MOD : r;
+    }
+    static u64 base() {
+        static u64 b = mt19937_64(chrono::steady_clock::now().time_since_epoch().count())() % (MOD - 1000) + 500;
+        return b;
+    }
+    vector<u64> h, pw;
+    StrHash(const string& s) : h(s.size() + 1, 0), pw(s.size() + 1, 1) {
+        for (size_t i = 0; i < s.size(); i++) {
+            h[i + 1] = mul(h[i], base()) + (unsigned char)s[i] + 1;   // +1: no character hashes to 0
+            if (h[i + 1] >= MOD) h[i + 1] -= MOD;
+            pw[i + 1] = mul(pw[i], base());
+        }
+    }
+    u64 get(int l, int r) const {                        // hash of s[l, r)
+        u64 x = h[r] + MOD - mul(h[l], pw[r - l]);
+        return x >= MOD ? x - MOD : x;
+    }
+};
+```
+
+**Mod $2^{61} - 1$**: the product of two residues fits in 122 bits. Reduction uses $2^{61} \equiv 1$, so `(c & MOD) + (c >> 61)`, with no division. The base is drawn at **runtime**, so an adversary cannot prepare collisions for it.
+
+---
+
+## LCP, Comparison, Suffix Sorting
+
+Equality is monotone in the length: if $s[i..i+k)$ equals $s[j..j+k)$, the same holds for every shorter length. So binary search finds the **LCP** in $O(\log n)$ hash comparisons. With the LCP, two suffixes compare by their first differing character.
+
+```cpp filename="strhash.hpp"
+// Longest common prefix of s[i..] and s[j..] by binary search on hashes: O(log n).
+// Turns hashing into a comparison oracle: substring compare, suffix sorting in O(n log^2 n).
+int hash_lcp(const StrHash& H, int n, int i, int j) {
+    int lo = 0, hi = n - max(i, j);                      // answer in [lo, hi]
+    while (lo < hi) {
+        int m = (lo + hi + 1) / 2;
+        if (H.get(i, i + m) == H.get(j, j + m)) lo = m; else hi = m - 1;
+    }
+    return lo;
+}
+// Lexicographic comparison of suffixes s[i..] and s[j..]: <0, 0, >0.
+int compare_suffixes(const string& s, const StrHash& H, int i, int j) {
+    int n = s.size(), l = hash_lcp(H, n, i, j);
+    if (i + l == n || j + l == n) return (n - i) - (n - j) < 0 ? -1 : ((n - i) == (n - j) ? 0 : 1);
+    return s[i + l] < s[j + l] ? -1 : 1;
+}
+```
+
+**Suffix array in $O(n \log^2 n)$**: `sort` the suffixes with `compare_suffixes` as the comparator. It is slower than the [$O(n \log n)$ construction](/ds/strings/suffix-array), but takes two minutes to write and is often enough for $n \le 10^5$.
+
+---
+
+## Palindromes
+
+$s[l..r)$ is a palindrome iff it equals its reversal, i.e. iff its hash equals the hash of the corresponding range of $\text{reverse}(s)$, which is $[n - r, n - l)$.
+
+```cpp filename="strhash.hpp"
+// Palindrome test of any substring in O(1) after O(n) preprocessing: hash s and reverse(s).
+struct PalHash {
+    int n;
+    StrHash fwd, rev;
+    PalHash(const string& s) : n(s.size()), fwd(s), rev(string(s.rbegin(), s.rend())) {}
+    bool is_pal(int l, int r) const {                    // s[l, r)
+        return fwd.get(l, r) == rev.get(n - r, n - l);
+    }
+};
+```
+
+Combined with binary search: the longest palindrome centered at each position in $O(n\log n)$. (Manacher does it in $O(n)$ deterministically; see [Manacher](/ds/strings/manacher).)
+
+---
+
+## How Likely Is a Wrong Answer?
+
+Two different strings of length $L$ collide with probability at most $\frac{L - 1}{p}$ over the random base. A solution doing $C$ comparisons fails with probability at most $\frac{C(L-1)}{p}$ (union bound):
+
+| Typical use | $C$ | $L$ | bound mod $10^9{+}7$ | bound mod $2^{61}{-}1$ |
+|---|---|---|---|---|
+| one pattern vs $10^6$ windows | $10^6$ | $10^3$ | $1$ (useless) | $4 \cdot 10^{-10}$ |
+| binary-search LCP in a $10^5 \log$ sort | $3 \cdot 10^7$ | $10^5$ | $3 \cdot 10^3$ | $1.3 \cdot 10^{-6}$ |
+| hash set of all $n^2/2$ substrings, $n = 5000$ | $1.25 \cdot 10^7$ | birthday: $\binom{C}{2}/p$ | $\gg 1$ | $3 \cdot 10^{-5}$ |
+
+**Rule**: use a single hash mod $2^{61} - 1$ by default. Use two independent mod-$\approx 10^9$ hashes only if 128-bit multiplication is unavailable.
+
+The test suite checks every LCP, comparison and palindrome answer against direct string operations on 300 random strings × 200 queries.
+
+---
+
+## Common Mistakes
+
+1. **A fixed base**, or a "nice" one like 31. A hacker can build collisions for a known base, even with a prime modulus.
+2. **Mod $2^{64}$ overflow hashing**: broken by a 1024-character Thue–Morse string, for every base ([proof and measurement](/math/probability/hashing-probability#why-hashing-mod-264-is-broken)).
+3. **Mapping a character to 0.**
+4. **Forgetting the length** when comparing substrings of different lengths: compare lengths first, or include them.
+5. **Using hashing where an exact linear algorithm is just as short** ([prefix function](/ds/strings/prefix-z), [Manacher](/ds/strings/manacher)).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Longest substring occurring at least twice in $O(n \log n)$ expected with hashing.</summary>
+
+Binary search on the length $L$. If a length-$L$ substring repeats, so does each of its prefixes, so the property is monotone. For a fixed $L$, insert all $n - L + 1$ window hashes into a hash set and report a duplicate. That is $O(n)$ expected per length. (The exact $O(n)$ answer is $\max$ of the [LCP array](/ds/strings/lcp-array).)
+</details>
+
+<details>
+<summary>**2.** CF 7D *Palindrome Degree*: the degree of a palindrome is 1 + the degree of its half. Sum the degrees of all prefixes.</summary>
+
+Prefix $s[0..i)$ is a palindrome iff its forward hash equals the hash of the matching reverse range. Then $\deg(i) = \deg(\lfloor i/2 \rfloor) + 1$ if it is a palindrome, else $0$. Do one left-to-right pass, maintaining both hashes incrementally: $O(n)$.
+</details>
+
+<details>
+<summary>**3.** Why does binary search for the LCP need monotonicity, and does hashing preserve it?</summary>
+
+If the first $k$ characters match, so do the first $k' \le k$. With hashing, equality of the hashes of the first $k$ characters is not guaranteed to be monotone (a collision at $k$ but not at $k' \lt k$). But the true equality is monotone, and the binary search is correct whenever no collision occurs among its $O(\log n)$ comparisons. That is what the union bound covers.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Preprocess prefix hashes", time: "O(n)", space: "O(n)" },
+  { operation: "Substring hash / equality", time: "O(1)", space: "—" },
+  { operation: "LCP of two suffixes", time: "O(log n)", space: "—" },
+  { operation: "Suffix array by sorting", time: "O(n log² n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Palindrome Degree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/7/D", difficulty: "2200", concepts: ["forward/backward hash"], tier: "standard" },
+  { name: "Good Substrings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/271/D", difficulty: "1800", concepts: ["distinct substrings by hash set"], tier: "standard" },
+  { name: "Camp Schedule", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1137/B", difficulty: "1600", concepts: ["largest border", "greedy"], tier: "warmup" },
+  { name: "Abbreviation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1003/F", difficulty: "2200", concepts: ["word-sequence hashing"], tier: "standard" },
+  { name: "Test", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/25/E", difficulty: "2200", concepts: ["overlaps of 3 strings"], tier: "standard" },
+  { name: "Games on a CD", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/727/E", difficulty: "2300", concepts: ["cyclic hashing", "hash map of names"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Hashing & Collision Probability](/math/probability/hashing-probability) — the theory, the attacks, the bounds
+- [Suffix Array](/ds/strings/suffix-array) — exact sorting in $O(n \log n)$
+- [Manacher](/ds/strings/manacher) — exact palindromes in $O(n)$
+- [Polynomial Basics](/math/polynomials/polynomial-basics#the-schwartzzippel-lemma) — why $\frac{L-1}{p}$
+
+---
+
+## References
+
+1. R. M. Karp, M. O. Rabin — *Efficient Randomized Pattern-Matching Algorithms*, IBM Journal of Research and Development 31(2), 1987.
+2. M. Crochemore, C. Hancart, T. Lecroq — *Algorithms on Strings*, Cambridge University Press, 2007, §1.5.
+3. cp-algorithms — [String Hashing](https://cp-algorithms.com/string/string-hashing.html).

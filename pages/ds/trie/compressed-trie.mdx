@@ -1,0 +1,187 @@
+---
+title: Compressed & Radix Trie
+description: Path compression for tries — radix/Patricia tries with substring-labelled edges, the 2k−1 node bound, insertion with edge splitting, lookup, and why the same compression turns the suffix trie into the suffix tree
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Compressed & Radix Trie
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Basic Trie", href: "/ds/trie/basic-trie" }
+]} />
+
+## Why This Topic Matters
+
+A plain trie spends one node per character, even along long chains with no branching: storing `internationalization` alone costs 20 nodes. A **compressed trie** (radix tree, Patricia trie; Morrison 1968) merges every chain of non-branching, non-terminal nodes into **one edge labelled by a string**. The result has **at most $2k - 1$ nodes for $k$ words**, independent of their lengths. The same compression applied to the suffix trie of a text gives the [suffix tree](/ds/strings/suffix-tree), with $O(n)$ instead of $O(n^2)$ nodes.
+
+---
+
+## Learning Objectives
+
+- Understand path compression and the $2k - 1$ node bound
+- Insert into a radix trie by splitting edges at the first mismatch
+- Look words up by comparing whole edge labels
+- Recognize the radix trie inside suffix trees and IP routing tables
+
+---
+
+## The Node Bound
+
+After compression, every internal node other than the root either **branches** (at least 2 children) or is **terminal** (a word ends there). A rooted tree with $k$ leaves and all internal nodes branching has at most $k - 1$ internal nodes. Terminal unary nodes are words themselves, so at most $k$ of them. Hence the radix trie of $k$ words has at most $2k - 1$ nodes plus the root. The test suite checks $|\text{nodes}| \le 2k + 1$ on random word sets.
+
+---
+
+## Insertion With Edge Splitting
+
+Walk from the root. At node $v$, take the child edge starting with the next character of $w$:
+
+1. **No such edge**: add a leaf edge labelled with the rest of $w$.
+2. **The whole edge label matches**: move to the child and continue.
+3. **A mismatch inside the label after $j$ characters**: **split** the edge. Insert a middle node with label $\text{label}[0..j)$, give the old child the remainder $\text{label}[j..)$, and continue inserting from the middle node, which may become terminal or gain a new leaf.
+
+```cpp filename="radix.hpp"
+// Compressed (radix / Patricia) trie built from a set of words: chains of single-child,
+// non-terminal nodes are merged into one edge labelled by a substring. At most 2k - 1 nodes for
+// k words (every internal node branches), versus up to sum |w| nodes in a plain trie.
+struct RadixTrie {
+    struct Node {
+        string label;                                    // label of the edge into this node
+        map<char, int> next;
+        bool terminal = false;
+    };
+    vector<Node> t = {Node()};
+    void insert(const string& w) {
+        int v = 0;
+        size_t i = 0;
+        while (true) {
+            if (i == w.size()) { t[v].terminal = true; return; }
+            auto it = t[v].next.find(w[i]);
+            if (it == t[v].next.end()) {                 // new leaf edge with the rest of w
+                t.push_back({w.substr(i), {}, true});
+                t[v].next[w[i]] = t.size() - 1;
+                return;
+            }
+            int u = it->second;
+            const string& lab = t[u].label;
+            size_t j = 0;
+            while (j < lab.size() && i + j < w.size() && lab[j] == w[i + j]) j++;
+            if (j == lab.size()) { v = u; i += j; continue; }   // consumed the whole edge
+            // split edge u at j: v -> mid (lab[0..j)) -> u (lab[j..))
+            Node mid;
+            mid.label = lab.substr(0, j);
+            t[u].label = lab.substr(j);
+            mid.next[t[u].label[0]] = u;
+            t.push_back(mid);
+            int m = t.size() - 1;
+            t[v].next[w[i]] = m;
+            v = m;
+            i += j;
+        }
+    }
+    bool contains(const string& w) const {
+        int v = 0;
+        size_t i = 0;
+        while (i < w.size()) {
+            auto it = t[v].next.find(w[i]);
+            if (it == t[v].next.end()) return false;
+            const string& lab = t[it->second].label;
+            if (w.compare(i, lab.size(), lab) != 0) return false;
+            i += lab.size();
+            v = it->second;
+        }
+        return t[v].terminal;
+    }
+};
+```
+
+Lookup compares whole edge labels with `compare`. Membership is verified against a `std::set` on random word sets.
+
+<Callout type="info" title="Labels as index pairs">
+Storing labels as `string`s is simple but copies characters. Production radix trees, and all suffix trees, store each label as a pair $[\text{start}, \text{end})$ into the original strings, which makes the space $O(k)$ words plus the input.
+</Callout>
+
+---
+
+## Where Radix Tries Appear
+
+- **Suffix trees**: the radix trie of all suffixes, built in $O(n)$ by [Ukkonen](/ds/strings/suffix-tree).
+- **IP routing**: longest-prefix match over binary prefixes uses Patricia tries.
+- **Associative arrays in some languages and databases**, which are memory-efficient for keys with long shared prefixes (URLs, file paths).
+- In contests, compressed tries mostly appear implicitly, as **virtual trees over a trie**, or via the suffix-tree/LCP view.
+
+---
+
+## Common Mistakes
+
+1. **Splitting without re-pointing the parent**: the parent's child map must now point at the middle node.
+2. **Forgetting that a prefix of an existing word can be inserted**: the split node becomes terminal.
+3. **Comparing labels past the end of $w$**: use `compare(i, len, label)` carefully.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Insert `romane`, `romanus`, `romulus`, `rubens` into a radix trie. Draw it.</summary>
+
+The tree:
+
+- root
+  - `r`
+    - `om`
+      - `an`
+        - `e` (word: romane)
+        - `us` (word: romanus)
+      - `ulus` (word: romulus)
+    - `ubens` (word: rubens)
+
+That is 8 nodes including the root (r, om, an, e, us, ulus, ubens), against 18 in a plain trie (17 character nodes plus the root).
+</details>
+
+<details>
+<summary>**2.** Why is the suffix tree's node count $O(n)$ while the suffix trie's is $O(n^2)$?</summary>
+
+The suffix tree is the radix trie of the $n + 1$ suffixes of `s$`. By the node bound, that is at most $2(n + 1) - 1$ nodes. The suffix trie keeps every unary node, one per distinct substring, which is up to $\Theta(n^2)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Insert / lookup", time: "O(|w|) character comparisons", space: "O(1) new nodes per insert" },
+  { operation: "Nodes for k words", time: "—", space: "≤ 2k − 1 (+ root)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Number of Substrings", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/number_of_substrings", difficulty: "—", concepts: ["compressed suffix trie = suffix tree"], tier: "standard" },
+  { name: "Forbidden Indices", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/873/F", difficulty: "2400", concepts: ["suffix-tree node DP"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Basic Trie](/ds/trie/basic-trie) — the uncompressed structure
+- [Suffix Tree](/ds/strings/suffix-tree) — compressed suffix trie, built in $O(n)$
+- [Suffix Trie](/ds/trie/suffix-trie) — what gets compressed
+
+---
+
+## References
+
+1. D. R. Morrison — *PATRICIA — Practical Algorithm To Retrieve Information Coded in Alphanumeric*, Journal of the ACM 15(4), 1968.
+2. D. E. Knuth — *The Art of Computer Programming*, Vol. 3, §6.3.
+3. V. Leis, A. Kemper, T. Neumann — *The Adaptive Radix Tree: ARTful Indexing for Main-Memory Databases*, ICDE 2013.

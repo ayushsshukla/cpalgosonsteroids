@@ -1,0 +1,41 @@
+---
+title: Trie Universe
+description: Tries for words, bits and suffixes — basic and compressed tries, binary/XOR and persistent tries, Aho–Corasick, and suffix tries, with tested code
+---
+
+import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+
+# Trie Universe
+
+A trie stores strings by their prefixes: one node per prefix, one edge per next symbol. Changing **what** the strings are gives the whole family:
+
+- **words**: dictionaries, autocomplete, $k$-th word;
+- **bits of integers**: XOR optimization;
+- **versions**: range-restricted queries;
+- **patterns with failure links**: multi-pattern matching;
+- **suffixes**: full-text indexing.
+
+Every code block on these pages is tested against brute force (with `std::multiset`/`std::set` references, enumeration of all strings for automaton DPs, and range brute force for persistent queries). The deeper string indexes are in [String Algorithms & Structures](/ds/strings).
+
+## Recommended Order
+
+<LearningPath steps={[
+  { title: "Basic Trie", href: "/ds/trie/basic-trie", difficulty: "easy", time: "1h", description: "pass/end counters, prefix counts, k-th word" },
+  { title: "Binary / XOR Trie", href: "/ds/trie/binary-trie", difficulty: "medium", time: "2h", description: "max/min XOR, k-th, count-less, XOR-MST" },
+  { title: "Persistent Trie", href: "/ds/trie/persistent-trie", difficulty: "hard", time: "2h", description: "Path copying, range XOR queries" },
+  { title: "Aho–Corasick", href: "/ds/trie/aho-corasick", difficulty: "hard", time: "3h", description: "Failure links, counting, DP over the automaton" },
+  { title: "Compressed & Radix Trie", href: "/ds/trie/compressed-trie", difficulty: "medium", time: "1h", description: "Path compression, 2k − 1 nodes" },
+  { title: "Suffix Trie", href: "/ds/trie/suffix-trie", difficulty: "easy", time: "1h", description: "All substrings as paths; parent of suffix tree and SAM" },
+]} />
+
+## All Topics
+
+<TopicGrid>
+  <TopicCard title="Basic Trie" href="/ds/trie/basic-trie" description="Insert, erase, prefix count, k-th word, memory trade-offs, DP on tries." difficulty="easy" time="1h" tags={["trie", "prefix"]} />
+  <TopicCard title="Compressed & Radix Trie" href="/ds/trie/compressed-trie" description="Patricia tries, edge splitting, the 2k − 1 bound." difficulty="medium" time="1h" tags={["radix", "Patricia"]} />
+  <TopicCard title="Binary / XOR Trie" href="/ds/trie/binary-trie" description="Greedy XOR queries, k-th under a mask, counting, prefix-XOR reductions." difficulty="medium" time="2h" tags={["XOR", "bits"]} />
+  <TopicCard title="Persistent Trie" href="/ds/trie/persistent-trie" description="Versions by path copying; max XOR over index ranges." difficulty="hard" time="2h" tags={["persistent", "XOR"]} />
+  <TopicCard title="Aho–Corasick Automaton" href="/ds/trie/aho-corasick" description="Multi-pattern matching, occurrence counts, automaton DP." difficulty="hard" time="3h" tags={["Aho–Corasick", "automaton"]} />
+  <TopicCard title="Suffix Trie" href="/ds/trie/suffix-trie" description="The trie of all suffixes and how it becomes linear." difficulty="easy" time="1h" tags={["suffix", "substrings"]} />
+</TopicGrid>

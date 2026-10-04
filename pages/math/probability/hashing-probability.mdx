@@ -1,0 +1,267 @@
+---
+title: Hashing & Collision Probability
+description: The probability theory of hashing — universal hash families, collision bounds for polynomial string hashing, why mod 2^64 hashing is provably breakable (Thue–Morse), choosing moduli with the birthday bound, anti-hack hash functions for hash tables, and Bloom filters
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Hashing & Collision Probability
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Coupon Collector & Birthday Paradox", href: "/math/probability/coupon-collector" },
+  { title: "Polynomial Basics (Schwartz–Zippel)", href: "/math/polynomials/polynomial-basics" },
+  { title: "Randomized Algorithms", href: "/math/probability/randomized-algorithms" }
+]} />
+
+## Why This Topic Matters
+
+Hashing turns "are these equal?" into "are these numbers equal?". It is fast, but only *probably* correct. Contest hashing fails in three distinct ways, and each has a precise probabilistic explanation:
+
+1. **Too many comparisons for the modulus**: the birthday bound.
+2. **A structurally weak modulus**: arithmetic mod $2^{64}$ is defeated by a fixed string, *for every base*.
+3. **A predictable hash function in a hash table**: adversarial keys turn $O(1)$ operations into $O(n)$.
+
+This page quantifies each failure and gives the standard fixes, with measurements from the test suite.
+
+---
+
+## Learning Objectives
+
+- Define universal hashing and use its collision guarantee
+- Bound the collision probability of polynomial string hashing, and size the modulus from the number of comparisons
+- Understand *why* natural-overflow hashing is broken, and reproduce the attack
+- Harden `unordered_map` against anti-hash tests
+- Analyze Bloom filter false positives
+
+---
+
+## Universal Hashing
+
+A family $\mathcal H$ of functions $U \to [m]$ is **universal** (Carter–Wegman 1979) if for all $x \ne y$:
+$$P_{h \in \mathcal H}\big(h(x) = h(y)\big) \le \frac1m .$$
+The randomness is in the **choice of function**, not in the data. So no fixed input is bad for most functions: the guarantee holds for *every* input, including adversarial ones, as long as the adversary does not know $h$.
+
+**Classic family**: $h_{a,b}(x) = ((ax + b) \bmod p) \bmod m$ with prime $p \gt |U|$, $a \in [1, p)$, $b \in [0, p)$.
+
+**Consequence for hash tables** (chaining, $n$ keys, $m$ buckets): the expected number of other keys in $x$'s bucket is at most $\frac{n}{m}$, by linearity over keys. So operations take expected $O(1 + n/m)$ time **for any input**.
+
+---
+
+## Polynomial String Hashing
+
+$H(s) = \sum_{i} s_i B^{L-1-i} \bmod p$ with a **random** base $B$. For two different strings of length $L$, $H(s) - H(t)$ is a nonzero polynomial in $B$ of degree $\lt L$. It has at most $L - 1$ roots mod a prime $p$ ([Schwartz–Zippel](/math/polynomials/polynomial-basics#the-schwartzzippel-lemma)), so
+$$P\big(H(s) = H(t)\big) \le \frac{L - 1}{p}.$$
+With $C$ comparisons, by the union bound, $P(\text{any false match}) \le \frac{C(L-1)}{p}$.
+
+| modulus $p$ | $C = 10^6$ comparisons, $L = 10^5$ | verdict |
+|---|---|---|
+| $10^9 + 7$ | bound $\approx 10^2$ | useless |
+| two moduli $\approx 10^9$ (independent bases) | worst-case bound $\approx 10^{-2}$; for typical strings $\approx C/(p_1p_2) \approx 10^{-12}$ | usually fine |
+| $2^{61} - 1$ | bound $\approx 4 \cdot 10^{-8}$ | fine, one multiplication |
+
+The bound $\frac{L-1}{p}$ is a worst case. For *random* strings, the collision probability is about $\frac1p$ per pair, and the birthday bound applies: $k$ distinct hashed strings mod $p$ are likely to contain a collision once $k \approx \sqrt p$. That is about 30,000 strings for $p \approx 10^9$.
+
+**Mod $2^{61} - 1$** is the modern default. Multiplication via `__int128` and reduction with shifts, using $2^{61} \equiv 1$, needs no division:
+
+```cpp filename="hashing.hpp"
+// Polynomial string hashing modulo the Mersenne prime 2^61 - 1 with a random base.
+// Two different strings of length L collide with probability <= (L - 1) / (2^61 - 1)
+// (their hash difference is a nonzero polynomial of degree < L in the base: at most L - 1 roots).
+struct Hash61 {
+    static constexpr u64 MOD = (1ULL << 61) - 1;
+    static u64 mul(u64 a, u64 b) {                       // a * b mod 2^61 - 1 without division
+        __uint128_t c = (__uint128_t)a * b;
+        u64 r = (u64)(c & MOD) + (u64)(c >> 61);
+        return r >= MOD ? r - MOD : r;
+    }
+    static u64 base() {                                  // one random base per run
+        static u64 b = uniform_int_distribution<u64>(1000, MOD - 1)(rng_engine);
+        return b;
+    }
+    vector<u64> pre, pw;
+    Hash61(const string& s) : pre(s.size() + 1, 0), pw(s.size() + 1, 1) {
+        for (size_t i = 0; i < s.size(); i++) {
+            pre[i + 1] = mul(pre[i], base()) + (unsigned char)s[i];
+            if (pre[i + 1] >= MOD) pre[i + 1] -= MOD;
+            pw[i + 1] = mul(pw[i], base());
+        }
+    }
+    u64 get(int l, int r) const {                        // hash of s[l, r)
+        u64 h = pre[r] + MOD - mul(pre[l], pw[r - l]);
+        return h >= MOD ? h - MOD : h;
+    }
+};
+```
+
+The test suite compares 200,000 random substring pairs against direct comparison, with zero disagreements.
+
+---
+
+## Why Hashing mod 2^64 Is Broken
+
+Natural overflow (`unsigned long long`) is tempting: no modulus, and very fast. But $2^{64}$ is not prime, and the root-counting argument fails ([roots mod composites](/math/polynomials/polynomial-basics#roots)). There is an explicit pair of strings that collide **for every odd base**.
+
+The **Thue–Morse** word $T_0 = \texttt{a}$, $T_{k+1} = T_k\,\overline{T_k}$ (with $\overline{\phantom{x}}$ swapping a and b) satisfies
+$$H(T_k) - H(\overline{T_k}) = \pm\prod_{i=0}^{k-1}\big(B^{2^i} - 1\big).$$
+For odd $B$, $B - 1$ is even, and $B^{2^i} - 1 = (B^{2^{i-1}} - 1)(B^{2^{i-1}} + 1)$ gains at least one more factor of 2 at each step. So $B^{2^i} - 1$ is divisible by $2^{i+2}$ for $i \ge 1$. The product is divisible by $2^{1 + \sum_{i=1}^{k-1}(i + 2)} = 2^{1 + (k-1)(k+4)/2}$, which reaches $2^{64}$ at $k = 10$.
+
+```cpp filename="hashing.hpp"
+// Why hashing mod 2^64 (natural overflow) is broken: the Thue-Morse word T_k (length 2^k) and its
+// bitwise complement have hash difference +-prod_{i<k} (B^(2^i) - 1). For odd B, B - 1 is even
+// and B^(2^i) - 1 is divisible by 2^(i+2) for i >= 1, so the difference is divisible by
+// 2^(1 + (k-1)(k+4)/2) -- that is 2^64 at k = 10: a collision for EVERY odd base at length 1024.
+// (Even bases are worse: B^64 == 0 mod 2^64.) Returns the two strings for k.
+pair<string, string> thue_morse_pair(int k) {
+    string t = "a";
+    for (int i = 0; i < k; i++) {
+        string c = t;
+        for (char& ch : c) ch = ch == 'a' ? 'b' : 'a';
+        t += c;
+    }
+    string u = t;
+    for (char& ch : u) ch = ch == 'a' ? 'b' : 'a';
+    return {t, u};
+}
+u64 hash_mod_2_64(const string& s, u64 base) {
+    u64 h = 0;
+    for (unsigned char c : s) h = h * base + c;          // overflow == arithmetic mod 2^64
+    return h;
+}
+```
+
+**Measured**: $T_{10}$ (length **1024**) and its complement collide mod $2^{64}$ for all 2000 random odd bases tested. That is the smallest $k$, exactly as the bound predicts. The same strings hash differently with `Hash61`. Even bases are worse still: $B^{64} \equiv 0$, so only the last 64 characters matter.
+
+---
+
+## Anti-Hash Tests for Hash Tables
+
+`std::unordered_map<long long, …>` uses `std::hash<long long>`, which is the **identity**, and a bucket count from a fixed prime sequence. An adversary inserts keys that are multiples of that prime, so every key lands in one bucket, and $n$ insertions cost $\Theta(n^2)$. This is the classic Codeforces hack.
+
+**Fix**: hash with a strong mixing function plus a **per-run random offset**. splitmix64 is the standard choice (popularized for this purpose in CP by neal's Codeforces blog).
+
+```cpp filename="hashing.hpp"
+// Anti-hack hash for unordered_map / gp_hash_table keys: splitmix64 of the key plus a
+// per-run random offset. std::hash<long long> is the identity, so adversarial keys (multiples
+// of the bucket count) make every operation O(n).
+struct SplitMix64Hash {
+    static u64 splitmix64(u64 x) {
+        x += 0x9e3779b97f4a7c15ULL;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+        return x ^ (x >> 31);
+    }
+    size_t operator()(u64 x) const {
+        static const u64 offset = chrono::steady_clock::now().time_since_epoch().count();
+        return splitmix64(x + offset);
+    }
+};
+```
+
+The test inserts $10^5$ keys of the form $i \cdot 2^{20}$, all multiples of a large power of two, and still runs instantly.
+
+---
+
+## Bloom Filters
+
+A Bloom filter (1970) stores a set in $m$ bits using $k$ hash functions. **Insert**: set the $k$ bits. **Query**: report "maybe present" iff all $k$ bits are set. There are no false negatives. After $n$ insertions, a fixed bit is still 0 with probability $(1 - \frac1m)^{kn} \approx e^{-kn/m}$, so
+$$P(\text{false positive}) \approx \big(1 - e^{-kn/m}\big)^k, \qquad \text{minimized at } k = \frac mn \ln 2 .$$
+
+```cpp filename="hashing.hpp"
+// Bloom filter: m bits, k hash functions. After inserting n keys, a non-member is reported
+// present with probability about (1 - e^{-kn/m})^k, minimized at k = (m/n) ln 2.
+struct Bloom {
+    vector<bool> bits;
+    int k;
+    Bloom(int m, int k_) : bits(m), k(k_) {}
+    u64 h(u64 x, int i) const {                          // double hashing: h1 + i * h2
+        u64 a = SplitMix64Hash::splitmix64(x), b = SplitMix64Hash::splitmix64(x ^ 0x5bd1e995ULL) | 1;
+        return (a + i * b) % bits.size();
+    }
+    void insert(u64 x) { for (int i = 0; i < k; i++) bits[h(x, i)] = true; }
+    bool maybe_contains(u64 x) const {
+        for (int i = 0; i < k; i++) if (!bits[h(x, i)]) return false;
+        return true;
+    }
+};
+```
+
+**Measured**: with $m = 10^5$, $n = 10^4$ and $k = 7$, the false-positive rate is **0.00806**, against **0.00819** from the formula. (Double hashing $h_1 + i\,h_2$ is a standard way to derive $k$ hash functions from 2; Kirsch–Mitzenmacher 2006 show it loses nothing asymptotically.)
+
+---
+
+## Common Mistakes
+
+1. **A single $10^9$-sized modulus with millions of comparisons**: the birthday bound makes false matches likely.
+2. **Mod $2^{64}$ hashing on problems with hacks**: breakable by a 1024-character Thue–Morse string.
+3. **A fixed base**: an adversary who knows $B$ can construct collisions even for a prime modulus. Choose $B$ at random at runtime.
+4. **Characters mapped to 0**: with value 0 for `'a'`, the strings "a" and "aa" both hash to 0. Map characters to $c - \texttt{'a'} + 1$, or include the length.
+5. **Default `unordered_map` with integer keys** under hacks.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** You compare $2 \cdot 10^5$ substrings pairwise via sorting by hash: about $2 \cdot 10^{10}$ implicit pairs. Is mod $10^9 + 7$ safe? Mod $2^{61} - 1$?</summary>
+
+Expected colliding pairs for random hashes: $\binom{2 \cdot 10^5}{2}/p$. That is $\approx 20$ for $p \approx 10^9$, so not safe. For $p \approx 2.3 \cdot 10^{18}$ it is $\approx 10^{-8}$, so safe.
+</details>
+
+<details>
+<summary>**2.** Why does double hashing with two independent primes $p_1, p_2 \approx 10^9$ behave like one modulus $\approx 10^{18}$?</summary>
+
+With independent random bases, the collision events mod $p_1$ and mod $p_2$ are independent. So the per-pair collision probability multiplies: $\le \frac{L-1}{p_1}\cdot\frac{L-1}{p_2}$. By CRT, it is the same as one hash mod $p_1 p_2$.
+</details>
+
+<details>
+<summary>**3.** Optimal $k$ and the false-positive rate for $m/n = 10$ bits per element?</summary>
+
+$k = 10\ln 2 \approx 6.93$, so use 7. The rate is $(1 - e^{-0.7})^7 \approx 0.0082$, about 0.8%.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Hash61 build / substring query", time: "O(n) / O(1)", space: "O(n)" },
+  { operation: "Collision probability per pair (length L)", time: "≤ (L−1)/p", space: "—" },
+  { operation: "Hash table with universal hashing", time: "O(1 + n/m) expected per op", space: "O(n + m)" },
+  { operation: "Bloom filter insert / query", time: "O(k)", space: "m bits" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "The Untended Antiquity", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/869/E", difficulty: "2400", concepts: ["random weights per rectangle", "2D Fenwick"], tier: "advanced" },
+  { name: "Three Occurrences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1418/G", difficulty: "2500", concepts: ["random hash of counts mod 3"], tier: "advanced" },
+  { name: "The Number of Subpermutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1175/F", difficulty: "2500", concepts: ["XOR fingerprints"], tier: "advanced" },
+  { name: "Kazaee", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1746/F", difficulty: "2800", concepts: ["random subsets", "repeat to amplify"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Coupon Collector & Birthday Paradox](/math/probability/coupon-collector) — the birthday bound
+- [Randomized Algorithms](/math/probability/randomized-algorithms) — fingerprints and seeding
+- [Polynomial Basics](/math/polynomials/polynomial-basics) — why a degree-$L$ polynomial has $\le L$ roots, but only mod primes
+
+---
+
+## References
+
+1. J. L. Carter, M. N. Wegman — *Universal Classes of Hash Functions*, J. Computer and System Sciences 18(2), 1979.
+2. B. H. Bloom — *Space/Time Trade-offs in Hash Coding with Allowable Errors*, Communications of the ACM 13(7), 1970.
+3. A. Kirsch, M. Mitzenmacher — *Less Hashing, Same Performance: Building a Better Bloom Filter*, Proc. ESA, 2006.
+4. Codeforces blog — neal, *Blowing up unordered_map, and how to stop getting hacked on it* (2018).
+5. Codeforces blog — dacin21 (2018), on the mathematics of rolling hashes and anti-hash tests, including the Thue–Morse attack on $2^{64}$.

@@ -1,0 +1,281 @@
+---
+title: Probability DP
+description: Dynamic programming over random processes — forward DP over distributions vs backward DP over expected values, self-loops solved algebraically, expectations of squares, cyclic dependencies via linear systems, and worked solutions of classic problems
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Probability DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Expected Value", href: "/math/probability/expected-value" },
+  { title: "DP Foundations", href: "/dp/foundations" },
+  { title: "Probability mod p", href: "/math/probability/probability-mod-p" }
+]} />
+
+## Why This Topic Matters
+
+When the random process has **memory**, where the next step depends on the current state (remaining items, position, counts), linearity alone is not enough. You need DP over states. There are exactly two directions, and choosing the right one is half the problem:
+
+- **Forward**: propagate the **probability distribution** over states from the start.
+- **Backward**: compute the **expected remaining value** from each state, going from the end.
+
+Add self-loops (a state can transition to itself), cycles (Markov chains), and second moments, and you have the full toolkit. Every technique here is demonstrated on a classic problem, with code verified against exhaustive enumeration.
+
+---
+
+## Learning Objectives
+
+- Choose between forward (distribution) and backward (expectation) DP
+- Eliminate self-loops algebraically ($E = 1 + qE \Rightarrow E = \frac{1}{1-q}$)
+- Compute expectations of squares by tracking first moments
+- Recognize when the state graph has cycles and needs a [linear system](/math/probability/markov-chains)
+
+---
+
+## Forward DP: Propagating a Distribution
+
+State $s$ holds $P(\text{process is in } s \text{ at time } t)$. Each transition $s \to s'$ with probability $q$ moves mass: $f_{t+1}[s'] \mathrel{+}= q \cdot f_t[s]$. At the end, any expected value is $\sum_s (\text{value of } s) \cdot f[s]$.
+
+Use forward DP when the **number of steps is fixed** (after $t$ seconds), or when you need the *distribution* itself.
+
+**CF 518D *Ilya and Escalator*.** $n$ people queue, and each second the first person steps on with probability $p$. What is the expected number of people on the escalator after $t$ seconds?
+
+```cpp filename="probdp.hpp"
+// CF 518D Ilya and Escalator: n people queue; each second the first person steps on with
+// probability p. Expected number of people on the escalator after t seconds.
+// FORWARD DP over the distribution: f[i][j] = P(after i seconds, j people have entered).
+ld escalator(int n, ld p, int t) {
+    vector<ld> f(n + 1, 0);
+    f[0] = 1;
+    for (int s = 0; s < t; s++) {
+        vector<ld> g(n + 1, 0);
+        for (int j = 0; j <= n; j++) {
+            if (j == n) { g[n] += f[n]; continue; }       // everyone is already on
+            g[j + 1] += f[j] * p;
+            g[j] += f[j] * (1 - p);
+        }
+        f = g;
+    }
+    ld e = 0;
+    for (int j = 0; j <= n; j++) e += j * f[j];
+    return e;
+}
+```
+
+$O(nt)$. The test suite checks it against enumeration of all $2^t$ second-by-second outcomes.
+
+---
+
+## Backward DP: Expected Value From Each State
+
+$E[s]$ = the expected value (cost, steps, win probability) **from** state $s$ to the end. By the law of total probability over the first step:
+$$E[s] = c(s) + \sum_{s'} P(s \to s')\, E[s'],$$
+evaluated in an order where every successor is already known (a DAG of states).
+
+Use backward DP when the process **runs until a condition**, i.e. there is no fixed horizon.
+
+**CF 148D *Bag of mice*.** There are $w$ white and $b$ black mice. The princess and the dragon alternately draw a mouse; whoever draws white first wins. After each of the **dragon's** draws, one more random mouse jumps out. What is the probability that the princess wins?
+
+Let $\text{win}[w][b]$ be the probability that the princess wins when it is her turn:
+$$\text{win}[w][b] = \tfrac{w}{w+b} + \tfrac{b}{w+b}\cdot\tfrac{b-1}{w+b-1}\Big(\tfrac{b-2}{w+b-2}\,\text{win}[w][b-3] + \tfrac{w}{w+b-2}\,\text{win}[w-1][b-2]\Big).$$
+That is: she draws black, the dragon draws black, then either a black or a white mouse jumps out.
+
+```cpp filename="probdp.hpp"
+// CF 148D Bag of mice: w white, b black mice. The princess draws first; drawing white wins.
+// After each of the dragon's draws, one extra mouse jumps out at random.
+// BACKWARD DP over states: win[w][b] = P(princess eventually wins | princess to move).
+ld bag_of_mice(int W, int B) {
+    vector<vector<ld>> win(W + 1, vector<ld>(B + 1, 0));
+    for (int w = 1; w <= W; w++) {
+        win[w][0] = 1;
+        for (int b = 1; b <= B; b++) {
+            ld tot = w + b;
+            ld p = w / tot;                              // princess draws white now
+            if (b >= 2) {                                // princess black, dragon black ...
+                ld pb = (b / tot) * ((b - 1) / (tot - 1));
+                ld rem = tot - 2;
+                if (b >= 3) p += pb * ((b - 2) / rem) * win[w][b - 3];        // ... black jumps
+                p += pb * (w / rem) * (w >= 1 ? win[w - 1][b - 2] : 0);      // ... white jumps
+            }
+            win[w][b] = p;
+        }
+    }
+    return W == 0 ? 0 : win[W][B];
+}
+```
+
+$O(wb)$. Verified against an independent memoized recursion with explicit turns.
+
+---
+
+## Expectations of Squares
+
+**CF 235B *Let's Play Osu!*.** $n$ clicks, click $i$ succeeding with probability $p_i$. Each maximal run of $L$ successes scores $L^2$. What is $E[\text{score}]$?
+
+Tracking $E[L^2]$ directly is unnecessary. Write the score incrementally: when a run grows from $L$ to $L + 1$, the score grows by $(L+1)^2 - L^2 = 2L + 1$. Then
+$$E[\text{score}] = \sum_i p_i\,\big(2\,E[L_{i-1}] + 1\big), \qquad E[L_i] = p_i\,(E[L_{i-1}] + 1).$$
+This needs only **first moments**, by linearity.
+
+```cpp filename="probdp.hpp"
+// CF 235B Let's Play Osu!: n clicks, click i succeeds with probability p_i; the score adds
+// L^2 for every maximal run of L successes. E[score] by tracking E[current run length]:
+// extending a run from L to L+1 adds (L+1)^2 - L^2 = 2L + 1, so
+//   E[score] = sum_i p_i (2 E[L_{i-1}] + 1),   E[L_i] = p_i (E[L_{i-1}] + 1).
+ld osu_expected(const vector<ld>& p) {
+    ld run = 0, score = 0;
+    for (ld x : p) {
+        score += x * (2 * run + 1);
+        run = x * (run + 1);
+    }
+    return score;
+}
+```
+
+Verified against all $2^n$ outcome patterns. The same trick handles $L^3$: track $E[L]$ and $E[L^2]$, since $(L+1)^3 - L^3 = 3L^2 + 3L + 1$.
+
+---
+
+## Self-Loops: Solve, Don't Iterate
+
+If a state can transition to **itself** with probability $q \lt 1$:
+$$E = c + qE + \sum_{s' \ne s} P(s \to s') E[s'] \;\Longrightarrow\; E = \frac{c + \sum_{s' \ne s} P(s \to s') E[s']}{1 - q}.$$
+No iteration and no convergence issues. It is exact in modular arithmetic too.
+
+**AtCoder EDPC J *Sushi*.** $n$ dishes with 1–3 pieces each. Each operation picks a uniformly random dish and eats one piece if any remain. What is the expected number of operations? The state is $(c_1, c_2, c_3)$, the number of dishes with 1, 2, 3 pieces. An empty dish is a self-loop with probability $\frac{n - c_1 - c_2 - c_3}{n}$:
+$$E(c_1, c_2, c_3) = \frac{n + c_1 E(c_1 - 1, c_2, c_3) + c_2 E(c_1 + 1, c_2 - 1, c_3) + c_3 E(c_1, c_2 + 1, c_3 - 1)}{c_1 + c_2 + c_3}.$$
+
+```cpp filename="probdp.hpp"
+// AtCoder EDPC J "Sushi": n dishes, each with 1..3 pieces; each operation picks a uniformly
+// random dish and eats one piece if any remain. Expected number of operations to finish.
+// State (c1, c2, c3) = number of dishes with 1, 2, 3 pieces. A pick of an empty dish is a
+// self-loop: E = 1 + (c0/n) E + sum (...)  =>  E = (n + sum c_k E[next_k]) / (c1 + c2 + c3).
+ld sushi(const vector<int>& a) {
+    int n = a.size(), c[4] = {0, 0, 0, 0};
+    for (int x : a) c[x]++;
+    int N = n + 1;
+    vector<ld> E(N * N * N, 0);
+    auto id = [&](int x, int y, int z) { return (x * N + y) * N + z; };
+    for (int z = 0; z <= c[3]; z++)                       // dependencies: fewer pieces first
+        for (int y = 0; y + z <= n; y++)
+            for (int x = 0; x + y + z <= n; x++) {
+                if (x + y + z == 0) continue;
+                ld s = n;
+                if (x) s += x * E[id(x - 1, y, z)];
+                if (y) s += y * E[id(x + 1, y - 1, z)];
+                if (z) s += z * E[id(x, y + 1, z - 1)];
+                E[id(x, y, z)] = s / (x + y + z);
+            }
+    return E[id(c[1], c[2], c[3])];
+}
+```
+
+Verified against value iteration over the full per-dish state space.
+
+**CF 1265E *Beautiful Mirrors*: a loop back to the start.** Ask mirrors $1..n$ in order. Mirror $i$ says yes with probability $p_i$; on any "no", restart from mirror 1. Here the cycle is long, but it always returns to **one** state, so one unknown suffices. Write every $E_i$ as $a_i + b_i E_0$, then solve for $E_0$. Simplified:
+$$E_0 = \frac{1 + p_1 + p_1 p_2 + \cdots + p_1\cdots p_{n-1}}{p_1 p_2 \cdots p_n}.$$
+
+```cpp filename="probdp.hpp"
+// CF 1265E Beautiful Mirrors: ask mirrors 1..n in order; mirror i says "beautiful" with
+// probability p_i; on "no", restart from mirror 1. Each question takes one day.
+// E_0 = expected days from the start satisfies E_0 = sum_i (prod_{j<i} p_j) + (1 - prod p) E_0,
+//   so E_0 = (1 + p_1 + p_1 p_2 + ... + p_1...p_{n-1}) / (p_1 p_2 ... p_n)       (mod p).
+mint beautiful_mirrors(const vector<mint>& p) {
+    mint prefix = 1, num = 0;
+    for (mint x : p) {
+        num += prefix;                                    // P(reach mirror i) contributes one day
+        prefix *= x;
+    }
+    return num / prefix;
+}
+```
+
+Verified mod $p$ against a general absorbing-chain solver.
+
+<Callout type="info" title="The general case: cycles">
+If states form arbitrary cycles (random walks on graphs, games that can repeat), the expectations satisfy a **linear system** $E = c + PE$. Solve it by Gaussian elimination: $O(n^3)$, or $O(n \cdot w^2)$ for banded systems such as grids (CF 24D *Broken robot*). See [Markov Chains](/math/probability/markov-chains). The "express everything in terms of one unknown" trick from *Beautiful Mirrors* is the cheap special case.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Forward DP for an unbounded process**: the distribution never fully drains. Use a backward expectation DP instead.
+2. **Iterating a self-loop until convergence**: slow and inexact. Solve $E = \frac{\ldots}{1-q}$.
+3. **Wrong DP order**: every state's successors must be computed first. With $(c_1, c_2, c_3)$, iterate $c_3$, then $c_2$, then $c_1$ increasing.
+4. **Memory**: 3D DP of size $300^3$ in `long double` is 432 MB. Use `double`, or exploit $c_1 + c_2 + c_3 \le n$.
+5. **Mixing probabilities and expectations** in one array: keep "probability of reaching $s$" and "expected remaining cost from $s$" separate.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Expected number of rolls of a fair die until the running total is at least $N$?</summary>
+
+Backward DP: $E[s] = 1 + \frac16 \sum_{d=1}^{6} E[s + d]$ for $s \lt N$, and $E[s] = 0$ for $s \ge N$. Compute $s$ from $N - 1$ down to $0$; the answer is $E[0]$. For large $N$, $E[0] \approx \frac{N}{\mu} + \frac{E[X^2] - \mu}{2\mu^2} = \frac{N}{3.5} + \frac{10}{21}$ (renewal theory, $\mu = 3.5$, $E[X^2] = \frac{91}{6}$). The exact DP at $N = 2000$ agrees to all printed digits.
+</details>
+
+<details>
+<summary>**2.** AtCoder ABC189 F *Sugoroku2*: some squares send you back to the start. How do you handle "back to the start" without a linear system?</summary>
+
+Same trick as *Beautiful Mirrors*: write $E[s] = a_s + b_s E[0]$, with returning squares contributing $(0, 1)$. Compute the pairs backward with a sliding-window sum. Then $E[0] = a_0 + b_0 E[0]$ gives $E[0] = \frac{a_0}{1 - b_0}$. If $b_0 = 1$ (it is impossible to finish), print $-1$.
+</details>
+
+<details>
+<summary>**3.** CF 540D *Bad Luck Island*: $r$ rocks, $s$ scissors, $p$ papers meet in random pairs. What is the probability that each species survives?</summary>
+
+Forward DP over $(r, s, p)$. From each state, only *different*-species meetings change anything; same-species meetings are self-loops, so condition them away. The rate of the $(r, s)$ meeting is $\frac{rs}{rs + sp + pr}$, and so on. Accumulate probability into the terminal states where only one species remains.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Forward DP (fixed horizon t)", time: "O(t · states · transitions)", space: "O(states)" },
+  { operation: "Backward DP on a DAG of states", time: "O(states · transitions)", space: "O(states)" },
+  { operation: "Self-loop elimination", time: "O(1) extra per state", space: "—" },
+  { operation: "General cyclic states", time: "O(states³) Gaussian elimination", space: "O(states²)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Coins", platform: "AtCoder", link: "https://atcoder.jp/contests/dp/tasks/dp_i", difficulty: "—", concepts: ["forward DP over #heads"], tier: "warmup" },
+  { name: "Sushi", platform: "AtCoder", link: "https://atcoder.jp/contests/dp/tasks/dp_j", difficulty: "—", concepts: ["self-loop", "count-compressed state"], tier: "standard" },
+  { name: "Ilya and Escalator", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/518/D", difficulty: "1700", concepts: ["forward distribution DP"], tier: "warmup" },
+  { name: "Bag of mice", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/148/D", difficulty: "1800", concepts: ["backward win-probability DP"], tier: "standard" },
+  { name: "Bad Luck Island", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/540/D", difficulty: "1900", concepts: ["condition away self-loops"], tier: "standard" },
+  { name: "Let's Play Osu!", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/235/B", difficulty: "2000", concepts: ["E[L²] via E[L]"], tier: "standard" },
+  { name: "Sugoroku2", platform: "AtCoder", link: "https://atcoder.jp/contests/abc189/tasks/abc189_f", difficulty: "—", concepts: ["E = a + b·E0"], tier: "standard" },
+  { name: "Beautiful Mirrors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1265/E", difficulty: "2100", concepts: ["restart loop", "mod p"], tier: "standard" },
+  { name: "Broken robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/24/D", difficulty: "2400", concepts: ["row-wise tridiagonal system"], tier: "advanced" },
+  { name: "Jon and Orbs", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/768/D", difficulty: "2200", concepts: ["forward DP over days", "precompute answers"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Markov Chains](/math/probability/markov-chains) — the general theory of cyclic state spaces
+- [Expected Value](/math/probability/expected-value) — use linearity first; DP only if needed
+- [Random Walks](/math/probability/random-walks) — closed forms for common chains
+- [DP Foundations](/dp/foundations) — state design and ordering
+
+---
+
+## References
+
+1. AtCoder — *Educational DP Contest* (2019), problems I and J: the canonical introductions.
+2. M. Mitzenmacher, E. Upfal — *Probability and Computing*, 2nd ed., Ch. 7 (Markov chains and random walks).
+3. Codeforces Round 105 (Div. 2), problem D *Bag of mice* — editorial.

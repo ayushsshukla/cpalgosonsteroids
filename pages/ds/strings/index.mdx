@@ -1,0 +1,61 @@
+---
+title: String Algorithms & Structures
+description: Exact matching, hashing, palindromes, Lyndon words, suffix arrays, suffix automata, suffix trees, eertrees and wavelet structures — a tested library with proofs and measured performance
+---
+
+import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+import { Callout } from '../../../components/Callout'
+
+# String Algorithms & Structures
+
+Strings combine two kinds of tool: **linear-time scanning algorithms** (prefix function, Z, Manacher, Duval), which each answer one question beautifully, and **indexes** (suffix array, suffix automaton, suffix tree, eertree), which answer *every* substring question after one construction. Tries, including Aho–Corasick, live in the companion [Trie section](/ds/trie).
+
+<Callout type="info" title="Tested end to end">
+Every code block comes from one library tested under AddressSanitizer and UBSan against brute force, on random strings over alphabets of size 1–4, where the edge cases live. Examples: suffix arrays against `std::sort` of suffixes; Ukkonen's tree by reconstructing every root-to-leaf string; SAM, SA and suffix trie against each other and against brute-force substring sets. Timings are for $n = 10^6$ (g++ -O2, i5-13450HX).
+</Callout>
+
+## Recommended Order
+
+<LearningPath steps={[
+  { title: "Prefix Function & Z-Function", href: "/ds/strings/prefix-z", difficulty: "medium", time: "3h", description: "Borders, KMP, periods, automaton, Z-box" },
+  { title: "Rolling Hash", href: "/ds/strings/rolling-hash", difficulty: "medium", time: "2h", description: "O(1) substring equality, LCP by binary search, 2^61−1" },
+  { title: "Manacher", href: "/ds/strings/manacher", difficulty: "medium", time: "2h", description: "All palindromes by center in O(n)" },
+  { title: "Suffix Array", href: "/ds/strings/suffix-array", difficulty: "hard", time: "3h", description: "Prefix doubling with counting sort" },
+  { title: "LCP Array", href: "/ds/strings/lcp-array", difficulty: "hard", time: "2h", description: "Kasai, RMQ queries, LCP intervals" },
+  { title: "Suffix Automaton", href: "/ds/strings/suffix-automaton", difficulty: "expert", time: "4h", description: "Endpos classes, clones, link-tree DP" },
+  { title: "Palindromic Tree", href: "/ds/strings/palindromic-tree", difficulty: "expert", time: "3h", description: "Distinct palindromes, occurrences, series links" },
+  { title: "Lyndon Words & Minimal Rotation", href: "/ds/strings/lyndon", difficulty: "hard", time: "2h", description: "Duval, canonical cyclic forms" },
+  { title: "Suffix Tree", href: "/ds/strings/suffix-tree", difficulty: "legendary", time: "4h", description: "Ukkonen's online construction" },
+  { title: "Wavelet Tree & Matrix", href: "/ds/strings/wavelet-strings", difficulty: "expert", time: "3h", description: "Rank and range k-th in O(log σ)" },
+]} />
+
+## Which Tool Do I Need?
+
+| Question | Tool | Cost |
+|---|---|---|
+| occurrences of one pattern | [KMP / Z](/ds/strings/prefix-z) | $O(n + m)$ |
+| occurrences of many patterns | [Aho–Corasick](/ds/trie/aho-corasick) | $O(n + \sum m + \text{occ})$ |
+| substring equality / LCP, fast to code | [rolling hash](/ds/strings/rolling-hash) | $O(1)$ / $O(\log n)$ |
+| periods, borders | [prefix function](/ds/strings/prefix-z) | $O(n)$ |
+| palindromes by center | [Manacher](/ds/strings/manacher) | $O(n)$ |
+| distinct palindromes, their counts | [eertree](/ds/strings/palindromic-tree) | $O(n)$ |
+| sorted suffixes, LCP of any two suffixes | [SA](/ds/strings/suffix-array) + [LCP](/ds/strings/lcp-array) | $O(n \log n)$ |
+| distinct substrings, occurrence counts, LCS, online | [suffix automaton](/ds/strings/suffix-automaton) | $O(n)$ |
+| minimal rotation / canonical cyclic form | [Duval](/ds/strings/lyndon) | $O(n)$ |
+| range $k$-th, symbol rank | [wavelet matrix](/ds/strings/wavelet-strings) | $O(\log\sigma)$ |
+
+## All Topics
+
+<TopicGrid>
+  <TopicCard title="Prefix Function & Z-Function" href="/ds/strings/prefix-z" description="Borders, KMP search, periods, prefix counts, KMP automaton, Z-function." difficulty="medium" time="3h" tags={["KMP", "Z", "borders"]} />
+  <TopicCard title="Rolling Hash" href="/ds/strings/rolling-hash" description="Mod 2^61−1 hashing, LCP and comparison, palindromes, collision analysis." difficulty="medium" time="2h" tags={["hashing", "LCP"]} />
+  <TopicCard title="Manacher's Algorithm" href="/ds/strings/manacher" description="Separator transform, mirror argument, longest/count palindromes." difficulty="medium" time="2h" tags={["palindromes", "O(n)"]} />
+  <TopicCard title="Lyndon Words & Minimal Rotation" href="/ds/strings/lyndon" description="Chen–Fox–Lyndon factorization, Duval, minimal rotation." difficulty="hard" time="2h" tags={["Lyndon", "Duval", "rotation"]} />
+  <TopicCard title="Suffix Array" href="/ds/strings/suffix-array" description="Prefix doubling with counting sort, pattern search, SA-IS landscape." difficulty="hard" time="3h" tags={["suffix array", "doubling"]} />
+  <TopicCard title="LCP Array" href="/ds/strings/lcp-array" description="Kasai's lemma, O(1) LCP queries, distinct/repeated/common substrings." difficulty="hard" time="2h" tags={["Kasai", "LCP", "RMQ"]} />
+  <TopicCard title="Suffix Automaton (SAM)" href="/ds/strings/suffix-automaton" description="Endpos classes, clones, link-tree counts, LCS in O(n)." difficulty="expert" time="4h" tags={["SAM", "automaton"]} />
+  <TopicCard title="Suffix Tree" href="/ds/strings/suffix-tree" description="Ukkonen's online construction, equivalence with SA+LCP and SAM." difficulty="legendary" time="4h" tags={["Ukkonen", "suffix tree"]} />
+  <TopicCard title="Palindromic Tree (Eertree)" href="/ds/strings/palindromic-tree" description="Two roots, suffix links, distinct palindromes, series links." difficulty="expert" time="3h" tags={["eertree", "palindromes"]} />
+  <TopicCard title="Wavelet Tree & Matrix" href="/ds/strings/wavelet-strings" description="O(1) bit rank, range k-th, range counting, FM-index connection." difficulty="expert" time="3h" tags={["wavelet", "rank", "k-th"]} />
+</TopicGrid>

@@ -1,0 +1,197 @@
+---
+title: Basic Trie
+description: The prefix tree — array-based implementation with pass/end counters, insertion, lookup, prefix counting, deletion, lexicographic k-th word, memory trade-offs, and DP on tries
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Basic Trie
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Arrays & Vectors", href: "/ds/basic/arrays" }
+]} />
+
+## Why This Topic Matters
+
+A **trie** (prefix tree; Fredkin 1960, from "re*trie*val") stores a set of words so that every **common prefix is stored once**. Each node is a prefix, and its children are the possible next characters. It answers "is $w$ in the set?", "how many words start with $p$?" and "what is the $k$-th word in sorted order?" in $O(|w|)$, independent of the number of words. It is also the skeleton of the [Aho–Corasick automaton](/ds/trie/aho-corasick), the [binary trie](/ds/trie/binary-trie) for XOR problems, and the [suffix trie](/ds/trie/suffix-trie).
+
+---
+
+## Learning Objectives
+
+- Implement an array-based trie with `pass` and `end` counters
+- Support insert, lookup, prefix count, deletion and $k$-th word
+- Choose between array children, map children and compressed tries
+- Run DP over the trie structure
+
+---
+
+## Implementation
+
+Node 0 is the root (the empty prefix). Each node has 26 child indices (0 = absent) and two counters:
+
+- `pass`: how many inserted words have this prefix (pass through the node);
+- `end`: how many inserted words are exactly this prefix.
+
+```cpp filename="trie.hpp"
+// Array-based trie over 'a'..'z'. Each node stores how many inserted words pass through it
+// (pass) and end at it (end), which supports prefix counting, deletion and k-th word queries.
+struct Trie {
+    struct Node {
+        array<int, 26> next;
+        int pass = 0, end = 0;
+        Node() { next.fill(0); }
+    };
+    vector<Node> t = {Node()};                           // node 0 = root
+    void insert(const string& w) {
+        int v = 0;
+        t[v].pass++;
+        for (char ch : w) {
+            int c = ch - 'a';
+            if (!t[v].next[c]) t[v].next[c] = t.size(), t.emplace_back();
+            v = t[v].next[c];
+            t[v].pass++;
+        }
+        t[v].end++;
+    }
+    int count_word(const string& w) const {             // multiplicity of w
+        int v = 0;
+        for (char ch : w) { v = t[v].next[ch - 'a']; if (!v) return 0; }
+        return t[v].end;
+    }
+    int count_prefix(const string& p) const {           // inserted words starting with p
+        int v = 0;
+        for (char ch : p) { v = t[v].next[ch - 'a']; if (!v) return 0; }
+        return t[v].pass;
+    }
+    bool erase(const string& w) {                       // remove one copy, if present
+        if (!count_word(w)) return false;
+        int v = 0;
+        t[v].pass--;
+        for (char ch : w) { v = t[v].next[ch - 'a']; t[v].pass--; }
+        t[v].end--;
+        return true;
+    }
+};
+```
+
+Deletion just decrements the counters along the path. Nodes with `pass == 0` behave as absent, and are never physically freed, which is fine in contests.
+
+---
+
+## The k-th Word
+
+The words in a trie, read in DFS order with children in character order, come out **sorted**. To find the $k$-th word: at each node, first skip the `end` words that stop here (they sort before all their extensions). Then walk the children, subtracting their whole `pass` counts until $k$ falls inside one of them.
+
+```cpp filename="trie.hpp"
+// k-th smallest inserted word (0-indexed, with multiplicity) in O(26 |answer|): descend, skipping
+// whole subtrees by their pass counts. Words ending at a node come before its extensions.
+string kth_word(const Trie& T, int k) {
+    string res;
+    int v = 0;
+    while (true) {
+        if (k < T.t[v].end) return res;
+        k -= T.t[v].end;
+        for (int c = 0; c < 26; c++) {
+            int u = T.t[v].next[c];
+            if (!u || T.t[u].pass == 0) continue;
+            if (k < T.t[u].pass) { res += char('a' + c); v = u; break; }
+            k -= T.t[u].pass;
+        }
+    }
+}
+```
+
+$O(\sigma \cdot |\text{answer}|)$. All operations are tested against a `std::multiset<string>` reference under random inserts and erases.
+
+---
+
+## Memory and Representation
+
+| Children as | Memory per node | Lookup | When |
+|---|---|---|---|
+| `array<int, σ>` | $4\sigma$ bytes (104 for lowercase) | $O(1)$ | small alphabets, up to about $10^6$ nodes |
+| `map<char, int>` | about 48 bytes per child | $O(\log\sigma)$ | large/sparse alphabets |
+| first-child / next-sibling lists | 8 bytes per node | $O(\sigma)$ | tight memory |
+| [compressed (radix) trie](/ds/trie/compressed-trie) | $O(k)$ nodes for $k$ words | $O(|w|)$ | long words with few branches |
+
+**Total nodes** are at most $1 + \sum |w_i|$. With $10^6$ total characters and array children, that is about 100 MB. Budget for it.
+
+---
+
+## DP on Tries
+
+Because each node is a prefix, many problems become tree DP:
+
+- **Game on a trie** (CF 455B *A Lot of Games*): can the first player force a win or a loss? Two boolean DPs over children decide it.
+- **Shortest unique prefixes**: a word's shortest prefix that no other word shares ends at the first node on its path with `pass == 1`.
+- **Sum of LCPs over all pairs**: $\sum_{\text{nodes} \ne \text{root}} \binom{\text{pass}}{2}$, since each shared prefix node contributes once per pair passing through it.
+
+---
+
+## Common Mistakes
+
+1. **Using 0 as both "root" and "no child"**: fine, because the root is never anyone's child. But do not create children pointing to 0.
+2. **Forgetting `end` vs `pass`**: "is $w$ in the set" needs `end > 0`; "does any word start with $w$" needs `pass > 0`.
+3. **Memory blow-up** with `array<int,26>` and $10^6$ nodes. Estimate first.
+4. **Characters outside `'a'..'z'`**: map them first, or use a larger alphabet.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Sum of $\text{LCP}(w_i, w_j)$ over all pairs $i \lt j$ of $n$ words.</summary>
+
+Each node except the root at depth $d$ is a common prefix of exactly $\binom{\text{pass}}{2}$ pairs, and contributes 1 to each of their LCPs. So the answer is $\sum_{v \ne \text{root}} \binom{\text{pass}(v)}{2}$. One trie, $O(\sum|w|)$.
+</details>
+
+<details>
+<summary>**2.** Autocomplete: return the 10 lexicographically smallest words with prefix $p$.</summary>
+
+Walk to $p$'s node, then DFS in character order, emitting words at `end > 0` nodes, and stop after 10. $O(|p| + \text{output length} \cdot \sigma)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Insert / erase / lookup / prefix count", time: "O(|w|)", space: "O(σ) per new node" },
+  { operation: "k-th word", time: "O(σ |answer|)", space: "—" },
+  { operation: "Build from words of total length L", time: "O(L)", space: "O(L σ)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Good Substrings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/271/D", difficulty: "1800", concepts: ["insert all substrings into a trie", "count nodes"], tier: "warmup" },
+  { name: "Petr#", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/113/B", difficulty: "2000", concepts: ["distinct substrings with given start/end"], tier: "standard" },
+  { name: "String Set Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/710/F", difficulty: "2400", concepts: ["dynamic set + Aho–Corasick rebuilds"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Compressed Trie](/ds/trie/compressed-trie) — fewer nodes for sparse sets
+- [Binary / XOR Trie](/ds/trie/binary-trie) — tries over bits of integers
+- [Aho–Corasick](/ds/trie/aho-corasick) — a trie plus failure links
+- [Suffix Trie](/ds/trie/suffix-trie) — the trie of all suffixes
+
+---
+
+## References
+
+1. E. Fredkin — *Trie Memory*, Communications of the ACM 3(9), 1960.
+2. D. E. Knuth — *The Art of Computer Programming*, Vol. 3, 2nd ed., §6.3 (digital searching).
+3. cp-algorithms — [Aho–Corasick: the trie part](https://cp-algorithms.com/string/aho_corasick.html).

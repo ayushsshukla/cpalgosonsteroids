@@ -1,0 +1,300 @@
+---
+title: Randomized Algorithms
+description: Las Vegas vs Monte Carlo, amplification and Chernoff bounds, quickselect in expected O(n), Freivalds verification, Karger's min cut, random-sampling tricks for "at least half" structures, randomized fingerprints, and seeding against hacks
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Randomized Algorithms
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Expected Value", href: "/math/probability/expected-value" },
+  { title: "Polynomial Basics (Schwartz–Zippel)", href: "/math/polynomials/polynomial-basics" },
+  { title: "Union-Find", href: "/ds/dsu/classic" }
+]} />
+
+## Why This Topic Matters
+
+Randomness buys **simplicity** (quickselect, treaps, hashing) and sometimes **power**: Karger's min cut is far simpler than any deterministic method, Freivalds checks a matrix product faster than computing it, and random sampling finds a "majority" structure in $O(n)$ trials. In contests, randomization also defends against adversarial tests and hacks. This page covers the analysis tools and the patterns that appear most often.
+
+---
+
+## Learning Objectives
+
+- Distinguish Las Vegas (always correct, random time) from Monte Carlo (fixed time, may err)
+- Amplify a success probability by independent repetition, and bound tails with Markov, Chebyshev and Chernoff
+- Implement and analyze quickselect, Freivalds and Karger
+- Recognize the "random element is good with probability ≥ 1/2" sampling pattern
+- Seed generators correctly in hackable contests
+
+---
+
+## Las Vegas vs Monte Carlo
+
+| Type | Correctness | Running time | Example |
+|---|---|---|---|
+| **Las Vegas** | always correct | random (bound the *expectation*) | quickselect, quicksort, treap, randomized incremental geometry |
+| **Monte Carlo** | correct with probability $\ge 1 - \delta$ | deterministic bound | Freivalds, Karger, Miller–Rabin, hashing |
+
+A Las Vegas algorithm becomes Monte Carlo by cutting it off at $c \cdot E[T]$: it fails with probability $\le \frac1c$, by Markov. A Monte Carlo algorithm with a *checkable* answer becomes Las Vegas by retrying until the check passes.
+
+**Amplification.** One-sided error $\le \varepsilon$, repeated $k$ times independently: error $\le \varepsilon^k$. Two-sided error $\lt \frac12$: take the majority of $k$ runs, and the error drops exponentially in $k$ (Chernoff).
+
+### Tail Bounds
+
+- **Markov**: $P(X \ge a) \le \frac{E[X]}{a}$ for $X \ge 0$.
+- **Chebyshev**: $P(|X - \mu| \ge a) \le \frac{\text{Var}(X)}{a^2}$.
+- **Chernoff** (sum of independent 0/1 variables, mean $\mu$): $P(X \ge (1 + \delta)\mu) \le e^{-\delta^2\mu/3}$ for $0 \lt \delta \le 1$. Sums of independent indicators concentrate *exponentially* well. This is why "repeat 30 times" usually suffices.
+
+---
+
+## Seeding: Defend Against Hacks
+
+On judges where other contestants craft tests (Codeforces hacks), a **fixed seed** is a fixed algorithm, so they can produce a worst case for it. Seed from the clock:
+
+```cpp filename="randalg.hpp"
+// Never use rand() or a fixed seed on Codeforces-style judges with hacks: seed from the clock.
+mt19937_64 rng_engine(chrono::steady_clock::now().time_since_epoch().count());
+ll rand_range(ll lo, ll hi) { return uniform_int_distribution<ll>(lo, hi)(rng_engine); }
+```
+
+Use `mt19937_64` (not `rand()`, which has `RAND_MAX = 32767` on some platforms) and `uniform_int_distribution`, or `rng() % n` when $n \ll 2^{64}$, whose bias is negligible.
+
+---
+
+## Quickselect: Expected O(n)
+
+Find the $k$-th smallest element. Choose a random pivot, partition three ways (less / equal / greater), and recurse into the one part containing rank $k$.
+
+```cpp filename="randalg.hpp"
+// k-th smallest (0-indexed) in expected O(n): random pivot, three-way partition, recurse into
+// one side. A random pivot lands in the middle half with probability 1/2, shrinking the range
+// by 3/4, so the expected total work is a geometric series: O(n).
+ll quickselect(vector<ll> a, int k) {
+    int lo = 0, hi = a.size();                            // answer lies in a[lo, hi)
+    while (true) {
+        ll pivot = a[rand_range(lo, hi - 1)];
+        // three-way partition of [lo, hi): < pivot | == pivot | > pivot
+        int lt = lo, i = lo, gt = hi;
+        while (i < gt) {
+            if (a[i] < pivot) swap(a[lt++], a[i++]);
+            else if (a[i] > pivot) swap(a[i], a[--gt]);
+            else i++;
+        }
+        if (k < lt) hi = lt;
+        else if (k >= gt) lo = gt;
+        else return pivot;
+    }
+}
+```
+
+**Analysis.** With probability $\frac12$ the pivot's rank is in the middle half of the current range, and then the range shrinks to at most $\frac34$ of its size. So the expected number of rounds to shrink by $\frac34$ is at most 2. The total work is then at most $2n\sum_j (\frac34)^j = 8n = O(n)$ in expectation. The three-way partition makes duplicates harmless (with a two-way partition, all-equal input degrades to $\Theta(n^2)$). `std::nth_element` implements introselect: the same idea with a worst-case fallback.
+
+---
+
+## Freivalds: Verifying a Matrix Product
+
+Is $AB = C$ for $n \times n$ matrices? Computing $AB$ costs $O(n^3)$. Instead, pick a random vector $r$ and test whether $A(Br) = Cr$: $O(n^2)$.
+
+<Callout type="theorem" title="Error bound">
+If $AB \ne C$ and $r$ is uniform in $\mathbb{Z}_p^n$, then $P(A(Br) = Cr) \le \frac1p$.
+</Callout>
+
+<Callout type="proof">
+Let $D = AB - C \ne 0$, with some nonzero row $d$. Then $d \cdot r$ is a nonzero linear polynomial in the entries of $r$. By [Schwartz–Zippel](/math/polynomials/polynomial-basics#the-schwartzzippel-lemma), it vanishes with probability at most $\frac1p$. (With $r \in \{0, 1\}^n$ the bound is $\frac12$, which is Freivalds' original 1977 version.) $\square$
+</Callout>
+
+```cpp filename="randalg.hpp"
+// Freivalds (1977): verify A * B == C for n x n matrices mod p in O(n^2) per round.
+// Pick random r; if AB != C then P(A(Br) == Cr) <= 1/p for random r in Z_p^n (Schwartz-Zippel).
+// With r in {0,1}^n the bound is 1/2 per round; we use full Z_p vectors.
+template <class M> bool freivalds(const vector<vector<M>>& A, const vector<vector<M>>& B,
+                                  const vector<vector<M>>& C, int rounds = 2) {
+    int n = A.size();
+    auto mulv = [&](const vector<vector<M>>& X, const vector<M>& v) {
+        vector<M> w(n, M(0));
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) w[i] += X[i][j] * v[j];
+        return w;
+    };
+    while (rounds--) {
+        vector<M> r(n);
+        for (auto& x : r) x = M(rand_range(0, M::mod - 1));
+        if (mulv(A, mulv(B, r)) != mulv(C, r)) return false;
+    }
+    return true;
+}
+```
+
+The same principle, "test a polynomial identity at a random point", verifies determinants, polynomial products, and matrix rank claims.
+
+---
+
+## Karger's Min Cut
+
+Contract a uniformly random edge, merging its endpoints and keeping parallel edges while removing self-loops. Repeat until 2 super-vertices remain. The edges between them form a cut.
+
+<Callout type="theorem" title="Karger (1993)">
+A fixed minimum cut survives one run with probability at least $\binom n2^{-1} = \frac{2}{n(n-1)}$.
+</Callout>
+
+<Callout type="proof">
+Let the min cut have $c$ edges. Every vertex has degree $\ge c$, so a multigraph with $k$ vertices has at least $\frac{kc}{2}$ edges. The next contraction hits a cut edge with probability at most $\frac{c}{kc/2} = \frac2k$. The cut survives all contractions with probability $\ge \prod_{k=3}^{n}(1 - \frac2k) = \prod_{k=3}^n \frac{k-2}{k} = \frac{2}{n(n-1)}$. $\square$
+</Callout>
+
+So $\binom n2 \ln\frac1\delta$ runs find the min cut with probability $\ge 1 - \delta$. Contracting edges in a uniformly random **permutation** order with a [DSU](/ds/dsu/classic) is equivalent to repeatedly contracting a uniform random remaining edge, and makes each run $O(m\,\alpha(n))$. Karger–Stein (1996) reaches $O(n^2\log^3 n)$ by recursing when the graph has $\frac{n}{\sqrt2}$ vertices.
+
+```cpp filename="randalg.hpp"
+// Karger's min cut (1993): contract uniformly random edges until 2 super-vertices remain.
+// One run finds a fixed min cut with probability >= 2 / (n (n - 1)), so n^2/2 * ln(1/delta)
+// runs fail with probability <= delta. Contracting edges in random-permutation order with a
+// DSU implements uniform contraction in O(m alpha(n)) per run.
+int karger_min_cut(int n, const vector<pair<int, int>>& edges, int runs) {
+    int best = INT_MAX;
+    vector<int> order(edges.size()), par(n);
+    iota(order.begin(), order.end(), 0);
+    auto find = [&](auto&& self, int x) -> int { return par[x] == x ? x : par[x] = self(self, par[x]); };
+    while (runs--) {
+        shuffle(order.begin(), order.end(), rng_engine);
+        iota(par.begin(), par.end(), 0);
+        int comps = n;
+        for (int e : order) {
+            if (comps == 2) break;
+            int a = find(find, edges[e].first), b = find(find, edges[e].second);
+            if (a != b) par[a] = b, comps--;
+        }
+        int cut = 0;                                      // edges crossing the two super-vertices
+        for (auto [u, v] : edges) cut += find(find, u) != find(find, v);
+        best = min(best, cut);
+    }
+    return best;
+}
+```
+
+Verified against the $2^n$ brute force on 300 random multigraphs. A corollary of the bound: a graph has **at most $\binom n2$ distinct minimum cuts**.
+
+---
+
+## Random Sampling: "A Random Element Is Good With Probability ≥ ½"
+
+A powerful contest pattern. If the answer is determined by any element of a set $G$ that contains at least half of all elements, pick a random element. It lies in $G$ with probability $\ge \frac12$, so 30–50 tries fail with probability $\le 2^{-30}$.
+
+- **CF 364D *Ghd***: the largest $g$ dividing at least half the numbers. The answer divides some element of that half, so pick a random element $x$ and compute, over the divisors of $x$, how many numbers each divides (group by $\gcd(x, a_i)$).
+- **CF 1523D *Love-Hate***: a subset of currencies liked by at least $\lceil n/2 \rceil$ friends. A random friend is one of them with probability $\ge \frac12$, and their liked set has only $\le 15$ currencies, so SOS DP over its subsets follows.
+- **CF 1305F *Kuroni and the Punishment***: making all numbers share a prime factor. The answer is at most $n$ (make all even), so at least half the elements change by at most 1. For a random element $a_i$, the factors of $a_i - 1$, $a_i$, $a_i + 1$ contain the optimal prime with probability $\ge \frac12$.
+
+---
+
+## Randomized Fingerprints
+
+Assign each value an independent random 64-bit key and hash a *multiset* by the sum (or XOR) of keys. Then equal multisets give equal hashes, and different ones collide with tiny probability. This answers questions like "is this subarray a permutation of $1..k$?" or "does every value occur a multiple of $k$ times in this range?" (CF 1746F *Kazaee*, with several independent random subsets).
+
+```cpp filename="randalg.hpp"
+// Randomized multiset fingerprint: assign each value an independent uniform 64-bit key; a
+// multiset hashes to the SUM of its keys mod 2^64. For two different multisets, the difference
+// of hashes is sum_v c_v * key_v with some c_v != 0. If 2^t is the largest power of two dividing
+// that c_v, the sum is 0 with probability exactly <= 2^(t-64) (the key's low bits are uniform).
+// With multiplicities below 2^20 that is <= 2^-44 per comparison.
+// Example: count subarrays that are permutations of 1..len (CF 1175F flavour), O(n^2) here.
+ll count_permutation_subarrays(const vector<int>& a) {
+    int n = a.size();
+    vector<u64> key(n + 1), perm_hash(n + 1, 0);
+    for (auto& k : key) k = rng_engine();
+    for (int len = 1; len <= n; len++) perm_hash[len] = perm_hash[len - 1] + key[len];
+    ll cnt = 0;
+    for (int l = 0; l < n; l++) {
+        u64 h = 0;
+        for (int r = l; r < n; r++) {
+            if (a[r] < 1 || a[r] > n) break;
+            h += key[a[r]];
+            cnt += h == perm_hash[r - l + 1];
+        }
+    }
+    return cnt;
+}
+```
+
+**Sum vs XOR**: XOR-hashing only detects multiplicities **mod 2**, which is perfect for "each value appears an even number of times". Sum-hashing detects exact multisets. Collision bound for the sum: if a count difference is $2^t \cdot \text{odd}$, the collision probability is $\le 2^{t - 64}$.
+
+---
+
+## Common Mistakes
+
+1. **Fixed seeds on hackable judges**, or `srand(time(0))` with second resolution, which is predictable.
+2. **Two-way partition in quickselect**: degenerates on duplicate-heavy input.
+3. **Too few repetitions**: compute the failure probability; "it passed the samples" is not an analysis.
+4. **XOR hashing when multiplicities matter beyond parity.**
+5. **Assuming independence between runs that share state** (e.g. reusing the same random vector in Freivalds rounds).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** How many Karger runs give success probability $\ge 99\%$ for $n = 50$?</summary>
+
+One run succeeds with probability $p \ge \frac{2}{50 \cdot 49} = \frac{1}{1225}$. We need $(1 - p)^k \le 0.01$, i.e. $k \ge 1225 \ln 100 \approx 5641$ runs.
+</details>
+
+<details>
+<summary>**2.** Why does Freivalds with $r \in \{0,1\}^n$ give error $\le \frac12$, not $\le \frac1p$?</summary>
+
+Fix all coordinates of $r$ except one, $r_j$, where $d_j \ne 0$. Then $d \cdot r = d_j r_j + \text{const}$, and at most one of $r_j \in \{0, 1\}$ makes it zero. So the probability is $\le \frac12$. Over $\mathbb{Z}_p$, at most one of the $p$ values makes it zero.
+</details>
+
+<details>
+<summary>**3.** Expected number of comparisons of randomized quicksort, and its tail?</summary>
+
+$E = 2(n+1)H_n - 4n \approx 1.39\,n\log_2 n$ (see [Expected Value](/math/probability/expected-value#the-contribution-technique)). Tail: $P(\text{comparisons} \gt c\,n\ln n)$ decays polynomially for each fixed $c \gt 2$. With high probability it is $O(n \log n)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Quickselect", time: "O(n) expected", space: "O(n)" },
+  { operation: "Freivalds (k rounds)", time: "O(k n²)", space: "O(n)", note: "error ≤ p^(−k)" },
+  { operation: "Karger min cut (one run)", time: "O(m α(n))", space: "O(n + m)", note: "success ≥ 2/(n(n−1))" },
+  { operation: "Random-sampling majority patterns", time: "O(k · check)", space: "—", note: "error ≤ 2^(−k)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Interactive LowerBound", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/843/B", difficulty: "2000", concepts: ["random sampling of a linked list"], tier: "standard" },
+  { name: "Love-Hate", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1523/D", difficulty: "2400", concepts: ["random friend ∈ majority w.p. ≥ ½", "SOS"], tier: "advanced" },
+  { name: "Kuroni and the Punishment", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1305/F", difficulty: "2500", concepts: ["random element ± 1", "factorize"], tier: "advanced" },
+  { name: "The Number of Subpermutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1175/F", difficulty: "2500", concepts: ["XOR/sum fingerprints"], tier: "advanced" },
+  { name: "Kazaee", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1746/F", difficulty: "2800", concepts: ["random subsets", "Fenwick", "multiplicity mod k"], tier: "killer" },
+  { name: "Ghd", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/364/D", difficulty: "2900", concepts: ["random element", "divisor counting"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Hashing & Collision Probability](/math/probability/hashing-probability) — fingerprints of strings and keys
+- [Miller–Rabin](/math/number-theory/miller-rabin) and [Pollard Rho](/math/number-theory/pollard-rho) — randomized number theory
+- [Treap](/ds/balanced-bst/treap) — randomized balancing
+- [Polynomial Basics](/math/polynomials/polynomial-basics#the-schwartzzippel-lemma) — Schwartz–Zippel, the engine behind identity testing
+
+---
+
+## References
+
+1. R. Motwani, P. Raghavan — *Randomized Algorithms*, Cambridge University Press, 1995.
+2. M. Mitzenmacher, E. Upfal — *Probability and Computing*, 2nd ed., Ch. 1 (Karger, Freivalds), Ch. 4 (Chernoff bounds).
+3. D. R. Karger — *Global Min-Cuts in RNC, and Other Ramifications of a Simple Min-Cut Algorithm*, Proc. 4th ACM-SIAM SODA, 1993.
+4. D. R. Karger, C. Stein — *A New Approach to the Minimum Cut Problem*, Journal of the ACM 43(4), 1996.
+5. R. Freivalds — *Probabilistic Machines Can Use Less Running Time*, IFIP Congress, 1977.
+6. C. A. R. Hoare — *Algorithm 65: Find*, Communications of the ACM 4(7), 1961 (quickselect).

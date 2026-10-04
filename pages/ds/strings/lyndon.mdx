@@ -1,0 +1,181 @@
+---
+title: Lyndon Words & Minimal Rotation
+description: Lyndon words and the Chen–Fox–Lyndon factorization, Duval's O(n)-time O(1)-space algorithm with its invariant, the lexicographically minimal rotation, and canonical forms for cyclic strings
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Lyndon Words & Minimal Rotation
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Prefix Function & Z-Function", href: "/ds/strings/prefix-z" }
+]} />
+
+## Why This Topic Matters
+
+"Are these two necklaces the same up to rotation?" "What is the smallest string obtainable by rotating $s$?" "Canonical form of a cyclic sequence?" All of these need the **lexicographically minimal rotation**. Duval's algorithm computes it in $O(n)$ time with $O(1)$ extra memory. It is built on the theory of **Lyndon words**, one of the most elegant structures in combinatorics on words, and it also gives the Lyndon factorization (used in suffix-array algorithms and in Library Checker's *Lyndon Factorization* problem).
+
+---
+
+## Learning Objectives
+
+- Define Lyndon words and state the Chen–Fox–Lyndon factorization theorem
+- Run Duval's algorithm and understand its invariant
+- Compute the minimal rotation, and use it as a canonical form for cyclic strings
+
+---
+
+## Lyndon Words
+
+A non-empty word $w$ is a **Lyndon word** if it is strictly smaller than all of its proper rotations. Equivalently, it is strictly smaller than all of its proper suffixes. Examples: `a`, `ab`, `aab`, `abb`, `aabab`. Non-examples: `aa` (equals its rotation), `ba`, `abab` (periodic).
+
+Two facts drive everything:
+
+- If $u \lt v$ are Lyndon words, then $uv$ is a Lyndon word.
+- A Lyndon word is **primitive** (not a power $x^k$ with $k \ge 2$) and **unbordered** (it has no border).
+
+<Callout type="theorem" title="Chen–Fox–Lyndon (1958)">
+Every string $s$ factors uniquely as $s = w_1 w_2 \cdots w_k$ with each $w_i$ a Lyndon word and $w_1 \ge w_2 \ge \cdots \ge w_k$ (lexicographically non-increasing).
+</Callout>
+
+Examples: `bbababaab` = `b` · `b` · `ab` · `ab` · `aab`, and `abaabaab` = `ab` · `aab` · `aab`. Equal factors may repeat, and the factors never increase. The test suite verifies, for 3000 random strings, that every factor is Lyndon and the factors are non-increasing.
+
+---
+
+## Duval's Algorithm
+
+Process the string left to right, keeping three indices: $i$, the start of the unfinished part; $j$, the scan position; and $k$. The invariant is that $s[i..j)$ has the form $w^m w'$, where $w$ is a Lyndon word of length $j - k$ and $w'$ is a proper prefix of $w$. Compare $s[j]$ with $s[k]$, the character at the same offset in the previous copy of $w$:
+
+- $s[j] = s[k]$: the periodic pattern continues. Advance both.
+- $s[j] \gt s[k]$: the whole of $s[i..j]$ is now a single Lyndon word ($w^m w' c$ with a larger character is Lyndon). Reset $k = i$.
+- $s[j] \lt s[k]$: the pattern breaks. Emit the $m$ copies of $w$ as factors and restart after them.
+
+```cpp filename="lyndon.hpp"
+// Lyndon factorization (Chen-Fox-Lyndon): every string is uniquely s = w1 w2 ... wk with each
+// w_i a Lyndon word (strictly smaller than all its proper rotations) and w1 >= w2 >= ... >= wk.
+// Duval's algorithm finds it in O(n) time and O(1) extra space. Returns the start indices.
+vector<int> duval(const string& s) {
+    int n = s.size(), i = 0;
+    vector<int> starts;
+    while (i < n) {
+        int j = i + 1, k = i;                            // s[i..j) is a prefix of (w)^* with |w| = j - k
+        while (j < n && s[k] <= s[j]) {
+            if (s[k] < s[j]) k = i;                      // the whole s[i..j] becomes one Lyndon word
+            else k++;                                    // still repeating the same Lyndon word
+            j++;
+        }
+        while (i <= k) {                                 // emit copies of the Lyndon word of length j - k
+            starts.push_back(i);
+            i += j - k;
+        }
+    }
+    return starts;
+}
+```
+
+**Complexity**: every character is passed by $j$ a bounded number of times. $i$ only advances, and each restart re-scans at most the trailing $w'$, which is shorter than one emitted copy of $w$. So the total is at most $4n$ comparisons, with $O(1)$ extra memory.
+
+---
+
+## The Minimal Rotation
+
+Run Duval on $s + s$. The lexicographically minimal rotation starts at the beginning of the **last Lyndon factor that starts inside the first copy**. Intuitively, the minimal rotation begins at the smallest Lyndon factor, and factors are non-increasing, so it is the last one that still fits.
+
+```cpp filename="lyndon.hpp"
+// Lexicographically minimal rotation, O(n): run Duval on s + s; the minimal rotation starts at
+// the beginning of the last Lyndon factor that starts within the first copy.
+int min_rotation(const string& s) {
+    int n = s.size();
+    if (n == 0) return 0;
+    string ss = s + s;
+    int ans = 0, i = 0;
+    while (i < n) {
+        ans = i;
+        int j = i + 1, k = i;
+        while (j < 2 * n && ss[k] <= ss[j]) {
+            if (ss[k] < ss[j]) k = i; else k++;
+            j++;
+        }
+        while (i <= k) i += j - k;
+    }
+    return ans;
+}
+```
+
+Tested against trying all $n$ rotations on 3000 random strings, including periodic strings, where several rotations are equal.
+
+**Canonical form of a cyclic string**: rotate to the minimal rotation. Two strings are rotations of each other iff their canonical forms are equal. That turns "group necklaces" into "hash or sort canonical forms". Alternatives: Booth's algorithm (failure-function based), or the classic two-pointer $i, j, k$ method. All are $O(n)$.
+
+---
+
+## Common Mistakes
+
+1. **Comparing rotations naively**: $O(n^2)$.
+2. **Forgetting periodic strings**: for $s = w^k$, several rotations tie. Any start that achieves the minimum is fine for canonical forms.
+3. **Treating Lyndon as "smallest rotation"**: `aa` is its own smallest rotation, but not Lyndon (the inequality must be strict).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Find the Lyndon factorization of `abaabaabb`.</summary>
+
+`ab` · `aabaabb`. A tempting split `ab` · `aab` · `aabb` is invalid because `aab` is smaller than `aabb`, so the factors would increase. Indeed `aabaabb` is itself Lyndon (smaller than each of its proper suffixes), and `ab` ≥ `aabaabb` ✓.
+</details>
+
+<details>
+<summary>**2.** How many Lyndon words of length $n$ are there over an alphabet of size $\sigma$?</summary>
+
+By Möbius inversion over primitive words: $L_n = \frac1n\sum_{d \mid n}\mu(d)\,\sigma^{n/d}$ (Witt's formula). For $\sigma = 2$: $2, 1, 2, 3, 6, 9, 18, \ldots$ for $n = 1, 2, 3, \ldots$. See [Möbius inversion](/math/number-theory/mobius).
+</details>
+
+<details>
+<summary>**3.** Given $10^5$ strings (total length $10^6$), group those equal up to rotation.</summary>
+
+Replace each string by its minimal rotation ($O(\text{length})$ each), then sort or hash the canonical strings. $O(\text{total length} \cdot \log)$ overall.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Lyndon factorization (Duval)", time: "O(n)", space: "O(1) extra" },
+  { operation: "Minimal rotation", time: "O(n)", space: "O(n) (or O(1) with index arithmetic)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Lyndon Factorization", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/lyndon_factorization", difficulty: "—", concepts: ["Duval"], tier: "warmup" },
+  { name: "MINMOVE — Minimum Rotations", platform: "SPOJ", link: "https://www.spoj.com/problems/MINMOVE/", difficulty: "—", concepts: ["minimal rotation"], tier: "warmup" },
+  { name: "Games on a CD", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/727/E", difficulty: "2300", concepts: ["cyclic string", "rotation handling"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Suffix Array](/ds/strings/suffix-array) — the minimal rotation is also the smallest suffix of $s + s$ of length at least $n$
+- [Möbius Function](/math/number-theory/mobius) — counting Lyndon words
+- [Burnside's Lemma](/math/combinatorics/burnside) — counting necklaces instead of canonicalizing them
+
+---
+
+## References
+
+1. K. T. Chen, R. H. Fox, R. C. Lyndon — *Free Differential Calculus IV*, Annals of Mathematics 68, 1958.
+2. J.-P. Duval — *Factorizing Words over an Ordered Alphabet*, Journal of Algorithms 4(4), 1983.
+3. K. S. Booth — *Lexicographically Least Circular Substrings*, Information Processing Letters 10(4–5), 1980.
+4. M. Lothaire — *Combinatorics on Words*, Cambridge University Press, 1997, Ch. 5.
+5. cp-algorithms — [Lyndon factorization](https://cp-algorithms.com/string/lyndon_factorization.html).

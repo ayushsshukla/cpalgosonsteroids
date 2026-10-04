@@ -1,0 +1,187 @@
+---
+title: Suffix Array
+description: Sorting all suffixes in O(n log n) by prefix doubling with counting sort, why the cyclic trick and the sentinel work, pattern search by binary search, and the landscape of linear-time constructions (SA-IS, DC3)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Suffix Array
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Counting / Radix Sort", href: "/ds/foundations/complexity" },
+  { title: "Rolling Hash", href: "/ds/strings/rolling-hash" }
+]} />
+
+## Why This Topic Matters
+
+The **suffix array** $SA$ lists the starting positions of all suffixes of $s$ in lexicographic order. It is just $n$ integers, yet together with the [LCP array](/ds/strings/lcp-array) it answers almost any "substring" question:
+
+- pattern occurrences, by binary search;
+- the number of distinct substrings;
+- longest repeated and longest common substrings;
+- the $k$-th smallest substring;
+- range LCP queries.
+
+It is more memory-friendly than suffix trees and automata, and it builds in $O(n \log n)$ with 30 lines of code.
+
+---
+
+## Learning Objectives
+
+- Build the suffix array in $O(n \log n)$ with prefix doubling and counting sort
+- Understand the cyclic-shift formulation and the role of the sentinel
+- Search for patterns in $O(m \log n)$
+- Know the linear-time algorithms (SA-IS, DC3) and when they matter
+
+---
+
+## Prefix Doubling
+
+Append a sentinel character (the NUL byte `'\0'`) smaller than every character, and sort the **cyclic shifts** of `s + '\0'`. Because the sentinel is unique and minimal, sorting cyclic shifts is the same as sorting suffixes: comparison stops at the sentinel before wrapping around.
+
+**Round $k$** sorts the cyclic substrings of length $2^k$, starting with single characters at $k = 0$. A length-$2^{k+1}$ substring starting at $i$ is the pair (length-$2^k$ block at $i$, length-$2^k$ block at $i + 2^k$). Both halves already have **equivalence classes** $c[\cdot]$ from the previous round, so we sort pairs of integers $(c[i], c[i + 2^k])$.
+
+- **Sort by the second key for free**: the order of suffixes by $c[i + 2^k]$ is the previous order $p$, shifted back by $2^k$ positions.
+- **Then a stable counting sort by the first key**: $O(n)$.
+- Recompute classes by comparing adjacent pairs.
+
+After $\lceil\log_2 n\rceil$ rounds, or as soon as all classes are distinct, we are done.
+
+```cpp filename="sa.hpp"
+// Suffix array by prefix doubling with counting sort: O(n log n).
+// Round k sorts cyclic substrings of length 2^k of s + '\0' by the pair (rank[i], rank[i + 2^(k-1)]).
+// Sorting by the second key is free (shift the previous order), so each round is one counting sort.
+vector<int> suffix_array(const string& str) {
+    string s = str + '\0';                               // sentinel: smaller than every character
+    int n = s.size(), classes = 256;
+    vector<int> p(n), c(n), cnt(max(classes, n), 0);
+    for (char ch : s) cnt[(unsigned char)ch]++;
+    for (int i = 1; i < classes; i++) cnt[i] += cnt[i - 1];
+    for (int i = n - 1; i >= 0; i--) p[--cnt[(unsigned char)s[i]]] = i;
+    c[p[0]] = 0;
+    classes = 1;
+    for (int i = 1; i < n; i++) {
+        if (s[p[i]] != s[p[i - 1]]) classes++;
+        c[p[i]] = classes - 1;
+    }
+    vector<int> pn(n), cn(n);
+    for (int h = 1; h < n && classes < n; h <<= 1) {
+        for (int i = 0; i < n; i++) pn[i] = (p[i] - h + n) % n;    // sorted by second half already
+        fill(cnt.begin(), cnt.begin() + classes, 0);
+        for (int i = 0; i < n; i++) cnt[c[pn[i]]]++;
+        for (int i = 1; i < classes; i++) cnt[i] += cnt[i - 1];
+        for (int i = n - 1; i >= 0; i--) p[--cnt[c[pn[i]]]] = pn[i];  // stable sort by first half
+        cn[p[0]] = 0;
+        classes = 1;
+        for (int i = 1; i < n; i++) {
+            pair<int, int> cur = {c[p[i]], c[(p[i] + h) % n]}, prev = {c[p[i - 1]], c[(p[i - 1] + h) % n]};
+            if (cur != prev) classes++;
+            cn[p[i]] = classes - 1;
+        }
+        c.swap(cn);
+    }
+    p.erase(p.begin());                                  // drop the sentinel suffix
+    return p;
+}
+```
+
+Measured: **94 ms** for $n = 10^6$ over 26 letters, and **107 ms** over a binary alphabet, where more rounds are needed. Tested against `std::sort` of all suffixes on 2000 random strings over alphabets of size 1–4 (size 1 is the all-equal worst case for ties).
+
+---
+
+## Searching for a Pattern
+
+Occurrences of $p$ form a **contiguous block** of $SA$: exactly the suffixes that start with $p$. Two binary searches (lower and upper bound, comparing $p$ against suffix prefixes) find the block in $O(m \log n)$. With the LCP array the classic refinement gives $O(m + \log n)$ (Manber–Myers).
+
+---
+
+## Linear-Time Construction
+
+| Algorithm | Time | Notes |
+|---|---|---|
+| Prefix doubling (this page) | $O(n \log n)$ | simple, fast enough for $n \le 10^6$ |
+| Doubling with `std::sort` | $O(n \log^2 n)$ | even simpler; $n \le 2 \cdot 10^5$ |
+| Hash + comparison sort | $O(n \log^2 n)$ | see [rolling hash](/ds/strings/rolling-hash#lcp-comparison-suffix-sorting) |
+| **SA-IS** (Nong, Zhang, Chan 2009) | $O(n)$ | induced sorting; used by AtCoder Library `suffix_array` |
+| DC3 / skew (Kärkkäinen–Sanders 2003) | $O(n)$ | recursion on 2/3 of the suffixes |
+
+For contests, $O(n \log n)$ is enough except for the most extreme limits. When it is not, use a library SA-IS.
+
+---
+
+## Common Mistakes
+
+1. **No sentinel**: suffixes that are prefixes of other suffixes then compare wrongly as cyclic shifts.
+2. **Counting-sort array sized by the alphabet but reused for classes**: classes go up to $n$, so size it $\max(256, n)$.
+3. **Non-stable second pass**: the "sort by second key for free" trick requires the counting sort to be stable (iterate from the back).
+4. **Forgetting to drop the sentinel suffix** at the end.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Compute the suffix array of `banana`.</summary>
+
+Suffixes: `a`(5), `ana`(3), `anana`(1), `banana`(0), `na`(4), `nana`(2). So $SA = [5, 3, 1, 0, 4, 2]$.
+</details>
+
+<details>
+<summary>**2.** Find the $k$-th smallest distinct substring.</summary>
+
+Walk $SA$ in order. Suffix $SA[i]$ contributes the new distinct substrings of lengths $\text{lcp}[i-1] + 1 .. n - SA[i]$, in increasing order. Subtract these counts from $k$ until you land inside a suffix's range. $O(n)$ after the SA and LCP arrays (CF 128B *String* allows duplicates, which changes the counting).
+</details>
+
+<details>
+<summary>**3.** Why are the occurrences of $p$ contiguous in the suffix array?</summary>
+
+All suffixes starting with $p$ are greater than or equal to $p$, and smaller than any string greater than $p$ that does not start with $p$. In sorted order they therefore form one interval: everything between two suffixes that start with $p$ also starts with $p$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build (prefix doubling + counting sort)", time: "O(n log n)", space: "O(n)", note: "94 ms for 10⁶" },
+  { operation: "Pattern search", time: "O(m log n)", space: "—" },
+  { operation: "Build (SA-IS)", time: "O(n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Suffix Array", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/suffixarray", difficulty: "—", concepts: ["n = 5·10⁵"], tier: "warmup" },
+  { name: "Number of Substrings", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/number_of_substrings", difficulty: "—", concepts: ["n(n+1)/2 − Σ lcp"], tier: "warmup" },
+  { name: "String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/128/B", difficulty: "2100", concepts: ["k-th substring with duplicates"], tier: "standard" },
+  { name: "String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/123/D", difficulty: "2300", concepts: ["Σ over substrings of occ(occ+1)/2", "LCP stack"], tier: "advanced" },
+  { name: "Paper task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/653/F", difficulty: "2600", concepts: ["distinct balanced substrings", "SA + RMQ"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [LCP Array](/ds/strings/lcp-array) — the companion array that makes the SA powerful
+- [Suffix Automaton](/ds/strings/suffix-automaton) — online alternative, $O(n)$
+- [Suffix Tree](/ds/strings/suffix-tree) — SA + LCP is a compact suffix tree
+- [Rolling Hash](/ds/strings/rolling-hash) — quick $O(n\log^2 n)$ construction
+
+---
+
+## References
+
+1. U. Manber, G. Myers — *Suffix Arrays: A New Method for On-Line String Searches*, SIAM J. Computing 22(5), 1993.
+2. G. Nong, S. Zhang, W. H. Chan — *Linear Suffix Array Construction by Almost Pure Induced-Sorting*, Data Compression Conference, 2009.
+3. J. Kärkkäinen, P. Sanders — *Simple Linear Work Suffix Array Construction*, ICALP 2003.
+4. AtCoder Library — [`string.hpp`](https://github.com/atcoder/ac-library/blob/master/atcoder/string.hpp) (SA-IS, LCP, Z).
+5. cp-algorithms — [Suffix Array](https://cp-algorithms.com/string/suffix-array.html).

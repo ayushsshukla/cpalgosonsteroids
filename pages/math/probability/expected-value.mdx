@@ -1,0 +1,258 @@
+---
+title: Expected Value
+description: Linearity of expectation and the indicator method, the tail-sum formula, the contribution technique on trees and permutations, geometric waiting times, variance and covariance, and E of squares — the most-used tools in contest probability
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Expected Value
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Basic Probability", href: "/math/probability/basic-probability" },
+  { title: "Probability mod p", href: "/math/probability/probability-mod-p" }
+]} />
+
+## Why This Topic Matters
+
+If you learn one thing from this section, make it **linearity of expectation**:
+$$E[X + Y] = E[X] + E[Y] \quad \textbf{always}, \text{ even when } X \text{ and } Y \text{ are dependent.}$$
+It turns "expected number of [complicated structures]" into a sum of probabilities of **single, local events**, each of which is usually easy. Most expected-value problems up to rating 2200 are solved by linearity plus one clever choice of indicator. This page collects the standard patterns, each with a proof and tested code.
+
+---
+
+## Learning Objectives
+
+- Use indicator variables to compute expectations of counts
+- Use the tail-sum formula $E[X] = \sum_{k \ge 1} P(X \ge k)$ for maxima and waiting times
+- Apply the contribution technique: count each element's or pair's contribution independently
+- Compute variance via covariances of indicators, and $E[X^2]$ via pairs
+
+---
+
+## Definition and Linearity
+
+For a discrete random variable, $E[X] = \sum_x x\, P(X = x)$.
+
+<Callout type="theorem" title="Linearity of expectation">
+For any random variables $X_1, \ldots, X_n$ (dependent or not) and constants $c_i$: $E\big[\sum c_i X_i\big] = \sum c_i E[X_i]$.
+</Callout>
+
+<Callout type="proof">
+$E[X + Y] = \sum_\omega (X(\omega) + Y(\omega))P(\omega) = \sum_\omega X(\omega)P(\omega) + \sum_\omega Y(\omega)P(\omega)$. The sum splits over outcomes, and no independence is used anywhere. $\square$
+</Callout>
+
+<Callout type="warning">
+**Products are different**: $E[XY] = E[X]E[Y]$ requires independence (or at least zero covariance). $E[X^2] \ne E[X]^2$ in general, and $E[1/X] \ne 1/E[X]$.
+</Callout>
+
+---
+
+## The Indicator Method
+
+To compute $E[\text{count of things}]$, write the count as a sum of **indicators** $I_A$ (1 if event $A$ happens, else 0). Since $E[I_A] = P(A)$:
+$$E[\text{count}] = \sum_{\text{candidate things}} P(\text{that thing occurs}).$$
+
+| Count | Indicator for | Probability | Expectation |
+|---|---|---|---|
+| inversions of a random permutation | each pair $i \lt j$ | $\frac12$ | $\frac{n(n-1)}{4}$ |
+| fixed points | each $i$ | $\frac1n$ | $1$ |
+| cycles | "$i$ closes a cycle" in sequential construction | $\frac1i$ | $H_n$ |
+| distinct values among $k$ uniform draws from $n$ | each value | $1 - (1 - \frac1n)^k$ | $n(1 - (1-\frac1n)^k)$ |
+| records (left-to-right maxima) | "$i$-th element is a record" | $\frac1i$ | $H_n$ |
+
+```cpp filename="expect.hpp"
+// Expected number of inversions of a uniformly random permutation of n elements:
+// one indicator per pair (i < j), each inverted with probability 1/2  =>  n(n-1)/4.
+Frac expected_inversions(ll n) { return Frac(n * (n - 1), 4); }
+
+// Expected number of cycles of a random permutation: H_n = 1 + 1/2 + ... + 1/n.
+// (Element i closes a cycle in the "Chinese restaurant" construction with probability 1/i.)
+Frac expected_cycles(int n) {
+    Frac h(0);
+    for (int i = 1; i <= n; i++) h = h + Frac(1, i);
+    return h;
+}
+
+// Expected number of distinct values in k independent uniform draws from {1..n}:
+// sum over values of P(value appears) = n (1 - (1 - 1/n)^k).
+ld expected_distinct(int n, int k) { return n * (1 - powl(1 - 1.0L / n, k)); }
+```
+
+All are tested against brute force over all permutations (for $n \le 7$) and all draw sequences.
+
+---
+
+## The Tail-Sum Formula
+
+For a random variable with values in $\{0, 1, 2, \ldots\}$:
+$$E[X] = \sum_{k \ge 1} P(X \ge k).$$
+Proof: $X = \sum_{k \ge 1} [X \ge k]$; take expectations. The formula shines for **maxima** and **waiting times**, where the cumulative distribution is easy and the exact distribution is not.
+
+**Example (CF 453A *Little Pony and Expected Maximum*).** The maximum of $n$ rolls of an $m$-sided die: $P(\max \le k) = (k/m)^n$, so
+$$E[\max] = \sum_{k=1}^{m} P(\max \ge k) = \sum_{k=1}^m \big(1 - ((k-1)/m)^n\big) = m - \sum_{k=1}^{m-1} (k/m)^n .$$
+
+```cpp filename="expect.hpp"
+// CF 453A: expected maximum of n rolls of an m-sided die.
+// For integer X >= 0:  E[X] = sum_{k>=1} P(X >= k).  Here P(max <= k) = (k/m)^n, so
+// E[max] = sum_{k=1..m} k * ((k/m)^n - ((k-1)/m)^n) = m - sum_{k=1..m-1} (k/m)^n.
+ld expected_max_dice(int m, int n) {
+    ld e = m;
+    for (int k = 1; k < m; k++) e -= powl((ld)k / m, n);
+    return e;
+}
+```
+
+**Geometric waiting time.** Repeat independent trials with success probability $p$ until the first success. $P(T \ge k) = (1-p)^{k-1}$, so $E[T] = \sum_{k \ge 1}(1-p)^{k-1} = \frac1p$. This "**$1/p$ rule**" is the building block of the [coupon collector](/math/probability/coupon-collector) and of every self-loop in [probability DP](/math/probability/probability-dp).
+
+---
+
+## The Contribution Technique
+
+Instead of simulating the whole random process, ask **"in how many / with what probability does element $v$ contribute?"** and sum over $v$.
+
+**CF 280C *Game on Tree*.** Repeatedly choose a uniformly random remaining vertex and delete its whole subtree. What is the expected number of steps?
+
+Vertex $v$ costs a step iff it is chosen *itself*, i.e. iff it is chosen before every one of its ancestors. Consider the random order in which the $\text{depth}(v)$ vertices on the path root → $v$ would be chosen. Choosing other vertices never removes these vertices before one of them is chosen. By symmetry, each of them is equally likely to be first. So
+$$E[\text{steps}] = \sum_v \frac{1}{\text{depth}(v)} \qquad (\text{depth}(\text{root}) = 1).$$
+
+```cpp filename="expect.hpp"
+// CF 280C: repeatedly pick a uniformly random remaining vertex and delete its whole subtree.
+// Vertex v is "picked" (rather than deleted by an ancestor) iff it is the first chosen among
+// its depth(v) ancestors-including-itself -- probability 1/depth(v). By linearity:
+// E[#operations] = sum_v 1/depth(v), with depth(root) = 1.
+ld game_on_tree(const vector<vector<int>>& adj, int root = 0) {
+    int n = adj.size();
+    vector<int> depth(n, 0), st = {root};
+    depth[root] = 1;
+    ld ans = 0;
+    while (!st.empty()) {
+        int v = st.back();
+        st.pop_back();
+        ans += 1.0L / depth[v];
+        for (int u : adj[v]) if (!depth[u]) depth[u] = depth[v] + 1, st.push_back(u);
+    }
+    return ans;
+}
+```
+
+The test suite verifies it against an exact $O(2^n n)$ subset DP on random trees.
+
+<Callout type="tip" title="Typical contribution arguments">
+- **Pairs**: $E[\text{number of pairs with property } Q] = \sum_{i \lt j} P(Q(i, j))$. Inversions, collisions, adjacent equal elements.
+- **Symmetry**: "which of these $k$ items comes first?" has probability $\frac1k$ for each. Records, the game on a tree, randomized quicksort comparisons ($\frac{2}{j - i + 1}$).
+- **Edges of a random tree/graph**: each edge's expected contribution is often a simple product.
+</Callout>
+
+**Randomized quicksort, done properly.** Elements of ranks $i \lt j$ are compared iff one of them is the first pivot chosen among ranks $i..j$, which has probability $\frac{2}{j - i + 1}$. So $E[\text{comparisons}] = \sum_{i \lt j}\frac{2}{j - i + 1} = 2(n+1)H_n - 4n \approx 2n\ln n$.
+
+---
+
+## Variance, Covariance and $E[X^2]$
+
+$\text{Var}(X) = E[X^2] - E[X]^2$. For a sum of indicators $X = \sum I_i$:
+$$E[X^2] = \sum_i P(A_i) + \sum_{i \ne j} P(A_i \cap A_j),$$
+so second moments reduce to **pairs**, exactly like linearity reduces first moments to singles.
+
+**Example: fixed points again.** $E[F^2] = n \cdot \frac1n + n(n-1)\cdot\frac{1}{n(n-1)} = 2$, so $\text{Var}(F) = 2 - 1 = 1$, for every $n \ge 2$. The number of fixed points is approximately Poisson(1).
+
+```cpp filename="expect.hpp"
+// Variance via indicators: Var(sum X_i) = sum Var(X_i) + 2 sum_{i<j} Cov(X_i, X_j).
+// Example: number of fixed points F of a random permutation of n >= 2 elements.
+// E[F] = 1;  E[F^2] = E[F] + sum_{i != j} P(both fixed) = 1 + n(n-1) * 1/(n(n-1)) = 2  =>  Var = 1.
+Frac fixed_points_variance(ll n) {
+    if (n == 1) return Frac(0);
+    Frac e(1), e2 = Frac(1) + Frac(n * (n - 1), n * (n - 1));
+    return e2 - e * e;
+}
+```
+
+**Squares of run lengths** (CF 235B *Let's Play Osu!*): $E[\sum (\text{run length})^2]$ is again linear, once you notice that extending a run from $L$ to $L+1$ adds $2L + 1$. You track $E[L]$, not $E[L^2]$. See [Probability DP](/math/probability/probability-dp#expectations-of-squares).
+
+**Higher powers**: $E[X^k]$ for a sum of indicators expands into $k$-tuples. With [Stirling numbers](/math/combinatorics/bell-stirling), $X^k = \sum_j {k \brace j} j!\binom{X}{j}$, and $E\binom{X}{j}$ counts $j$-subsets. This is the key to CF 1278F *Cards*.
+
+---
+
+## Common Mistakes
+
+1. **Expecting linearity to work for products or quotients.** It doesn't. $E[XY]$ needs pairs.
+2. **Forgetting conditioning on "the process is still running"**: the tail sum needs $P(X \ge k)$, not $P(X = k)$.
+3. **Using $E[\max] = \max E$**: always wrong in general.
+4. **Indicators over the wrong objects**: pick objects whose probability is *local* and easy (one element, one pair).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** A random permutation of $1..n$. Expected number of $i$ with $p_i \gt p_{i+1}$ (descents)?</summary>
+
+Each adjacent pair is a descent with probability $\frac12$, so the expectation is $\frac{n-1}{2}$.
+</details>
+
+<details>
+<summary>**2.** CF 839C *Journey*: a horse walks from the root of a tree, moving to a uniformly random unvisited neighbour until stuck. Expected length of the journey?</summary>
+
+Let $P(v)$ be the probability of reaching $v$. Then $P(\text{child } c) = P(v)/\#\text{children}(v)$, and the expected length is $\sum_{v \ne \text{root}} P(v)$, by linearity over edges. Equivalently, a DFS that passes probability down.
+</details>
+
+<details>
+<summary>**3.** $n$ people throw their hats in a box and each takes a random hat. Expected number of people who get their own hat, and the variance?</summary>
+
+Both are $1$ (fixed points of a random permutation, $n \ge 2$).
+</details>
+
+<details>
+<summary>**4.** Expected number of comparisons of randomized quicksort on $n = 3$ distinct elements, from the formula?</summary>
+
+$2(n+1)H_n - 4n = 8 \cdot \frac{11}{6} - 12 = \frac{44}{3} - 12 = \frac83$. Check: the first pivot always makes 2 comparisons, and if it is an extreme element (probability $\frac23$), one more comparison follows: $2 + \frac23 = \frac83$. ✓
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Linearity / indicators", time: "O(number of candidate events)", space: "O(1)" },
+  { operation: "Tail sum for max of n dice", time: "O(m log n)", space: "O(1)" },
+  { operation: "Game on tree (contribution)", time: "O(n)", space: "O(n)" },
+  { operation: "Second moment via pairs", time: "O(pairs) or closed form", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Little Pony and Expected Maximum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/453/A", difficulty: "1600", concepts: ["tail sum"], tier: "warmup" },
+  { name: "Journey", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/839/C", difficulty: "1500", concepts: ["linearity over edges"], tier: "warmup" },
+  { name: "Wet Shark and Flowers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/621/C", difficulty: "1700", concepts: ["linearity over adjacent pairs"], tier: "standard" },
+  { name: "Puzzles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/696/B", difficulty: "1700", concepts: ["each other vertex precedes with prob 1/2"], tier: "standard" },
+  { name: "Game on Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/280/C", difficulty: "2200", concepts: ["1/depth contribution"], tier: "standard" },
+  { name: "Inversion Expectation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1096/F", difficulty: "2300", concepts: ["pairs: known/unknown cases", "mod p"], tier: "advanced" },
+  { name: "Expected Square Beauty", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1187/F", difficulty: "2500", concepts: ["E[X²] via pairs of indicators"], tier: "advanced" },
+  { name: "Cards", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1278/F", difficulty: "2600", concepts: ["E[x^k] with Stirling numbers"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Probability DP](/math/probability/probability-dp) — when linearity alone isn't enough
+- [Coupon Collector](/math/probability/coupon-collector) — sums of geometric waiting times
+- [Randomized Algorithms](/math/probability/randomized-algorithms) — quickselect and quicksort analyses
+- [Bell & Stirling Numbers](/math/combinatorics/bell-stirling) — moments of sums of indicators
+
+---
+
+## References
+
+1. M. Mitzenmacher, E. Upfal — *Probability and Computing*, 2nd ed., Ch. 2–3 (expectation, indicators, variance).
+2. R. Motwani, P. Raghavan — *Randomized Algorithms*, Cambridge University Press, 1995, Ch. 1 (quicksort analysis).
+3. R. L. Graham, D. E. Knuth, O. Patashnik — *Concrete Mathematics*, 2nd ed., Ch. 8 (discrete probability).

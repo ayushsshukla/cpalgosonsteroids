@@ -1,0 +1,243 @@
+---
+title: Random Walks
+description: Random walks on lines, trees and graphs — gambler's ruin with proofs, martingales and optional stopping, hitting times on trees (2·size − 1), stationary distribution deg/2m, the commute-time theorem via electrical networks, and Pólya's recurrence theorem
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Random Walks
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Markov Chains", href: "/math/probability/markov-chains" },
+  { title: "Expected Value", href: "/math/probability/expected-value" }
+]} />
+
+## Why This Topic Matters
+
+Random walks are the Markov chains with the most structure, so many quantities have **closed forms** instead of $O(n^3)$ linear systems. Examples: the probability of reaching $N$ before $0$, the expected time to walk up a tree, and the expected time for a round trip between two vertices. Knowing these formulas turns "solve a 10⁵-variable system" into "one DFS". The tools behind them, **martingales** and **electrical networks**, are among the most beautiful ideas in probability.
+
+---
+
+## Learning Objectives
+
+- Solve gambler's ruin (fair and biased) by first-step analysis and by martingales
+- Use optional stopping and Wald's identity safely
+- Compute hitting times on trees in $O(n)$ with the $2 \cdot \text{size} - 1$ formula
+- Relate random walks on graphs to electrical networks: commute time $= 2m \cdot R_{\text{eff}}$
+
+---
+
+## Gambler's Ruin
+
+Start at $i \in [0, N]$. Each step moves $+1$ with probability $p$ and $-1$ with probability $q = 1 - p$. Stop at $0$ or $N$.
+
+<Callout type="theorem" title="Gambler's ruin">
+With $r = q/p$:
+$$P(\text{reach } N) = \begin{cases} \dfrac{i}{N} & p = q \\[2mm] \dfrac{1 - r^i}{1 - r^N} & p \ne q \end{cases}$$
+
+$$E[\text{steps}] = \begin{cases} i(N - i) & p = q \\[2mm] \dfrac{i}{q - p} - \dfrac{N}{q - p}\,P(\text{reach } N) & p \ne q. \end{cases}$$
+</Callout>
+
+<Callout type="proof" title="Proof (first-step analysis)">
+$w_i = P(\text{reach } N)$ satisfies $w_i = p\,w_{i+1} + q\,w_{i-1}$ with $w_0 = 0$ and $w_N = 1$. This is a linear recurrence with characteristic roots $1$ and $r$. So $w_i = A + Br^i$ (or $A + Bi$ if $r = 1$), and the boundary conditions give the formula. For the time, $e_i = 1 + p\,e_{i+1} + q\,e_{i-1}$ with $e_0 = e_N = 0$. A particular solution is $\frac{i}{q - p}$ (or $-i^2$ when $p = q$), plus the homogeneous part. $\square$
+</Callout>
+
+```cpp filename="walks.hpp"
+// Gambler's ruin: start with i, each step +1 w.p. p, -1 w.p. q = 1 - p; stop at 0 or N.
+// P(reach N) = i/N if p = q, else (1 - (q/p)^i) / (1 - (q/p)^N).
+// E[steps]  = i (N - i) if p = q, else i/(q - p) - (N/(q - p)) * P(reach N).
+pair<ld, ld> gamblers_ruin(int i, int N, ld p) {
+    ld q = 1 - p;
+    if (fabsl(p - q) < 1e-15L) return {(ld)i / N, (ld)i * (N - i)};
+    ld r = q / p, win = (1 - powl(r, i)) / (1 - powl(r, N));
+    return {win, i / (q - p) - N / (q - p) * win};
+}
+```
+
+The test suite checks both formulas against a direct linear solve, and mod $p$ against the general [absorbing-chain solver](/math/probability/markov-chains#absorbing-chains).
+
+<Callout type="info" title="Even a small bias is decisive">
+With $p = 0.49$, starting at 100 and stopping at 0 or 200: $P(\text{win}) = \frac{1 - r^{100}}{1 - r^{200}}$ with $r = \frac{51}{49}$. That is about $0.018$. A 1% edge per bet becomes a 98% chance of ruin over the long run.
+</Callout>
+
+---
+
+## Martingales and Optional Stopping
+
+A process $M_t$ is a **martingale** if $E[M_{t+1} \mid \text{history}] = M_t$: a "fair game". **Optional stopping**: if $T$ is a stopping time with $E[T] \lt \infty$ and the increments are bounded, then $E[M_T] = E[M_0]$.
+
+- **Fair ruin**: $S_t$ itself is a martingale. $E[S_T] = i$, and $E[S_T] = N \cdot P(\text{win})$, so $P(\text{win}) = i/N$ in one line.
+- **Fair ruin time**: $S_t^2 - t$ is a martingale. $E[S_T^2] - E[T] = i^2$ and $E[S_T^2] = N^2 \cdot \frac{i}{N}$, so $E[T] = iN - i^2 = i(N - i)$.
+- **Biased ruin**: $r^{S_t}$ is a martingale. That gives the $\frac{1 - r^i}{1 - r^N}$ formula immediately.
+- **Wald's identity**: $E[\sum_{k=1}^T X_k] = E[T]\,E[X]$ for i.i.d. steps and a stopping time $T$ with $E[T] \lt \infty$.
+
+<Callout type="warning" title="The conditions matter">
+A simple symmetric walk started at 0 and stopped when it first hits $+1$ has $E[S_T] = 1 \ne 0$. The stopping time is finite almost surely, but $E[T] = \infty$, so optional stopping does not apply. "Double after every loss" betting systems fail for exactly this reason.
+</Callout>
+
+---
+
+## Hitting Times on Trees
+
+<Callout type="theorem" title="Up-step on a tree">
+In a simple random walk on a tree, the expected time to go from $v$ to its parent is $h(v) = 2\,\text{size}(v) - 1$, where $\text{size}(v)$ counts the vertices in $v$'s subtree.
+</Callout>
+
+<Callout type="proof">
+Consider the walk restricted to $v$'s subtree plus the edge to the parent $u$. This is a tree with $m = \text{size}(v)$ edges. Its stationary distribution gives $\pi_u = \frac{\deg u}{2m} = \frac{1}{2m}$ in this restricted graph, so by Kac's lemma the expected return time to $u$ is $2m$. A return trip from $u$ is one step down to $v$, then the hitting time back up: $2m = 1 + h(v)$. $\square$
+</Callout>
+
+So the expected time from any vertex to an ancestor is a path sum of $h$, $O(n)$ for all vertices with one DFS. Going **down** to a specific child is harder (it is not symmetric), but it follows from the same kind of argument, or from a bottom-up "$E_v = a_v + b_v E_{\text{parent}}$" elimination.
+
+```cpp filename="walks.hpp"
+// Expected steps of a simple random walk on a tree to go from v to its parent:
+// h(v) = 2 * (number of edges in the subtree of v, plus the edge to the parent) - 1
+//      = 2 * size(v) - 1,
+// because the walk confined to subtree(v) + edge is a graph with m = size(v) edges and the
+// expected return time to the parent is 2m (stationary distribution deg/2m).
+// Hitting time from u to an ancestor a = sum of h over the path. Returns h for all vertices.
+vector<ll> tree_up_times(const vector<vector<int>>& adj, int root = 0) {
+    int n = adj.size();
+    vector<int> par(n, -1), order = {root};
+    vector<ll> sz(n, 1), h(n, 0);
+    par[root] = root;
+    for (size_t i = 0; i < order.size(); i++)
+        for (int u : adj[order[i]]) if (par[u] < 0) par[u] = order[i], order.push_back(u);
+    for (int i = n - 1; i > 0; i--) sz[par[order[i]]] += sz[order[i]];
+    for (int v = 0; v < n; v++) if (v != root) h[v] = 2 * sz[v] - 1;
+    return h;
+}
+```
+
+Verified mod $p$ against the absorbing-chain solver on random trees.
+
+---
+
+## Random Walks on Graphs and Electrical Networks
+
+On a connected undirected graph with $m$ edges, a simple random walk has stationary distribution $\pi_v = \frac{\deg v}{2m}$, by detailed balance: $\pi_u \frac{1}{\deg u} = \frac{1}{2m} = \pi_v \frac{1}{\deg v}$. So the expected return time to $v$ is $\frac{2m}{\deg v}$.
+
+**Electrical analogy.** Replace each edge by a 1-ohm resistor. The **effective resistance** $R_{\text{eff}}(s, t)$ is the voltage needed to drive 1 ampere from $s$ to $t$. Hitting probabilities are voltages, and expected edge crossings are currents.
+
+<Callout type="theorem" title="Commute time theorem (Chandra, Raghavan, Ruzzo, Smolensky, Tiwari 1989)">
+$$H(s, t) + H(t, s) = 2m \cdot R_{\text{eff}}(s, t).$$
+</Callout>
+
+**Corollaries.** On a tree, $R_{\text{eff}}$ is the path length $d$, so the commute time is $2(n-1)d$. On a path of length $n$ the end-to-end hitting time is $n^2$. The **cover time** of any connected graph is at most $2m(n-1)$ (walk along a spanning tree).
+
+```cpp filename="walks.hpp"
+// Effective resistance between s and t in a graph with unit resistors (multi-edges allowed):
+// ground t, inject 1 unit of current at s, solve the Laplacian L x = e_s (row/col t removed),
+// R_eff = x_s. Commute time theorem (Chandra et al. 1989): H(s,t) + H(t,s) = 2 m R_eff.
+ld effective_resistance(int n, const vector<pair<int, int>>& edges, int s, int t) {
+    vector<vector<ld>> L(n, vector<ld>(n, 0));
+    for (auto [u, v] : edges) L[u][u] += 1, L[v][v] += 1, L[u][v] -= 1, L[v][u] -= 1;
+    vector<int> idx;
+    for (int i = 0; i < n; i++) if (i != t) idx.push_back(i);
+    int k = idx.size();
+    vector<vector<ld>> A(k, vector<ld>(k + 1, 0));
+    for (int i = 0; i < k; i++) {
+        for (int j = 0; j < k; j++) A[i][j] = L[idx[i]][idx[j]];
+        A[i][k] = idx[i] == s ? 1 : 0;
+    }
+    for (int c = 0; c < k; c++) {                         // Gaussian elimination, partial pivoting
+        int piv = c;
+        for (int r = c + 1; r < k; r++) if (fabsl(A[r][c]) > fabsl(A[piv][c])) piv = r;
+        swap(A[c], A[piv]);
+        for (int r = 0; r < k; r++) {
+            if (r == c) continue;
+            ld f = A[r][c] / A[c][c];
+            for (int j = c; j <= k; j++) A[r][j] -= f * A[c][j];
+        }
+    }
+    for (int i = 0; i < k; i++) if (idx[i] == s) return A[i][k] / A[i][i];
+    return 0;
+}
+```
+
+The test suite **verifies the theorem numerically** on random multigraphs. It computes $H(s, t)$ and $H(t, s)$ by solving the hitting-time linear systems, and $R_{\text{eff}}$ by solving the grounded Laplacian, independently, and checks that they agree to $10^{-7}$.
+
+---
+
+## Pólya's Recurrence Theorem
+
+The simple random walk on $\mathbb{Z}^d$ returns to the origin with probability 1 for $d = 1, 2$ (**recurrent**), and with probability less than 1 for $d \ge 3$ (**transient**; about 0.34 for $d = 3$). Proof idea: the expected number of returns is $\sum_t P(S_{2t} = 0) \sim \sum_t c\,t^{-d/2}$, which diverges iff $d \le 2$. "A drunk man will find his way home, but a drunk bird may get lost forever" (Kakutani). In the electrical language: the resistance to infinity is infinite iff $d \le 2$.
+
+---
+
+## Common Mistakes
+
+1. **Applying optional stopping without $E[T] \lt \infty$** (or bounded increments).
+2. **Using $i(N - i)$ for a biased walk**: it is only valid for $p = q$.
+3. **Down-hitting times on trees with the up formula**: $H(u \to \text{child})$ is not $2\,\text{size} - 1$.
+4. **Treating multi-edges as single edges**: degrees and $m$ both change.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Expected time for a simple random walk on a path $0 - 1 - \cdots - n$ to go from $0$ to $n$?</summary>
+
+Root the path at $n$. Vertex $k$ has subtree $\{0..k\}$ of size $k + 1$, so $h(k) = 2k + 1$. Summing $k = 0..n-1$ gives $n^2$.
+</details>
+
+<details>
+<summary>**2.** Commute time between two adjacent vertices of a cycle $C_n$?</summary>
+
+$R_{\text{eff}}$ is a 1-ohm edge in parallel with $(n-1)$ ohms: $\frac{n-1}{n}$. With $m = n$, the commute time is $2n \cdot \frac{n-1}{n} = 2(n - 1)$. By symmetry, $H(s,t) = n - 1$.
+</details>
+
+<details>
+<summary>**3.** CF 1823F *Random Walk*: expected number of visits to each vertex of a tree in a walk from $s$ until it reaches $t$?</summary>
+
+Vertices on the $s$–$t$ path, and those hanging off it, get visit counts proportional to degree. From the electrical view, the expected number of visits to $v$ is $\deg(v)$ times the "voltage", i.e. the distance-based weight along the path. The editorial result: $\deg(v) \cdot d(\text{proj}(v), t)$ for vertices whose projection onto the path is $\text{proj}(v)$, and $1$ for $t$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Gambler's ruin probabilities / times", time: "O(log N)", space: "O(1)", note: "closed form" },
+  { operation: "Up-hitting times on a tree (all vertices)", time: "O(n)", space: "O(n)" },
+  { operation: "Hitting times on a general graph", time: "O(n³)", space: "O(n²)", note: "linear system" },
+  { operation: "Effective resistance", time: "O(n³)", space: "O(n²)", note: "grounded Laplacian solve" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Random Walk", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1823/F", difficulty: "2600", concepts: ["visits ∝ degree", "tree path"], tier: "advanced" },
+  { name: "Broken robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/24/D", difficulty: "2400", concepts: ["walk on a grid", "tridiagonal rows"], tier: "standard" },
+  { name: "Museum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/113/D", difficulty: "2700", concepts: ["two walkers", "product chain"], tier: "advanced" },
+  { name: "Wish I Knew How to Sort", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1753/C", difficulty: "2000", concepts: ["sum of geometric waits", "progress chain"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Markov Chains](/math/probability/markov-chains) — the general machinery
+- [Coupon Collector](/math/probability/coupon-collector) — a walk on "number collected"
+- [Kirchhoff's Theorem](/math/linear-algebra/kirchhoff) — the Laplacian again: spanning trees and resistances are closely linked
+- [Randomized Algorithms](/math/probability/randomized-algorithms) — random-walk algorithms (2-SAT walk, USTCON)
+
+---
+
+## References
+
+1. P. G. Doyle, J. L. Snell — *Random Walks and Electric Networks*, Mathematical Association of America, 1984 (free online).
+2. A. K. Chandra, P. Raghavan, W. L. Ruzzo, R. Smolensky, P. Tiwari — *The Electrical Resistance of a Graph Captures its Commute and Cover Times*, Proc. 21st ACM STOC, 1989.
+3. G. Pólya — *Über eine Aufgabe der Wahrscheinlichkeitsrechnung betreffend die Irrfahrt im Straßennetz*, Mathematische Annalen 84, 1921.
+4. L. Lovász — *Random Walks on Graphs: A Survey*, Combinatorics, Paul Erdős is Eighty, Vol. 2, 1993.
+5. D. Williams — *Probability with Martingales*, Cambridge University Press, 1991 (optional stopping).

@@ -1,0 +1,212 @@
+---
+title: Binary / XOR Trie
+description: Tries over the bits of integers — insert/erase with counts, maximum and minimum XOR by greedy descent, k-th smallest under an XOR mask, counting (v xor x) below a limit, prefix-XOR reductions, and the trie view of XOR-MST
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Binary / XOR Trie
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Basic Trie", href: "/ds/trie/basic-trie" },
+  { title: "Bit Operations", href: "/math/algebra/boolean-algebra" }
+]} />
+
+## Why This Topic Matters
+
+Insert integers into a trie by their bits, **most significant first**. Comparisons of $v \oplus x$ are decided at the highest differing bit, and that bit is exactly where the trie branches. So "maximize $v \oplus x$" becomes a greedy walk: at every level, take the branch that makes this bit of the XOR 1. That one idea, plus subtree counts, solves a whole family of XOR problems in $O(B)$ per operation, with $B$ the bit width:
+
+- maximum or minimum XOR with a query;
+- the $k$-th smallest XOR;
+- counting XORs below a bound;
+- the maximum-XOR subarray;
+- the XOR minimum spanning tree.
+
+---
+
+## Learning Objectives
+
+- Build a binary trie over $B$-bit integers with subtree counts (a multiset)
+- Answer max/min XOR, $k$-th smallest of $\{v \oplus m\}$, and $\#\{v : v \oplus x \lt L\}$
+- Reduce subarray-XOR problems to prefix XORs
+- Know the XOR-MST divide-and-conquer on the trie
+
+---
+
+## Structure and Greedy Queries
+
+```cpp filename="bintrie.hpp"
+// Binary trie over B-bit non-negative integers (a multiset). Each node counts the numbers in
+// its subtree, so it supports insert, erase, max/min XOR with a query value, the k-th smallest
+// value after XOR-ing everything with a mask, and counting values with (v ^ x) < limit.
+struct BinaryTrie {
+    static constexpr int B = 30;
+    vector<array<int, 2>> ch = {{0, 0}};
+    vector<int> cnt = {0};
+    void add(u64 x, int d) {                             // d = +1 insert, -1 erase (must exist)
+        int v = 0;
+        cnt[v] += d;
+        for (int b = B - 1; b >= 0; b--) {
+            int c = x >> b & 1;
+            if (!ch[v][c]) { ch[v][c] = ch.size(); ch.push_back({0, 0}); cnt.push_back(0); }
+            v = ch[v][c];
+            cnt[v] += d;
+        }
+    }
+    void insert(u64 x) { add(x, 1); }
+    void erase(u64 x) { add(x, -1); }
+    // max over stored v of (v ^ x): greedily take the opposite bit when it exists. Set non-empty.
+    u64 max_xor(u64 x) const {
+        int v = 0;
+        u64 res = 0;
+        for (int b = B - 1; b >= 0; b--) {
+            int want = (x >> b & 1) ^ 1;
+            if (ch[v][want] && cnt[ch[v][want]] > 0) res |= 1ULL << b, v = ch[v][want];
+            else v = ch[v][want ^ 1];
+        }
+        return res;
+    }
+    u64 min_xor(u64 x) const { return max_xor(x ^ ((1ULL << B) - 1)) ^ ((1ULL << B) - 1); }
+    // k-th smallest (0-indexed) of { v ^ mask : v stored }.
+    u64 kth(int k, u64 mask = 0) const {
+        int v = 0;
+        u64 res = 0;
+        for (int b = B - 1; b >= 0; b--) {
+            int lo = mask >> b & 1;                      // child giving bit 0 after XOR
+            int c0 = ch[v][lo] ? cnt[ch[v][lo]] : 0;
+            if (k < c0) v = ch[v][lo];
+            else { k -= c0; res |= 1ULL << b; v = ch[v][lo ^ 1]; }
+        }
+        return res;
+    }
+    // Number of stored v with (v ^ x) < limit: at each bit where limit has a 1, every v that
+    // matches so far and makes the XOR bit 0 is counted wholesale.
+    int count_less(u64 x, u64 limit) const {
+        int v = 0, res = 0;
+        for (int b = B - 1; b >= 0 && v >= 0; b--) {
+            int xb = x >> b & 1, lb = limit >> b & 1;
+            if (lb) {
+                if (ch[v][xb]) res += cnt[ch[v][xb]];
+                v = ch[v][xb ^ 1] ? ch[v][xb ^ 1] : -1;
+            } else v = ch[v][xb] ? ch[v][xb] : -1;
+        }
+        return res;
+    }
+};
+```
+
+- **max XOR**: at bit $b$, prefer the child with the *opposite* bit of $x$ (it makes bit $b$ of the XOR equal 1) if it is non-empty. A 1 at a higher bit beats any lower bits, so greedy is optimal.
+- **min XOR**: the same, preferring the *same* bit. (The code reuses max with the complemented query.)
+- **$k$-th smallest of $\{v \oplus m\}$**: at bit $b$, the child matching $m$'s bit gives XOR bit 0. If it contains more than $k$ values, go there; otherwise subtract its count and go to the other child.
+- **count $v \oplus x \lt L$**: walk along $L$'s bits. Wherever $L$ has a 1, every value that would make the XOR bit 0 is smaller, so add that whole subtree's count, then continue on the side that keeps the XOR equal to $L$'s bit.
+
+All four are verified against brute force under random inserts and erases (300 runs × 200 operations).
+
+---
+
+## Prefix XOR Reductions
+
+The XOR of a subarray is $a_l \oplus \cdots \oplus a_r = P_{r+1} \oplus P_l$ with prefix XORs $P$. So "**maximum XOR subarray**" is "maximum XOR of two prefix values". Insert the prefixes one by one, and query each new one against the earlier ones.
+
+```cpp filename="bintrie.hpp"
+// Maximum XOR of a subarray: XOR of a[l..r] = P[r+1] ^ P[l] with prefix XORs, so it is the
+// max over pairs of prefix values -- insert prefixes one by one and query each. O(n B).
+u64 max_xor_subarray(const vector<u64>& a) {
+    BinaryTrie T;
+    T.insert(0);
+    u64 pre = 0, best = 0;
+    for (u64 x : a) {
+        pre ^= x;
+        best = max(best, T.max_xor(pre));
+        T.insert(pre);
+    }
+    return best;
+}
+```
+
+Tested against $O(n^2)$ brute force. Variants: count subarrays with XOR below $k$ (`count_less` per prefix), or require a subarray in $[l, r]$, which needs the [persistent trie](/ds/trie/persistent-trie).
+
+---
+
+## XOR Minimum Spanning Tree
+
+CF 888G: a complete graph with edge weights $a_i \oplus a_j$; find the MST. Insert all values into the binary trie. In the trie, each internal node with both children contributes **exactly one** MST edge: the minimum XOR between its left and right subtrees. All values in one subtree share the higher bits and differ from the other subtree at this bit (Borůvka's principle on the trie). Compute that minimum by querying each element of the smaller subtree against the larger one. Small-to-large gives $O(n \log n \cdot B)$.
+
+---
+
+## Common Mistakes
+
+1. **Too few bits**: $B$ must cover the maximum value, and its XOR with queries.
+2. **Erasing a value that is not present**: counts go negative. Check first, or keep a multiset alongside.
+3. **Greedy into an empty child**: with erasures, a child pointer may exist with count 0. Test `cnt > 0`, not pointer existence.
+4. **Using a basic trie where a [linear basis](/math/linear-algebra/xor-basis) is meant**: "max XOR of a **subset**" is linear algebra over $\mathbb{F}_2$, not a trie problem.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CF 923C *Perfect Security*: for each $a_i$ in order, pick an unused $p_j$ minimizing $a_i \oplus p_j$, and output the lexicographically smallest result.</summary>
+
+Insert all $p$ into the trie. For each $a_i$, take `min_xor` against the current multiset and erase the chosen value. Greedy per position gives the lexicographically smallest output, because each position independently takes its minimum among the remaining values.
+</details>
+
+<details>
+<summary>**2.** CF 817E *Choosing The Commander*: maintain a multiset; query how many $p$ satisfy $p \oplus x \lt L$.</summary>
+
+Exactly `count_less(x, L)` on a binary trie with insert and erase. $O(B)$ per operation.
+</details>
+
+<details>
+<summary>**3.** CF 1416C *XOR Inverse*: choose $x$ minimizing the number of inversions of $a_i \oplus x$.</summary>
+
+Decide each bit of $x$ independently. In the trie, at each node, count the pairs (left-subtree value after right-subtree value, in index order) and vice versa. Setting $x$'s bit flips which pairs are inversions. Sum per bit level and choose the cheaper option. $O(nB)$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Insert / erase", time: "O(B)", space: "O(B) new nodes per insert" },
+  { operation: "max / min XOR, k-th, count-less", time: "O(B)", space: "—" },
+  { operation: "Max XOR subarray", time: "O(n B)", space: "O(n B)" },
+  { operation: "XOR-MST (small-to-large)", time: "O(n B log n)", space: "O(n B)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Set Xor-Min", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/set_xor_min", difficulty: "—", concepts: ["insert/erase/min xor"], tier: "warmup" },
+  { name: "Vasiliy's Multiset", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/706/D", difficulty: "1800", concepts: ["max xor with erase"], tier: "warmup" },
+  { name: "Perfect Security", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/923/C", difficulty: "1800", concepts: ["min xor + erase"], tier: "standard" },
+  { name: "Choosing The Commander", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/817/E", difficulty: "2000", concepts: ["count v ^ x below L"], tier: "standard" },
+  { name: "XOR Inverse", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1416/C", difficulty: "2000", concepts: ["per-bit inversion counts on the trie"], tier: "standard" },
+  { name: "Sausage Maximization", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/282/E", difficulty: "2200", concepts: ["prefix xor vs suffix xor"], tier: "standard" },
+  { name: "Xor-MST", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/888/G", difficulty: "2300", concepts: ["Borůvka on the trie"], tier: "advanced" },
+  { name: "Tree and XOR", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1055/F", difficulty: "2900", concepts: ["k-th smallest pairwise xor", "level-by-level counting"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Persistent Trie](/ds/trie/persistent-trie) — XOR queries restricted to index ranges
+- [XOR Basis](/math/linear-algebra/xor-basis) — subset XOR problems
+- [Wavelet Matrix](/ds/strings/wavelet-strings) — a binary trie over values, laid out by position
+
+---
+
+## References
+
+1. Codeforces Educational Round 32, problem G *Xor-MST* — editorial (Borůvka on a binary trie).
+2. D. E. Knuth — *The Art of Computer Programming*, Vol. 3, §6.3 (digital search trees).

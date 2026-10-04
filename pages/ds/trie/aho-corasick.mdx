@@ -1,0 +1,211 @@
+---
+title: Aho–Corasick Automaton
+description: Multi-pattern matching in linear time — trie plus failure links, the BFS construction of the full DFA, counting all pattern occurrences via the failure-link tree, output links, and DP over the automaton
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Aho–Corasick Automaton
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Basic Trie", href: "/ds/trie/basic-trie" },
+  { title: "Prefix Function (KMP automaton)", href: "/ds/strings/prefix-z#the-kmp-automaton" }
+]} />
+
+## Why This Topic Matters
+
+KMP finds one pattern in a text in $O(n + m)$. Running it $k$ times costs $O(kn)$. **Aho–Corasick** (1975, built for the Unix `fgrep`) builds one automaton for **all** patterns: a trie with failure links, then completed into a DFA. It scans the text once, in $O(n)$ transitions. It also turns "count strings of length $n$ that avoid, or contain, any of these patterns" into a DP over automaton states, which is one of the most common hard DP patterns in contests.
+
+---
+
+## Learning Objectives
+
+- Build the trie of patterns, the failure links, and the full transition function by BFS
+- Count occurrences of every pattern in $O(|t| + \sum|p|)$ by summing over the failure-link tree
+- Know output (dictionary) links, and when they are needed
+- Run DP over automaton states (avoid/contain patterns, matrix power for huge $n$)
+
+---
+
+## Failure Links
+
+Node $v$ represents the string $\text{str}(v)$, a prefix of some pattern. Its **failure link** points to the node of the **longest proper suffix of $\text{str}(v)$ that is also in the trie**. This generalizes the prefix function: with a single pattern, the failure links *are* $\pi$.
+
+**BFS construction.** Process nodes by depth. For a child $u = \text{go}(v, c)$: $\text{link}(u) = \text{go}(\text{link}(v), c)$. This is already well-defined, because $\text{link}(v)$ is shallower and its transitions are final. For a **missing** transition, set $\text{go}(v, c) = \text{go}(\text{link}(v), c)$. This turns the trie into a complete DFA, so the text scan never loops.
+
+```cpp filename="aho.hpp"
+// Aho-Corasick automaton (1975): a trie of the patterns plus failure links (link[v] = node of
+// the longest proper suffix of v's string that is also a trie node), turned into a full DFA
+// go[v][c] by BFS. Build O(sum |p| * sigma); matching a text O(|t|).
+struct AhoCorasick {
+    vector<array<int, 26>> go = {{}};
+    vector<int> link = {0}, term;                        // term[i] = node of pattern i
+    vector<int> order;                                   // BFS order (for bottom-up sums)
+    int add(const string& p) {
+        int v = 0;
+        for (char ch : p) {
+            int c = ch - 'a';
+            if (!go[v][c]) go[v][c] = go.size(), go.push_back({}), link.push_back(0);
+            v = go[v][c];
+        }
+        term.push_back(v);
+        return v;
+    }
+    void build() {
+        queue<int> q;
+        for (int c = 0; c < 26; c++) if (go[0][c]) q.push(go[0][c]);   // depth-1 nodes link to root
+        order.clear();
+        while (!q.empty()) {
+            int v = q.front();
+            q.pop();
+            order.push_back(v);
+            for (int c = 0; c < 26; c++) {
+                int u = go[v][c];
+                if (u) { link[u] = go[link[v]][c]; q.push(u); }   // child: extend the parent's link
+                else go[v][c] = go[link[v]][c];                   // missing edge: follow the link
+            }
+        }
+    }
+};
+```
+
+Build cost: $O(\sigma \sum |p|)$. With `map` transitions you would follow links lazily instead (amortized like KMP).
+
+---
+
+## Counting Occurrences
+
+Scan the text through the DFA and count visits per node. A visit to $v$ means $\text{str}(v)$ ends at this position, and so does **every suffix of it that is a trie node**: all of $v$'s ancestors in the failure-link tree. So push the visit counts up the failure-link tree, deepest first (reverse BFS order). Then pattern $i$'s count is the total at its terminal node.
+
+```cpp filename="aho.hpp"
+// Occurrences of every pattern in text t, O(|t| + sum |p|): count visits per node while scanning,
+// then push counts up the failure-link tree (deeper nodes first = reverse BFS order), because an
+// occurrence of v's string is also an occurrence of every suffix of it.
+vector<ll> count_matches(AhoCorasick& ac, const string& t) {
+    vector<ll> visits(ac.go.size(), 0);
+    int v = 0;
+    for (char ch : t) v = ac.go[v][ch - 'a'], visits[v]++;
+    for (int i = ac.order.size() - 1; i >= 0; i--) visits[ac.link[ac.order[i]]] += visits[ac.order[i]];
+    vector<ll> res;
+    for (int node : ac.term) res.push_back(visits[node]);
+    return res;
+}
+```
+
+$O(|t| + \sum |p|)$, independent of how many occurrences there are. This is important because the number of occurrences can be $\Theta(|t|\sqrt{\sum|p|})$. Verified against `string::compare` counting on 1000 random instances.
+
+<Callout type="info" title="Output links for listing occurrences">
+To **list** every occurrence as it happens, not just count, store at each node an **output link**: the nearest failure-link ancestor that is a terminal node. Following output links visits only real matches, so the scan costs $O(|t| + \text{occ})$.
+</Callout>
+
+---
+
+## DP Over the Automaton
+
+**Count length-$n$ strings over $\sigma$ letters containing none of the patterns.** Mark a state **bad** if it, or any failure-link ancestor, is terminal (propagate along BFS order). Then the answer is the number of length-$n$ walks from the root avoiding bad states:
+
+```cpp filename="aho.hpp"
+// DP over the automaton: number of strings of length n over 'a'..'a'+sigma-1 containing NONE of
+// the patterns, modulo mod. A state is "bad" if it, or any failure-link ancestor, ends a pattern.
+ll count_avoiding(AhoCorasick& ac, int n, int sigma, ll mod) {
+    int m = ac.go.size();
+    vector<char> bad(m, 0);
+    for (int node : ac.term) bad[node] = 1;
+    for (int v : ac.order) bad[v] |= bad[ac.link[v]];    // BFS order: link already final
+    vector<ll> dp(m, 0), nd(m);
+    dp[0] = 1;
+    for (int step = 0; step < n; step++) {
+        fill(nd.begin(), nd.end(), 0);
+        for (int v = 0; v < m; v++) if (dp[v] && !bad[v])
+            for (int c = 0; c < sigma; c++) {
+                int u = ac.go[v][c];
+                if (!bad[u]) nd[u] = (nd[u] + dp[v]) % mod;
+            }
+        dp.swap(nd);
+    }
+    ll total = 0;
+    for (ll x : dp) total = (total + x) % mod;
+    return total;
+}
+```
+
+$O(n \cdot \text{states} \cdot \sigma)$. Verified against enumerating all $\sigma^n$ strings. For huge $n$ ($10^{18}$), raise the transition matrix to the $n$-th power: $O(\text{states}^3\log n)$, as in CF 696D *Legen...*, which maximizes a score over a (max, +) [semiring](/math/algebra/matrix-semirings).
+
+---
+
+## Common Mistakes
+
+1. **Computing links in DFS order**: $\text{link}(v)$ must be final before its children's links. Use BFS.
+2. **Forgetting to propagate "terminal" through failure links**: the pattern `b` occurs inside the state for `ab` even though `ab` is not terminal.
+3. **Counting occurrences by walking output links for every position**: that is $O(\text{occ})$, which can be huge. Sum on the link tree instead, when you only need counts.
+4. **Duplicate patterns**: they share a terminal node. The `term` vector maps each input pattern to its node, so duplicates get the same count.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Build the automaton for `he`, `she`, `his`, `hers`. What is the failure link of the node `she`?</summary>
+
+The longest proper suffix of `she` that is in the trie is `he`, so $\text{link}(\text{she}) = \text{he}$. That is how scanning `ushers` reports both `she` and `he` at position 3, plus `hers` later. This is the original example from Aho and Corasick's paper.
+</details>
+
+<details>
+<summary>**2.** CF 1202E: count pairs $(i, j)$ such that $s_i + s_j$ occurs in $t$, summed over all occurrences.</summary>
+
+For each position $k$ of $t$, let $A_k$ be the number of patterns ending at $k$, and $B_k$ the number starting at $k$. The latter equals the number ending at $|t| - 1 - k$ in reversed $t$, using reversed patterns. The answer is $\sum_k A_k B_{k+1}$. Two Aho–Corasick passes.
+</details>
+
+<details>
+<summary>**3.** CF 163E *e-Government*: patterns can be switched on and off, and you query the text count of active patterns. How do the failure-link tree and a Fenwick tree combine?</summary>
+
+An occurrence count for a text is the sum, over visited states, of the number of active patterns among the failure-link ancestors. Activating pattern $i$ adds $+1$ to its node's whole subtree in the failure-link tree: a range update on the Euler tour. Each visited state then queries a point. Fenwick tree, $O(\log)$ per character.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build (trie + links + DFA)", time: "O(σ Σ|p|)", space: "O(σ Σ|p|)" },
+  { operation: "Scan text", time: "O(|t|)", space: "—" },
+  { operation: "Count all pattern occurrences", time: "O(|t| + Σ|p|)", space: "O(Σ|p|)" },
+  { operation: "DP avoiding patterns, length n", time: "O(n · states · σ)", space: "O(states)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Aho-Corasick", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/aho_corasick", difficulty: "—", concepts: ["build", "links"], tier: "warmup" },
+  { name: "You Are Given Some Strings...", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1202/E", difficulty: "2400", concepts: ["ending/starting counts", "two automata"], tier: "standard" },
+  { name: "String Set Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/710/F", difficulty: "2400", concepts: ["online inserts/deletes", "binary grouping of automata"], tier: "advanced" },
+  { name: "Legen...", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/696/D", difficulty: "2500", concepts: ["(max,+) matrix power over states"], tier: "advanced" },
+  { name: "Genetic engineering", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/86/C", difficulty: "2500", concepts: ["DP over automaton × uncovered suffix"], tier: "advanced" },
+  { name: "e-Government", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/163/E", difficulty: "2800", concepts: ["failure-link tree", "Euler tour + Fenwick"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Prefix Function](/ds/strings/prefix-z) — the single-pattern special case
+- [Basic Trie](/ds/trie/basic-trie) — the underlying structure
+- [Matrix Exponentiation over Semirings](/math/algebra/matrix-semirings) — DP for huge lengths
+- [Suffix Automaton](/ds/strings/suffix-automaton) — automaton over all substrings of one text
+
+---
+
+## References
+
+1. A. V. Aho, M. J. Corasick — *Efficient String Matching: An Aid to Bibliographic Search*, Communications of the ACM 18(6), 1975.
+2. M. Crochemore, W. Rytter — *Jewels of Stringology*, Ch. 7.
+3. cp-algorithms — [Aho-Corasick algorithm](https://cp-algorithms.com/string/aho_corasick.html).

@@ -1,88 +1,61 @@
 ---
-title: Probability
-description: Probability theory for competitive programming — from axioms to Markov chains, randomized algorithms, and hashing
+title: Probability & Expected Value
+description: Probability for competitive programming — counting, modular answers, linearity of expectation, probability DP, Markov chains, random walks, occupancy problems, continuous probability, randomized algorithms and hashing
 ---
 
-import { TopicGrid, TopicCard } from '../../../components/TopicCard'
+import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+import { Callout } from '../../../components/Callout'
 
-# Probability
+# Probability & Expected Value
 
-Probability powers randomized algorithms, expected-value DPs, Markov chain analyses, and hashing guarantees. This section builds from first principles to contest-ready tools.
+Contest probability is mostly **expected value**, and expected value is mostly **linearity**, plus DP when the process has memory and linear algebra when it has cycles. Around that core sit the probabilistic tools every competitive programmer uses, often without noticing: randomized algorithms, hashing, and the birthday bound.
 
----
+<Callout type="info" title="Tested end to end">
+Every C++ block in this section comes from one library that was tested under AddressSanitizer and UBSan against independent references. These include exhaustive enumeration of all outcomes, exact rational arithmetic, independent linear solvers, closed forms, and Monte Carlo with Hoeffding-sized tolerances. Measured results, such as the 1024-character Thue–Morse collision mod $2^{64}$ or the Bloom-filter false-positive rate, are reproduced on the pages.
+</Callout>
+
+## Recommended Order
+
+<LearningPath steps={[
+  { title: "Basic Probability", href: "/math/probability/basic-probability", difficulty: "easy", time: "2h", description: "Counting, conditioning, independence, Bayes, Monte Carlo error bars" },
+  { title: "Probability mod p", href: "/math/probability/probability-mod-p", difficulty: "medium", time: "1h", description: "Why P·Q⁻¹ works, what breaks, rational reconstruction" },
+  { title: "Expected Value", href: "/math/probability/expected-value", difficulty: "medium", time: "3h", description: "Linearity, indicators, tail sums, contribution technique, variance" },
+  { title: "Probability DP", href: "/math/probability/probability-dp", difficulty: "hard", time: "3h", description: "Forward vs backward, self-loops, squares, restarts" },
+  { title: "Coupon Collector & Birthday", href: "/math/probability/coupon-collector", difficulty: "medium", time: "2h", description: "n H_n, unequal coupons, birthday bound, balls into bins" },
+  { title: "Markov Chains", href: "/math/probability/markov-chains", difficulty: "hard", time: "3h", description: "Absorbing chains, stationary distributions, exact mod-p solving" },
+  { title: "Random Walks", href: "/math/probability/random-walks", difficulty: "hard", time: "3h", description: "Gambler's ruin, martingales, trees, commute time = 2m·R" },
+  { title: "Continuous Probability", href: "/math/probability/continuous-probability", difficulty: "hard", time: "2h", description: "Order statistics, symmetry arguments, adaptive Simpson" },
+  { title: "Randomized Algorithms", href: "/math/probability/randomized-algorithms", difficulty: "expert", time: "3h", description: "Quickselect, Freivalds, Karger, random sampling, fingerprints" },
+  { title: "Hashing & Collision Probability", href: "/math/probability/hashing-probability", difficulty: "expert", time: "2h", description: "Universal hashing, 2^61−1, the 2^64 attack, anti-hack maps, Bloom filters" },
+]} />
+
+## Which Tool Do I Need?
+
+| The problem asks for… | Reach for |
+|---|---|
+| expected number of things | [indicators + linearity](/math/probability/expected-value#the-indicator-method) |
+| expected max / waiting time | [tail sum](/math/probability/expected-value#the-tail-sum-formula), the $1/p$ rule |
+| a process with state, fixed horizon | [forward DP](/math/probability/probability-dp#forward-dp-propagating-a-distribution) |
+| a process with state, runs until done | [backward DP](/math/probability/probability-dp#backward-dp-expected-value-from-each-state), [self-loops](/math/probability/probability-dp#self-loops-solve-dont-iterate) |
+| a process with cycles | [absorbing chain / linear system](/math/probability/markov-chains#absorbing-chains) |
+| a walk on a line, tree or graph | [closed forms](/math/probability/random-walks) |
+| "answer as $P \cdot Q^{-1} \bmod p$" | [modular probability](/math/probability/probability-mod-p) |
+| collect all / first repeat | [coupon collector / birthday](/math/probability/coupon-collector) |
+| real-valued randomness | [order statistics, symmetry, Simpson](/math/probability/continuous-probability) |
+| equality tests at scale | [hashing with the right modulus](/math/probability/hashing-probability) |
+
+## All Topics
 
 <TopicGrid>
-  <TopicCard
-    title="Basic Probability"
-    href="/math/probability/basic-probability"
-    difficulty="Medium"
-    description="Axioms, conditional probability, Bayes' theorem, inclusion-exclusion"
-  />
-  <TopicCard
-    title="Expected Value & Linearity"
-    href="/math/probability/expected-value"
-    difficulty="Medium"
-    description="Linearity of expectation, indicator variables, geometric distribution tricks"
-  />
-  <TopicCard
-    title="Probability DP"
-    href="/math/probability/probability-dp"
-    difficulty="Hard"
-    description="Expected-value DPs, probability over states, backward DP"
-  />
-  <TopicCard
-    title="Markov Chains"
-    href="/math/probability/markov-chains"
-    difficulty="Hard"
-    description="Transition matrices, stationary distributions, hitting times"
-  />
-  <TopicCard
-    title="Random Walks"
-    href="/math/probability/random-walks"
-    difficulty="Hard"
-    description="Gambler's ruin, Pólya's theorem, optional stopping theorem"
-  />
-  <TopicCard
-    title="Randomized Algorithms"
-    href="/math/probability/randomized-algorithms"
-    difficulty="Expert"
-    description="Karger's min-cut, Miller-Rabin primality, Pollard's rho factorization"
-  />
-  <TopicCard
-    title="Hashing & Birthday Paradox"
-    href="/math/probability/hashing-probability"
-    difficulty="Expert"
-    description="Universal hashing, birthday paradox, Bloom filters, polynomial hashing"
-  />
-  <TopicCard
-    title="Coupon Collector & Occupancy"
-    href="/math/probability/coupon-collector"
-    difficulty="Hard"
-    description="Coupon collector problem, balls-into-bins, load balancing"
-  />
+  <TopicCard title="Basic Probability" href="/math/probability/basic-probability" description="Sample spaces, axioms, conditioning, independence, Bayes with exact fractions, Monte Carlo with Hoeffding bounds." difficulty="easy" time="2h" tags={["Bayes", "conditioning"]} />
+  <TopicCard title="Probability mod p" href="/math/probability/probability-mod-p" description="Why modular answers are well-defined, what does not survive the map, rational reconstruction." difficulty="medium" time="1h" tags={["mod p", "reconstruction"]} />
+  <TopicCard title="Expected Value" href="/math/probability/expected-value" description="Linearity, indicators, tail sums, contribution technique, variance via pairs." difficulty="medium" time="3h" tags={["linearity", "indicators"]} />
+  <TopicCard title="Probability DP" href="/math/probability/probability-dp" description="Forward and backward DP, self-loops, E[L²], restart loops." difficulty="hard" time="3h" tags={["DP", "self-loop"]} />
+  <TopicCard title="Coupon Collector & Birthday" href="/math/probability/coupon-collector" description="n H_n with variance and tails, unequal coupons, birthday bound, occupancy." difficulty="medium" time="2h" tags={["coupon", "birthday"]} />
+  <TopicCard title="Markov Chains" href="/math/probability/markov-chains" description="Transition matrices, absorbing chains, stationary distributions, exact Gaussian elimination." difficulty="hard" time="3h" tags={["Markov", "absorbing"]} />
+  <TopicCard title="Random Walks" href="/math/probability/random-walks" description="Gambler's ruin, optional stopping, tree hitting times, electrical networks, Pólya." difficulty="hard" time="3h" tags={["ruin", "commute time"]} />
+  <TopicCard title="Continuous Probability" href="/math/probability/continuous-probability" description="Tail integrals, uniform order statistics, semicircle and broken stick, adaptive Simpson." difficulty="hard" time="2h" tags={["order statistics", "integration"]} />
+  <TopicCard title="Randomized Algorithms" href="/math/probability/randomized-algorithms" description="Las Vegas vs Monte Carlo, Chernoff, quickselect, Freivalds, Karger, random sampling." difficulty="expert" time="3h" tags={["Karger", "Freivalds"]} />
+  <TopicCard title="Hashing & Collision Probability" href="/math/probability/hashing-probability" description="Universal hashing, string-hash bounds, the Thue–Morse attack, splitmix64, Bloom filters." difficulty="expert" time="2h" tags={["hashing", "anti-hash"]} />
 </TopicGrid>
-
----
-
-## Learning Path
-
-**Start here if new to probability in CP:**
-1. [Basic Probability](/math/probability/basic-probability) — sample spaces, conditional prob, Bayes
-2. [Expected Value](/math/probability/expected-value) — linearity is the key tool
-3. [Probability DP](/math/probability/probability-dp) — combine expectation with DP
-
-**For randomized algorithm analysis:**
-4. [Randomized Algorithms](/math/probability/randomized-algorithms) — Monte Carlo vs Las Vegas
-5. [Hashing](/math/probability/hashing-probability) — universal hashing theory
-6. [Coupon Collector](/math/probability/coupon-collector) — occupancy problems
-
-**For advanced stochastic analysis:**
-7. [Markov Chains](/math/probability/markov-chains) — stationary distributions, mixing
-8. [Random Walks](/math/probability/random-walks) — optional stopping, Pólya
-
----
-
-## Prerequisites
-
-- Basic combinatorics (counting, permutations, combinations)
-- [Modular Arithmetic](/math/number-theory/modular-arithmetic) — for probability mod prime

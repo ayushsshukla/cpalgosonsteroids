@@ -1,0 +1,242 @@
+---
+title: Coupon Collector & Birthday Paradox
+description: Occupancy problems — coupon collector with equal and unequal probabilities (geometric sums and inclusion–exclusion), variance and tails, the birthday paradox exactly and asymptotically, and balls into bins
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Coupon Collector & Birthday Paradox
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Expected Value", href: "/math/probability/expected-value" },
+  { title: "Inclusion–Exclusion", href: "/math/combinatorics/inclusion-exclusion" }
+]} />
+
+## Why This Topic Matters
+
+Throwing balls into bins at random is the model behind hashing, load balancing, sampling and countless contest problems. Two questions come up again and again:
+
+- **Coupon collector**: how long until **every** bin has a ball? About $n \ln n$.
+- **Birthday paradox**: how long until **some** bin has two balls? About $\sqrt{2n \ln 2} \approx 1.18\sqrt n$.
+
+The gap between $\sqrt n$ and $n\ln n$ explains why hash collisions appear so early, why random sampling covers everything so slowly, and how to size moduli and tables.
+
+---
+
+## Learning Objectives
+
+- Derive $E[T] = nH_n$ for the coupon collector, plus its variance and tail bounds
+- Handle unequal coupon probabilities exactly with inclusion–exclusion
+- Compute birthday probabilities exactly and approximate them with $e^{-k^2/2n}$
+- Compute occupancy statistics (empty bins, singletons, maximum load)
+
+---
+
+## Coupon Collector: Equal Probabilities
+
+After $i$ distinct coupons are collected, each draw is new with probability $\frac{n - i}{n}$. So the wait for the next new one is **geometric**, with mean $\frac{n}{n - i}$. By linearity:
+$$E[T] = \sum_{i=0}^{n-1}\frac{n}{n - i} = n H_n = n\ln n + \gamma n + \tfrac12 + O(1/n).$$
+The waits are **independent**, so their variances add:
+$$\text{Var}(T) = \sum_{i=0}^{n-1}\frac{1 - p_i}{p_i^2} = n^2\sum_{k=1}^{n}\frac{1}{k^2} - nH_n \lt \frac{\pi^2}{6}n^2 .$$
+
+```cpp filename="coupon.hpp"
+// Coupon collector with n equally likely coupons: the time T = sum of geometric waits
+// T_i ~ Geom((n - i)/n) for collecting the (i+1)-th new coupon, so
+// E[T] = n H_n,   Var[T] = n^2 sum 1/i^2 - n H_n   (< pi^2 n^2 / 6).
+pair<ld, ld> coupon_equal(int n) {
+    ld e = 0, var = 0;
+    for (int i = 0; i < n; i++) {
+        ld p = (ld)(n - i) / n;                          // probability the next draw is new
+        e += 1 / p;
+        var += (1 - p) / (p * p);
+    }
+    return {e, var};
+}
+// Same expectation exactly mod a prime: n * H_n.
+mint coupon_equal_mod(int n) {
+    vector<mint> inv = inverse_table<mint>(n + 1);
+    mint h = 0;
+    for (int i = 1; i <= n; i++) h += inv[i];
+    return h * mint(n);
+}
+```
+
+Checked against 200,000-trial simulations for $n \in \{1, 2, 5, 10\}$, both mean and variance, and mod $p$ against a direct harmonic sum.
+
+**Tail bound.** $P(T \gt n\ln n + cn) \le e^{-c}$: a fixed coupon is missed by $n\ln n + cn$ draws with probability $(1 - \frac1n)^{n \ln n + cn} \le e^{-\ln n - c} = \frac{e^{-c}}{n}$, then take the union bound over the $n$ coupons. The collection time is sharply concentrated around $n\ln n$.
+
+---
+
+## Unequal Probabilities
+
+Coupon $i$ appears with probability $p_i$. The waits are no longer identically distributed, but inclusion–exclusion over the set of **missing** coupons works. For a set $S$ of coupons, with $P(S) = \sum_{i \in S} p_i$:
+$$P(T \gt t) = P(\text{some coupon missing after } t \text{ draws}) = \sum_{\emptyset \ne S}(-1)^{|S|+1}\,(1 - P(S))^t .$$
+Summing over $t \ge 0$ (the tail-sum formula) with $\sum_t (1 - x)^t = \frac1x$:
+$$E[T] = \sum_{\emptyset \ne S \subseteq [n]} \frac{(-1)^{|S|+1}}{P(S)} .$$
+
+```cpp filename="coupon.hpp"
+// Unequal probabilities p_1..p_n (sum 1): by inclusion-exclusion over subsets S of coupons,
+// E[T] = sum_{nonempty S} (-1)^{|S|+1} / P(S),  where P(S) = sum_{i in S} p_i.
+// (P(T > t) = P(some coupon missing after t draws) = sum_S (-1)^{|S|+1} (1 - P(S))^t; sum over t.)
+// O(2^n). Exact mod p when the p_i are given mod p.
+template <class T> T coupon_unequal(const vector<T>& p) {
+    int n = p.size();
+    T e = 0;
+    vector<T> sum(1 << n, T(0));
+    for (int S = 1; S < (1 << n); S++) {
+        int low = __builtin_ctz(S);
+        sum[S] = sum[S & (S - 1)] + p[low];
+        T term = T(1) / sum[S];
+        if (__builtin_popcount(S) % 2) e += term; else e -= term;
+    }
+    return e;
+}
+```
+
+This is $O(2^n)$ with subset sums computed incrementally, and exact mod $p$ when the $p_i$ are given as fractions. It is verified against exact `Frac` arithmetic, against simulation, and against $nH_n$ for equal probabilities.
+
+<Callout type="tip" title="Beyond 2ⁿ">
+When only the *multiset* of probabilities matters and many are equal, group equal probabilities. Then the sum runs over how many of each group are in $S$, i.e. a polynomial product. For general large $n$, the integral form $E[T] = \int_0^\infty \big(1 - \prod_i (1 - e^{-p_i t})\big)dt$ (Poissonization) can be evaluated numerically.
+</Callout>
+
+---
+
+## Birthday Paradox
+
+$k$ people, $d$ equally likely birthdays:
+$$P(\text{all distinct}) = \prod_{i=0}^{k-1}\Big(1 - \frac{i}{d}\Big) \approx \exp\Big(-\frac{k(k-1)}{2d}\Big),$$
+using $1 - x \le e^{-x}$, which is very accurate for small $x$. So a collision becomes likely around $k \approx \sqrt{2d \ln 2} \approx 1.18\sqrt d$:
+
+- $d = 365$: $k = 23$ gives $P(\text{collision}) = 0.5073$ (exactly, as the test suite checks);
+- $d = 10^9$ (hash values mod about $10^9$): a collision is likely after about **37,000** values;
+- $d = 2^{64}$: about $5 \cdot 10^9$ values, which is why 64-bit hashes are "safe" for $10^6$ items.
+
+```cpp filename="coupon.hpp"
+// Birthday problem: probability that k people (uniform over d days) all have distinct birthdays,
+// prod_{i<k} (1 - i/d)  ~  exp(-k(k-1)/(2d)). Also: smallest k with a collision chance >= 1/2.
+ld birthday_distinct(ll k, ll d) {
+    if (k > d) return 0;
+    ld p = 1;
+    for (ll i = 0; i < k; i++) p *= 1 - (ld)i / d;
+    return p;
+}
+ll birthday_half(ll d) {
+    ld p = 1;
+    for (ll k = 1;; k++) {
+        p *= 1 - (ld)(k - 1) / d;                        // p = P(first k distinct)
+        if (p <= 0.5L) return k;
+    }
+}
+```
+
+**Expected number of colliding pairs** among $k$ items in $d$ bins: $\binom k2 / d$, by linearity over pairs. This is the cleanest way to size a hash.
+
+<Callout type="info" title="CF 711E ZS and The Birthday Paradox">
+Here $d = 2^n$ with $n$ up to $10^{18}$, and the answer must be a **reduced** fraction mod $10^6 + 3$. The trick is that the numerator and denominator share only powers of 2. Count them with Legendre's formula on $(k-1)!$, then divide them out before taking residues. If $k \ge 10^6 + 3$, the product contains a multiple of the modulus, which needs care. It is a great exercise combining this page with [probability mod p](/math/probability/probability-mod-p).
+</Callout>
+
+---
+
+## Balls Into Bins
+
+Throw $m$ balls into $n$ bins uniformly.
+
+- **Empty bins**: $E = n(1 - \frac1n)^m \approx ne^{-m/n}$.
+- **Bins with exactly one ball**: $E = m(1 - \frac1n)^{m-1}$.
+- **Maximum load** for $m = n$: $\Theta\big(\frac{\ln n}{\ln\ln n}\big)$ with high probability. With the **power of two choices** (each ball goes to the less loaded of 2 random bins) it drops to $\frac{\ln\ln n}{\ln 2} + O(1)$ (Azar, Broder, Karlin, Upfal 1999). This is a dramatic improvement, and it is why cuckoo hashing and many load balancers use 2 hash functions.
+
+```cpp filename="coupon.hpp"
+// Balls into bins: m balls uniformly into n bins.
+// E[# empty bins] = n (1 - 1/n)^m;  E[# bins with exactly one ball] = m (1 - 1/n)^(m-1).
+pair<ld, ld> occupancy(ll n, ll m) {
+    ld q = 1 - 1.0L / n;
+    return {n * powl(q, m), m * powl(q, m - 1)};
+}
+```
+
+Verified against exhaustive enumeration of all $d^k$ assignments for small cases.
+
+---
+
+## Common Mistakes
+
+1. **Summing waits with the wrong success probability**: it is $\frac{n - i}{n}$ for the $(i+1)$-th new coupon, not $\frac{1}{n}$.
+2. **Inclusion–exclusion sign errors**: the term for $|S| = 1$ is $+\frac{1}{p_i}$.
+3. **Using $e^{-k^2/2d}$ when $k$ is close to $d$**: the approximation needs $k \ll d$. Compute the exact product instead.
+4. **Reducing the birthday fraction after taking residues**: impossible. Reduce first, as in CF 711E.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Expected number of rolls of a fair die until all six faces appear?</summary>
+
+$6H_6 = 6\left(1 + \frac12 + \frac13 + \frac14 + \frac15 + \frac16\right) = 14.7$.
+</details>
+
+<details>
+<summary>**2.** Two coupons with probabilities $\frac14$ and $\frac34$. Expected draws to get both?</summary>
+
+$\frac{1}{1/4} + \frac{1}{3/4} - \frac{1}{1} = 4 + \frac43 - 1 = \frac{13}{3}$.
+</details>
+
+<details>
+<summary>**3.** AtCoder ABC194 D *Journey*: at each step, jump to a uniformly random vertex of $K_n$ (possibly the current one) and add an edge. Expected steps until the graph is connected?</summary>
+
+Track the size $i$ of the component containing vertex 1. A step grows it with probability $\frac{n - i}{n}$. The waits are geometric, so the answer is $\sum_{i=1}^{n-1}\frac{n}{n - i}$: the coupon collector, minus its first term.
+</details>
+
+<details>
+<summary>**4.** How many 64-bit random hashes can you generate before a collision has probability $10^{-6}$?</summary>
+
+$\frac{k^2}{2 \cdot 2^{64}} \approx 10^{-6}$ gives $k \approx \sqrt{2 \cdot 1.8 \cdot 10^{19} \cdot 10^{-6}} \approx 6 \cdot 10^6$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Coupon collector, equal probabilities", time: "O(n)", space: "O(1)", note: "n H_n, also mod p" },
+  { operation: "Coupon collector, unequal (inclusion–exclusion)", time: "O(2ⁿ)", space: "O(2ⁿ)" },
+  { operation: "Birthday probability (exact)", time: "O(k)", space: "O(1)" },
+  { operation: "Occupancy expectations", time: "O(log m)", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Journey", platform: "AtCoder", link: "https://atcoder.jp/contests/abc194/tasks/abc194_d", difficulty: "—", concepts: ["coupon collector in disguise"], tier: "warmup" },
+  { name: "Wish I Knew How to Sort", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1753/C", difficulty: "2000", concepts: ["sum of geometric waits", "mod p"], tier: "standard" },
+  { name: "Good Trip", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1925/D", difficulty: "1900", concepts: ["linearity over pairs", "binomial counts"], tier: "standard" },
+  { name: "ZS and The Birthday Paradox", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/711/E", difficulty: "2300", concepts: ["exact birthday fraction", "Legendre", "mod"], tier: "advanced" },
+  { name: "Card Bag", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1156/F", difficulty: "2300", concepts: ["first repeat", "DP over sorted values"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Hashing & Collision Probability](/math/probability/hashing-probability) — the birthday bound in practice
+- [Expected Value](/math/probability/expected-value) — geometric waits and linearity
+- [Inclusion–Exclusion](/math/combinatorics/inclusion-exclusion) — the unequal-probability formula
+- [Random Walks](/math/probability/random-walks) — the collector as a walk on "number collected"
+
+---
+
+## References
+
+1. W. Feller — *An Introduction to Probability Theory and Its Applications*, Vol. 1, 3rd ed., §II.11 and §IX.3 (occupancy, waiting times).
+2. P. Flajolet, D. Gardy, L. Thimonier — *Birthday Paradox, Coupon Collectors, Caching Algorithms and Self-Organizing Search*, Discrete Applied Mathematics 39(3), 1992.
+3. Y. Azar, A. Z. Broder, A. R. Karlin, E. Upfal — *Balanced Allocations*, SIAM J. Computing 29(1), 1999.
+4. M. Mitzenmacher, E. Upfal — *Probability and Computing*, 2nd ed., Ch. 5 (balls, bins, and random graphs).

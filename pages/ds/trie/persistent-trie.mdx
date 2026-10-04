@@ -1,0 +1,157 @@
+---
+title: Persistent Trie
+description: Path copying on binary tries — one new root per insertion, version differences that describe index ranges, max XOR over a[l..r) in O(B), memory accounting, and tree-path versions
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent Trie
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Binary / XOR Trie", href: "/ds/trie/binary-trie" },
+  { title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree" }
+]} />
+
+## Why This Topic Matters
+
+The [binary trie](/ds/trie/binary-trie) answers "max $v \oplus x$ over the whole set". Many problems restrict $v$ to an **index range**: max $a_i \oplus x$ for $l \le i \lt r$. A **persistent** trie keeps every version: version $r$ contains $a_0..a_{r-1}$. Because each node stores a count, **version $r$ minus version $l$** describes exactly $a_l..a_{r-1}$, like prefix sums but for whole tries. Each insertion copies only one root-to-leaf path, so $n$ versions cost $O(nB)$ memory.
+
+---
+
+## Learning Objectives
+
+- Implement path copying: new nodes along the insertion path, shared subtrees elsewhere
+- Answer range-restricted XOR queries by walking two versions in parallel
+- Account for memory precisely
+- Extend the idea to tree paths (versions along root-to-node paths)
+
+---
+
+## Path Copying
+
+Inserting $x$ into version $r$ creates version $r + 1$:
+
+- copy the root, increment its count;
+- for each bit from the top, copy the child on $x$'s side (incrementing its count) and point the copied parent at it;
+- **share** the other child, untouched.
+
+Exactly $B + 1$ new nodes per insertion. Node 0 is an empty sentinel with both children pointing to itself and count 0, so "absent" needs no special case.
+
+```cpp filename="ptrie.hpp"
+// Persistent binary trie: inserting creates a new root and copies only the B nodes on the path
+// (path copying), so version r contains exactly the first r values and shares everything else.
+// With per-node counts, version r minus version l describes the values a[l..r-1]:
+// "max of (a[i] ^ x) for l <= i < r" in O(B) per query, O(n B) memory.
+struct PersistentBinaryTrie {
+    static constexpr int B = 30;
+    vector<array<int, 2>> ch = {{0, 0}};                 // node 0 = the empty trie (self-loops)
+    vector<int> cnt = {0};
+    vector<int> roots = {0};                             // roots[r] = trie of the first r values
+    void push(u64 x) {
+        int prev = roots.back(), cur = ch.size();
+        roots.push_back(cur);
+        ch.push_back(ch[prev]), cnt.push_back(cnt[prev] + 1);
+        for (int b = B - 1; b >= 0; b--) {
+            int c = x >> b & 1;
+            int old = ch[prev][c], nw = ch.size();
+            ch.push_back(ch[old]), cnt.push_back(cnt[old] + 1);
+            ch[cur][c] = nw;
+            prev = old, cur = nw;
+        }
+    }
+    // max over i in [l, r) of (a[i] ^ x); requires l < r.
+    u64 max_xor(int l, int r, u64 x) const {
+        int u = roots[r], v = roots[l];
+        u64 res = 0;
+        for (int b = B - 1; b >= 0; b--) {
+            int want = (x >> b & 1) ^ 1;
+            if (cnt[ch[u][want]] - cnt[ch[v][want]] > 0) res |= 1ULL << b, u = ch[u][want], v = ch[v][want];
+            else u = ch[u][want ^ 1], v = ch[v][want ^ 1];
+        }
+        return res;
+    }
+};
+```
+
+**Range query**: walk version $r$ and version $l$ simultaneously. The number of values in a subtree restricted to $[l, r)$ is $\text{cnt}_r - \text{cnt}_l$. Greedy as in the plain trie: prefer the opposite bit when that difference is positive. $O(B)$ per query.
+
+Verified against brute force on 500 random arrays × 50 range queries.
+
+---
+
+## Memory Accounting
+
+$n$ insertions of $B$-bit values: $n(B + 1)$ nodes plus the sentinel. With $n = 3 \cdot 10^5$ and $B = 30$: about $9.3 \cdot 10^6$ nodes. With two `int` children and one `int` count that is 12 bytes per node, about 112 MB. Halve it by storing counts only where needed, or use `B = 24` when values fit. Always compute this before submitting.
+
+---
+
+## Versions on a Tree
+
+For queries on a **root-to-$v$ path** ("max $a_u \oplus x$ over $u$ on the path from $v$ to the root"), make version($v$) = version(parent($v$)) + $a_v$. A query on the path between $u$ and $v$ uses the four versions $u$, $v$, $\text{lca}$ and $\text{parent}(\text{lca})$, with counts $\text{cnt}_u + \text{cnt}_v - \text{cnt}_{\text{lca}} - \text{cnt}_{\text{par}(\text{lca})}$. This is the same trick as the [persistent segment tree on trees](/ds/persistence/persistent-segment-tree).
+
+---
+
+## Common Mistakes
+
+1. **Copying the whole trie per version**: $O(n^2B)$. Copy only the path.
+2. **Mutating shared nodes**: never write into a node from an older version.
+3. **Off-by-one in versions**: `roots[r]` contains the first $r$ values. A range $[l, r)$ uses `roots[r]` and `roots[l]`.
+4. **Empty ranges**: the greedy assumes at least one value. Guard $l \lt r$.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CodeChef XRQRS supports appending, max XOR in a range, deleting the last $k$, count $\le x$ in a range, and $k$-th smallest in a range. Which operations need persistence?</summary>
+
+All range queries: max XOR, count, $k$-th. They are answered from version differences $r - l$, with the same descent as the plain trie but using count differences. Deleting the last $k$ elements is just popping versions off the `roots` stack. Appending pushes a version.
+</details>
+
+<details>
+<summary>**2.** Max XOR of a subarray whose left end is at least $L$ and right end at most $R$, for many queries?</summary>
+
+With prefix XORs $P$, the subarray $[i, j]$ has XOR $P_{j+1} \oplus P_i$. For each query, you need the best pair with $L \le i \lt j + 1 \le R + 1$. Fix one endpoint and use a persistent trie over $P$ for the other. Offline variants combine this with divide and conquer, as in CF 1777F *Comfortably Numb*, where the range is defined by a maximum.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Push a value (new version)", time: "O(B)", space: "B + 1 nodes" },
+  { operation: "max a_i xor x over i in [l, r)", time: "O(B)", space: "—" },
+  { operation: "k-th / count in range", time: "O(B)", space: "—" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Xor Queries (XRQRS)", platform: "CodeChef", link: "https://www.codechef.com/problems/XRQRS", difficulty: "—", concepts: ["all five range operations"], tier: "standard" },
+  { name: "Comfortably Numb", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1777/F", difficulty: "2400", concepts: ["persistent trie + max-based D&C"], tier: "advanced" },
+  { name: "Trees and XOR Queries Again", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1902/F", difficulty: "2400", concepts: ["path queries", "linear basis variant"], tier: "advanced", why: "Same version-per-path idea with a linear basis instead of a trie — compare both." },
+]} />
+
+---
+
+## Related Topics
+
+- [Binary / XOR Trie](/ds/trie/binary-trie) — the non-persistent version
+- [Persistent Segment Tree](/ds/persistence/persistent-segment-tree) — path copying for segment trees
+- [XOR Basis](/math/linear-algebra/xor-basis) — subset XOR, also has a "prefix basis" trick
+
+---
+
+## References
+
+1. J. R. Driscoll, N. Sarnak, D. D. Sleator, R. E. Tarjan — *Making Data Structures Persistent*, J. Computer and System Sciences 38(1), 1989.
+2. C. Okasaki — *Purely Functional Data Structures*, Cambridge University Press, 1998.

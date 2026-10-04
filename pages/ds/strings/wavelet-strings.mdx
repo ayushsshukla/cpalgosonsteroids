@@ -1,0 +1,213 @@
+---
+title: Wavelet Tree & Wavelet Matrix
+description: Rank, select-style and order-statistic queries on sequences in O(log σ) — bit vectors with O(1) rank, the wavelet tree and the simpler, faster wavelet matrix, range k-th smallest, range counting, and their role in compressed string indexes
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Wavelet Tree & Wavelet Matrix
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Binary / XOR Trie", href: "/ds/trie/binary-trie" },
+  { title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree" }
+]} />
+
+## Why This Topic Matters
+
+Given a sequence over an alphabet of size $\sigma$ (characters of a string, or arbitrary integers), a wavelet structure answers, in $O(\log\sigma)$ each:
+
+- **rank**: how many times symbol $x$ occurs in a prefix;
+- **range $k$-th smallest**: the $k$-th smallest value in $a[l..r)$;
+- **range counting**: how many values in $a[l..r)$ are below $x$.
+
+It uses $n\log\sigma$ bits plus $o(\cdot)$ overhead. It is the core of compressed full-text indexes (FM-index, $r$-index), and in contests it is the most compact answer to "static range $k$-th smallest", competing with the persistent segment tree.
+
+---
+
+## Learning Objectives
+
+- Build a bit vector with $O(1)$ rank
+- Understand the wavelet tree (recursive alphabet halving) and the wavelet matrix (level-wise stable partition)
+- Implement range $k$-th, range count-less and symbol rank in $O(\log\sigma)$
+- Know where it beats persistent segment trees, and where it doesn't
+
+---
+
+## Rank on a Bit Vector
+
+`rank1(i)` = the number of 1 bits in $[0, i)$. Store the bits in 64-bit words plus a prefix count per word. A query is one prefix lookup plus one `popcount` on a masked word: $O(1)$, with $n + 32n/64$ bits.
+
+```cpp filename="wavelet.hpp"
+// Bit vector with O(1) rank: rank1(i) = number of 1s in [0, i). 64-bit blocks + prefix counts.
+struct BitVec {
+    vector<u64> bits;
+    vector<int> pre;
+    BitVec(int n = 0) : bits(n / 64 + 1, 0), pre(n / 64 + 2, 0) {}
+    void set(int i) { bits[i >> 6] |= 1ULL << (i & 63); }
+    void build() { for (size_t b = 0; b < bits.size(); b++) pre[b + 1] = pre[b] + __builtin_popcountll(bits[b]); }
+    int rank1(int i) const { return pre[i >> 6] + __builtin_popcountll(bits[i >> 6] & ((1ULL << (i & 63)) - 1)); }
+    int rank0(int i) const { return i - rank1(i); }
+};
+```
+
+---
+
+## Wavelet Tree vs Wavelet Matrix
+
+**Wavelet tree** (Grossi, Gupta & Vitter 2003): the root splits the alphabet into a lower and an upper half, storing one bit per element ("which half?"). Elements go to the left or right child, keeping their order, and the halving recurses. Following an element down costs one rank query per level.
+
+**Wavelet matrix** (Claude, Navarro & Ordóñez 2015): the same information without explicit tree nodes. At level $k$, store bit $B - 1 - k$ of every element in the current order, then **stably move all 0-elements before all 1-elements**. Remember the number of zeros $Z_k$. An element at position $i$ moves to position `rank0(i)` (if its bit is 0) or $Z_k + $ `rank1(i)` (if 1). A whole **range** $[l, r)$ maps the same way, endpoint by endpoint. It has fewer pointers, is cache-friendlier, and is simpler to code.
+
+```cpp filename="wavelet.hpp"
+// Wavelet matrix (Claude, Navarro & Ordóñez 2015) over values in [0, 2^B). Level k (from the top
+// bit down) stores bit (B-1-k) of every element, then stably moves 0-bit elements before 1-bit
+// elements. All queries walk B levels with two rank calls each: O(B) = O(log sigma).
+struct WaveletMatrix {
+    int n, B;
+    vector<BitVec> lv;
+    vector<int> zeros;                                   // number of 0 bits at each level
+    WaveletMatrix(vector<u64> a, int bits) : n(a.size()), B(bits), lv(bits), zeros(bits) {
+        for (int k = 0; k < B; k++) {
+            int b = B - 1 - k;
+            lv[k] = BitVec(n);
+            vector<u64> l, r;
+            for (int i = 0; i < n; i++) {
+                if (a[i] >> b & 1) lv[k].set(i), r.push_back(a[i]);
+                else l.push_back(a[i]);
+            }
+            lv[k].build();
+            zeros[k] = l.size();
+            a = l;
+            a.insert(a.end(), r.begin(), r.end());
+        }
+    }
+    // k-th smallest (0-indexed) value in a[l, r).
+    u64 kth(int l, int r, int k) const {
+        u64 res = 0;
+        for (int lev = 0; lev < B; lev++) {
+            int z = lv[lev].rank0(r) - lv[lev].rank0(l);  // zeros in range at this level
+            if (k < z) l = lv[lev].rank0(l), r = lv[lev].rank0(r);
+            else {
+                k -= z;
+                res |= 1ULL << (B - 1 - lev);
+                l = zeros[lev] + lv[lev].rank1(l), r = zeros[lev] + lv[lev].rank1(r);
+            }
+        }
+        return res;
+    }
+    // Number of values < x in a[l, r).
+    int count_less(int l, int r, u64 x) const {
+        if (B < 64 && x >= (1ULL << B)) return r - l;
+        int res = 0;
+        for (int lev = 0; lev < B && l < r; lev++) {
+            if (x >> (B - 1 - lev) & 1) {
+                res += lv[lev].rank0(r) - lv[lev].rank0(l);   // all with a 0 here are smaller
+                l = zeros[lev] + lv[lev].rank1(l), r = zeros[lev] + lv[lev].rank1(r);
+            } else l = lv[lev].rank0(l), r = lv[lev].rank0(r);
+        }
+        return res;
+    }
+    // Occurrences of value x in a[0, i): rank of a symbol, the core string-index query.
+    int rank(u64 x, int i) const { return count_less(0, i, x + 1) - count_less(0, i, x); }
+};
+```
+
+**Range $k$-th smallest**: at each level, count the zeros in the range. If $k$ is below that count, the answer has a 0 bit here and we follow the zeros. Otherwise subtract the count, set the bit, and follow the ones. **Count-less**: walk the bits of $x$, and whenever $x$ has a 1, add all range elements with a 0 there (they are smaller). **Rank of symbol $x$** in a prefix: `count_less(x+1) − count_less(x)`.
+
+Tested against sorting the range, on 300 random arrays × 200 queries. Measured: build **239 ms** and $10^6$ $k$-th queries **789 ms** for $n = 10^6$, 30-bit values.
+
+<Callout type="tip" title="Measuring correctly">
+The first benchmark of the queries reported 10 ms. The compiler had deleted the calls, because their results were unused. Always consume benchmark results (here, a printed checksum), or you will publish fiction.
+</Callout>
+
+---
+
+## Wavelet Matrix vs Persistent Segment Tree
+
+| | Wavelet matrix | Persistent segment tree |
+|---|---|---|
+| range $k$-th smallest | $O(\log\sigma)$ | $O(\log n)$ |
+| memory | $n\log\sigma$ bits plus small overhead | $\approx 20n\log n$ bytes |
+| updates | static (dynamic versions are complex) | point updates via new versions |
+| other queries | rank/select, count in value range, top-$k$ | arbitrary mergeable aggregates per version |
+
+For **static** order-statistics queries the wavelet matrix wins on memory by an order of magnitude. Values must be compressed to $[0, 2^B)$ first: coordinate-compress large values so that $B = \lceil\log_2 n\rceil$.
+
+**In string indexes**: the Burrows–Wheeler transform plus a wavelet structure over it gives the FM-index. Pattern counting runs in $O(m \log\sigma)$ using only `rank`, in space close to the compressed text.
+
+---
+
+## Common Mistakes
+
+1. **Values outside $[0, 2^B)$**: compress them first.
+2. **Using `rank0(i)` without the level's zero offset** when following 1-bits.
+3. **$k$ off by one**: here $k$ is 0-indexed.
+4. **Unconsumed benchmark results** (see the tip above).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Count distinct values in $a[l..r)$ with a wavelet matrix.</summary>
+
+Let $\text{prev}[i]$ be the previous index with the same value ($-1$ if none). $a[i]$ is the first occurrence within $[l, r)$ iff $\text{prev}[i] \lt l$. So build the wavelet matrix over $\text{prev} + 1$ and answer `count_less(l, r, l + 1)`. $O(\log n)$ per query.
+</details>
+
+<details>
+<summary>**2.** Sum of the $k$ smallest values in a range?</summary>
+
+Store per level the prefix sums of the values in that level's order. When descending to the 0-side for the $k$-th element, all 1-side elements are larger. When going right, add the prefix-sum difference of the 0-side elements. Total $O(\log\sigma)$.
+</details>
+
+<details>
+<summary>**3.** CF 840D *Destiny*: in $a[l..r]$, the smallest value occurring more than $\frac{r - l + 1}{k}$ times ($k \le 5$)?</summary>
+
+Candidates are values whose count exceeds the threshold. Descend the wavelet matrix, entering only children whose range size exceeds the threshold, leftmost first. At most $k$ branches survive at each level: $O(k\log\sigma)$ per query.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build", time: "O(n log σ)", space: "n log σ bits + o(·)", note: "239 ms for 10⁶" },
+  { operation: "Range k-th smallest", time: "O(log σ)", space: "—", note: "≈ 0.8 μs per query at 10⁶" },
+  { operation: "Range count less than x", time: "O(log σ)", space: "—" },
+  { operation: "Rank of a symbol in a prefix", time: "O(log σ)", space: "—" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: ["wavelet matrix"], tier: "warmup" },
+  { name: "Static Range Frequency", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_frequency", difficulty: "—", concepts: ["rank of a symbol"], tier: "warmup" },
+  { name: "Static Range Count Distinct", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_count_distinct", difficulty: "—", concepts: ["prev[i] trick"], tier: "standard" },
+  { name: "Destiny", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/840/D", difficulty: "2500", concepts: ["frequency threshold descent"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Persistent Segment Tree](/ds/persistence/persistent-segment-tree) — the pointer-based alternative
+- [Binary / XOR Trie](/ds/trie/binary-trie) — a wavelet tree is a binary trie over values, laid out by positions
+- [Suffix Array](/ds/strings/suffix-array) — with the BWT, the basis of the FM-index
+
+---
+
+## References
+
+1. R. Grossi, A. Gupta, J. S. Vitter — *High-Order Entropy-Compressed Text Indexes*, Proc. 14th ACM-SIAM SODA, 2003.
+2. F. Claude, G. Navarro, A. Ordóñez — *The Wavelet Matrix: An Efficient Wavelet Tree for Large Alphabets*, Information Systems 47, 2015.
+3. G. Navarro — *Wavelet Trees for All*, Journal of Discrete Algorithms 25, 2014.
+4. P. Ferragina, G. Manzini — *Opportunistic Data Structures with Applications*, Proc. 41st IEEE FOCS, 2000 (FM-index).

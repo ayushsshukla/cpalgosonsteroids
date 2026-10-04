@@ -1,0 +1,230 @@
+---
+title: Probability mod p
+description: Why "print P times Q inverse modulo 998244353" is well-defined, how to compute probabilities and expectations entirely in modular arithmetic, what you can and cannot do there, and rational reconstruction for debugging
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Probability mod p
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Modular Arithmetic", href: "/math/foundations/modular-arithmetic" },
+  { title: "Modular Inverse", href: "/math/foundations/modular-inverse" },
+  { title: "Basic Probability", href: "/math/probability/basic-probability" }
+]} />
+
+## Why This Topic Matters
+
+Modern contest problems almost never ask for a probability as a decimal. They say: *"It can be shown that the answer is a fraction $\frac PQ$ with $Q \not\equiv 0 \pmod{998244353}$. Print $P \cdot Q^{-1} \bmod 998244353$."* This removes all precision issues, but it changes how you must compute. Every operation has to be a **field operation**: no comparisons, no `max`, no rounding. This page explains why it works, what breaks, and how to debug it.
+
+---
+
+## Learning Objectives
+
+- Understand why a rational answer has a unique, well-defined residue mod $p$
+- Compute probabilities and expectations entirely with modular arithmetic
+- Know the operations that do **not** survive the map to $\mathbb{Z}_p$
+- Recover the actual fraction from a residue (rational reconstruction) to debug solutions
+
+---
+
+## Why It Is Well-Defined
+
+The map $\varphi : \frac PQ \mapsto P \cdot Q^{-1} \bmod p$ is defined on all fractions whose denominator is not divisible by $p$. It is a **ring homomorphism**: $\varphi(x + y) = \varphi(x) + \varphi(y)$ and $\varphi(xy) = \varphi(x)\varphi(y)$. It also does not depend on how the fraction is written: $\frac{P}{Q} = \frac{kP}{kQ}$ maps to the same residue.
+
+**Consequence**: any computation made only of $+, -, \times, \div$ can be carried out on residues. Divisions must be by quantities whose true rational value has a denominator coprime to $p$ and is nonzero mod $p$. The result is $\varphi(\text{true answer})$. You never need the true fraction, even if its numerator has a million digits.
+
+The guarantee "$Q \not\equiv 0$" in the statement is the problem setter promising that the true answer's denominator is coprime to $p$. With $p \approx 10^9$ and small denominators (products of $n \le 10^6$, $\binom{n}{k}$ for $n \lt p$), this is automatic.
+
+---
+
+## The Toolkit
+
+A minimal modular integer, with the same design as on the [NTT page](/math/polynomials/ntt#modular-integer):
+
+```cpp filename="pmod.hpp"
+#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+using ld = long double;
+using u64 = uint64_t;
+
+// Arithmetic modulo a prime: probabilities and expectations as P * Q^{-1} mod p.
+template <uint32_t MOD> struct ModInt {
+    static constexpr uint32_t mod = MOD;
+    uint32_t v = 0;
+    ModInt() {}
+    ModInt(ll x) { x %= (ll)MOD; if (x < 0) x += MOD; v = (uint32_t)x; }
+    ModInt& operator+=(ModInt o) { if ((v += o.v) >= MOD) v -= MOD; return *this; }
+    ModInt& operator-=(ModInt o) { if ((v += MOD - o.v) >= MOD) v -= MOD; return *this; }
+    ModInt& operator*=(ModInt o) { v = (u64)v * o.v % MOD; return *this; }
+    ModInt& operator/=(ModInt o) { return *this *= o.inv(); }
+    friend ModInt operator+(ModInt a, ModInt b) { return a += b; }
+    friend ModInt operator-(ModInt a, ModInt b) { return a -= b; }
+    friend ModInt operator*(ModInt a, ModInt b) { return a *= b; }
+    friend ModInt operator/(ModInt a, ModInt b) { return a /= b; }
+    ModInt operator-() const { return ModInt() - *this; }
+    bool operator==(ModInt o) const { return v == o.v; }
+    bool operator!=(ModInt o) const { return v != o.v; }
+    ModInt pow(u64 e) const {
+        ModInt r = 1, b = *this;
+        for (; e; e >>= 1, b *= b) if (e & 1) r *= b;
+        return r;
+    }
+    ModInt inv() const { assert(v != 0); return pow(MOD - 2); }   // Fermat; v must be nonzero
+};
+using mint = ModInt<998244353>;
+```
+
+Inverses of $1..n$ in $O(n)$, needed for $\frac1i$ in expectations and harmonic sums:
+
+```cpp filename="pmod.hpp"
+// 1/1, ..., 1/(n-1) in O(n): from p = (p / i) * i + (p % i)  =>  1/i = -(p / i) * 1/(p % i).
+template <class M> vector<M> inverse_table(int n) {
+    vector<M> inv(max(n, 2));
+    inv[1] = 1;
+    for (int i = 2; i < n; i++) inv[i] = -M(M::mod / i) * inv[M::mod % i];
+    return inv;
+}
+```
+
+**Typical translations**:
+
+| Real-valued step | Modular version |
+|---|---|
+| probability $\frac{a}{b}$ from input | `mint(a) / mint(b)` |
+| $\frac{1}{i}$ for many $i$ | `inverse_table` |
+| $p^k$ | `p.pow(k)` |
+| $1 - p$ | `1 - p` |
+| solve $E = 1 + qE$ (self-loop) | `E = 1 / (1 - q)` |
+| linear system for expectations | [Gaussian elimination over $\mathbb{Z}_p$](/math/probability/markov-chains#solving-linear-systems-exactly) |
+
+---
+
+## What Does NOT Survive
+
+$\varphi$ preserves algebra, **not order**. These operations are meaningless on residues:
+
+- **Comparisons**: "is the probability $\gt \frac12$?", "take the better of two strategies". Once mapped, $\frac13 \mapsto 332748118$ and $\frac12 \mapsto 499122177$, so the residue order is unrelated to the true order.
+- **`max` / `min` of expectations**: an *optimal-strategy* DP ("choose the action with the larger expected value") needs real numbers. Either compute in `long double` to decide and in `mint` to output, or prove which choice is optimal structurally.
+- **Rounding, floor, `sqrt`, `exp`, `log` of probabilities.**
+- **Division by something that is $0 \bmod p$ but nonzero in truth**. This is rare, but possible, for example with $n \ge p$ in factorials.
+
+<Callout type="warning" title="Mixed problems">
+If a problem asks for an *optimal* expected value modulo $p$, the optimal choice almost always has a structural characterization (sorting, a threshold, a convexity argument) that can be decided without comparing expectations. Find it. Comparing in floating point and then outputting mod $p$ is fragile when two options are tied or nearly tied.
+</Callout>
+
+---
+
+## Debugging: Rational Reconstruction
+
+Your solution prints `249561089`. Is that right? Your hand calculation says the answer should be $\frac34$, but residues are unreadable. (In fact `249561089` *is* $\frac34$: $4 \cdot 249561089 = 998244356 \equiv 3$.) **Rational reconstruction** recovers a fraction $\frac ab$ with $|a|, b \le \sqrt{p/2}$ from its residue, if one exists. It is unique when it exists. Run the extended Euclidean algorithm on $(p, x)$ and stop halfway (Wang 1981): the invariant $r_i \equiv t_i x$ gives $\frac{r_i}{t_i} \equiv x$, and stopping at the first remainder below $\sqrt{p/2}$ yields the smallest such fraction.
+
+```cpp filename="pmod.hpp"
+// Rational reconstruction: find a fraction a/b with |a|, b <= sqrt(p/2) and a/b == x (mod p).
+// Runs the extended Euclidean algorithm on (p, x) and stops halfway (Wang 1981). If the true
+// answer is a fraction with small numerator and denominator, this recovers it exactly:
+// invaluable for debugging "print P * Q^{-1} mod p" solutions against hand calculations.
+pair<ll, ll> rational_reconstruct(ll x, ll p) {
+    ll bound = (ll)sqrtl((ld)p / 2);
+    ll r0 = p, r1 = ((x % p) + p) % p, t0 = 0, t1 = 1;   // invariant: r_i == t_i * x (mod p)
+    while (r1 > bound) {
+        ll q = r0 / r1;
+        tie(r0, r1) = pair{r1, r0 - q * r1};
+        tie(t0, t1) = pair{t1, t0 - q * t1};
+    }
+    if (t1 < 0) r1 = -r1, t1 = -t1;
+    if (t1 == 0 || t1 > bound) return {0, 0};            // no small fraction maps to x
+    return {r1, t1};
+}
+```
+
+The test suite recovers 100,000 random fractions $\frac ab$ with $|a|, b \le 700$ exactly, and checks that any returned fraction maps back to the input residue.
+
+**Workflow**: print `rational_reconstruct(ans.v, mint::mod)` next to the residue on small tests. Then compare it with a hand calculation or a brute force over all outcomes, done with `Frac` or `long double`.
+
+---
+
+## Worked Example
+
+**Expected number of rolls of a fair die until a 6.** The answer is $\frac{1}{1/6} = 6$. Self-loop form: $E = 1 + \frac56 E$, so $E = \frac{1}{1 - 5/6}$. In code: `mint E = mint(1) / (1 - mint(5) / mint(6));` gives `6`.
+
+**Probability that a random permutation of $n$ has no fixed point**: $\sum_{k=0}^{n} \frac{(-1)^k}{k!}$. With precomputed inverse factorials, this is $O(n)$ in `mint`. Reconstruction shows $\frac{11}{30}$ for $n = 5$, i.e. $44$ derangements out of $120$.
+
+---
+
+## Common Mistakes
+
+1. **Using `%` on negative numbers** (`(a - b) % p` can be negative). `ModInt` normalizes.
+2. **Forgetting that input probabilities like `0.37` must be read as fractions** ($\frac{37}{100}$) before mapping.
+3. **Taking `max` of two residues** to pick a strategy.
+4. **Mod $10^9 + 7$ vs $998244353$**: the mapping works for any prime. Just don't hard-code the wrong one.
+5. **Denominators divisible by $p$**: when $n \ge p$ appears in factorials, the "answer exists" guarantee usually rules it out. If not, you need a different approach (Lucas, $p$-adic valuations).
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Why is $\frac{1}{2} \equiv 499122177 \pmod{998244353}$?</summary>
+
+$2 \cdot 499122177 = 998244354 = p + 1 \equiv 1$. In general $2^{-1} \equiv \frac{p+1}{2}$ for odd primes $p$.
+</details>
+
+<details>
+<summary>**2.** A DP chooses at each step whether to stop (expected value $a$) or continue (expected value $b$), taking the larger. Can you run it mod $p$?</summary>
+
+Not by comparing residues. Either compute the DP in `long double` to make the decisions, and in parallel in `mint` using those decisions for the output, or find a structural rule (e.g. "continue while the remaining count exceeds $k$") that decides without numbers. When ties or near-ties are possible, the structural route is the safe one.
+</details>
+
+<details>
+<summary>**3.** Rational reconstruction of $x = 332748118$ modulo $998244353$?</summary>
+
+$\frac{1}{3}$: indeed $3 \cdot 332748118 = 998244354 \equiv 1$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Field operation (+, −, ×)", time: "O(1)", space: "O(1)" },
+  { operation: "Inverse (Fermat)", time: "O(log p)", space: "O(1)" },
+  { operation: "Inverses of 1..n", time: "O(n)", space: "O(n)" },
+  { operation: "Rational reconstruction", time: "O(log p)", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Santa's Bot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1279/D", difficulty: "1700", concepts: ["probability mod p", "linearity over requests"], tier: "warmup" },
+  { name: "Beautiful Mirrors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1265/E", difficulty: "2100", concepts: ["self-loop expectation mod p"], tier: "standard" },
+  { name: "Makoto and a Blackboard", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1097/D", difficulty: "2200", concepts: ["multiplicativity", "DP per prime power mod p"], tier: "standard" },
+  { name: "Steps to One", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1139/D", difficulty: "2300", concepts: ["E = Σ P(T ≥ k)", "Möbius", "mod p"], tier: "advanced" },
+  { name: "ZS and The Birthday Paradox", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/711/E", difficulty: "2300", concepts: ["reduce before mod", "Legendre's formula"], tier: "advanced", trick: "The fraction must be reduced *before* taking residues: divide out the power of 2 shared by numerator and denominator, computed with Legendre's formula." },
+]} />
+
+---
+
+## Related Topics
+
+- [Modular Inverse](/math/foundations/modular-inverse) — Fermat and extended Euclid inverses
+- [Expected Value](/math/probability/expected-value) — what you will mostly be computing mod $p$
+- [Markov Chains](/math/probability/markov-chains) — linear systems solved exactly mod $p$
+- [Garner's Algorithm](/math/advanced-number-theory/garner) — another "reconstruct from residues" technique
+
+---
+
+## References
+
+1. P. S. Wang — *A p-adic Algorithm for Univariate Partial Fractions*, Proc. ACM SYMSAC, 1981. Rational reconstruction via the half-extended Euclidean algorithm.
+2. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., §5.10 (rational reconstruction).

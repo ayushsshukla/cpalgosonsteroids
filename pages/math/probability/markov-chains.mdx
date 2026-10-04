@@ -1,0 +1,256 @@
+---
+title: Markov Chains
+description: Finite Markov chains for contests — transition matrices and t-step distributions, absorbing chains (expected steps and absorption probabilities via the fundamental matrix), stationary distributions, and exact solutions over Z_p by Gaussian elimination
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Markov Chains
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Probability DP", href: "/math/probability/probability-dp" },
+  { title: "Gaussian Elimination", href: "/math/linear-algebra/gaussian-elimination" },
+  { title: "Matrix Exponentiation", href: "/math/linear-algebra/matrix-exponentiation" }
+]} />
+
+## Why This Topic Matters
+
+A **Markov chain** is a random process whose next state depends only on the current one. Random walks, board games with snakes and ladders, queues and repeated games are all Markov chains. When the state graph has **cycles**, the probability DP of the previous page has no evaluation order. The fix is linear algebra: expectations and absorption probabilities are solutions of a **linear system**, and long-run behaviour is an eigenvector. Over $\mathbb{Z}_p$ all of this is exact.
+
+---
+
+## Learning Objectives
+
+- Write a process as a transition matrix and compute $t$-step distributions
+- Classify states (transient, absorbing, recurrent) well enough to know which equations hold
+- Compute expected absorption times and absorption probabilities by solving $(I - Q)x = b$
+- Compute stationary distributions, and know when they exist and are unique
+
+---
+
+## Transition Matrices
+
+States $1..n$, with $P_{ij} = P(\text{next} = j \mid \text{current} = i)$. Each row sums to 1. If $v$ is the distribution now (a row vector), it is $vP$ after one step and $vP^t$ after $t$ steps. With [repeated squaring](/math/linear-algebra/matrix-exponentiation) that costs $O(n^3 \log t)$.
+
+```cpp filename="markov.hpp"
+// Distribution after t steps from a starting distribution: v P^t by repeated squaring, O(n^3 log t).
+template <class M> vector<M> distribution_after(vector<M> v, vector<vector<M>> P, u64 t) {
+    int n = P.size();
+    auto mul = [&](const vector<vector<M>>& X, const vector<vector<M>>& Y) {
+        vector<vector<M>> Z(n, vector<M>(n, M(0)));
+        for (int i = 0; i < n; i++)
+            for (int k = 0; k < n; k++)
+                for (int j = 0; j < n; j++) Z[i][j] += X[i][k] * Y[k][j];
+        return Z;
+    };
+    for (; t; t >>= 1, P = mul(P, P))
+        if (t & 1) {
+            vector<M> w(n, M(0));
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++) w[j] += v[i] * P[i][j];
+            v = w;
+        }
+    return v;
+}
+```
+
+**Chapman–Kolmogorov**: $P^{s+t} = P^s P^t$, which is just matrix multiplication. That is why squaring works.
+
+---
+
+## Absorbing Chains
+
+A state is **absorbing** if $P_{ii} = 1$. Order the states as transient $T$ first, then absorbing $A$:
+$$P = \begin{pmatrix} Q & R \\ 0 & I \end{pmatrix}.$$
+If absorption is reachable from every transient state, then $Q^t \to 0$ and the **fundamental matrix** $N = (I - Q)^{-1} = I + Q + Q^2 + \cdots$ exists. $N_{ij}$ is the expected number of visits to $j$ starting from $i$.
+
+<Callout type="theorem" title="Absorption quantities">
+Starting from transient state $i$:
+- **expected steps** until absorption: $t = N\mathbf{1}$, i.e. solve $(I - Q)\,t = \mathbf 1$;
+- **probability of ending in absorbing state $a$**: $B = NR$, i.e. solve $(I - Q)\,B_{\cdot a} = R_{\cdot a}$.
+</Callout>
+
+<Callout type="proof">
+Condition on the first step (first-step analysis): $t_i = 1 + \sum_{j \in T} Q_{ij} t_j$, which is $(I - Q)t = \mathbf 1$. Likewise $B_{ia} = R_{ia} + \sum_{j \in T} Q_{ij}B_{ja}$. The system is non-singular because $I - Q$ is invertible: the series $\sum Q^k$ converges when absorption is reachable from everywhere. $\square$
+</Callout>
+
+You never need $N$ itself. Solve one linear system per right-hand side.
+
+### Solving Linear Systems Exactly
+
+Gauss–Jordan elimination over $\mathbb{Z}_p$. Any nonzero pivot works, because there is no rounding.
+
+```cpp filename="markov.hpp"
+// Solve A x = b exactly over Z_p by Gauss-Jordan elimination. Returns false if A is singular.
+// O(n^3). Expectation systems of Markov chains are solved with this.
+template <class M> bool solve_linear(vector<vector<M>> A, vector<M> b, vector<M>& x) {
+    int n = A.size();
+    for (int i = 0; i < n; i++) A[i].push_back(b[i]);
+    for (int col = 0; col < n; col++) {
+        int piv = -1;
+        for (int r = col; r < n; r++) if (A[r][col] != 0) { piv = r; break; }
+        if (piv < 0) return false;
+        swap(A[col], A[piv]);
+        M inv = A[col][col].inv();
+        for (int c = col; c <= n; c++) A[col][c] *= inv;
+        for (int r = 0; r < n; r++) {
+            if (r == col || A[r][col] == 0) continue;
+            M f = A[r][col];
+            for (int c = col; c <= n; c++) A[r][c] -= f * A[col][c];
+        }
+    }
+    x.resize(n);
+    for (int i = 0; i < n; i++) x[i] = A[i][n];
+    return true;
+}
+```
+
+```cpp filename="markov.hpp"
+// Absorbing Markov chain with transition matrix P (rows sum to 1); absorbing[i] marks states
+// that never leave. For every state i:
+//   steps[i]  = expected number of steps until absorption       (t = 1 + Q t)
+//   absorb[i][a] = probability of ending in absorbing state a    (B = R + Q B)
+// i.e. (I - Q) t = 1 and (I - Q) B = R, with Q the transient-to-transient block.
+// Requires absorption to be reachable from every transient state (else I - Q is singular).
+template <class M> bool absorbing_chain(const vector<vector<M>>& P, const vector<bool>& absorbing,
+                                        vector<M>& steps, vector<vector<M>>& absorb) {
+    int n = P.size();
+    vector<int> tr, ab;
+    for (int i = 0; i < n; i++) (absorbing[i] ? ab : tr).push_back(i);
+    int k = tr.size();
+    vector<vector<M>> A(k, vector<M>(k));
+    for (int i = 0; i < k; i++)
+        for (int j = 0; j < k; j++) A[i][j] = (i == j ? M(1) : M(0)) - P[tr[i]][tr[j]];
+    steps.assign(n, M(0));
+    absorb.assign(n, vector<M>(n, M(0)));
+    for (int a : ab) absorb[a][a] = 1;
+    vector<M> x;
+    if (!solve_linear(A, vector<M>(k, M(1)), x)) return false;
+    for (int i = 0; i < k; i++) steps[tr[i]] = x[i];
+    for (int a : ab) {
+        vector<M> rhs(k);
+        for (int i = 0; i < k; i++) rhs[i] = P[tr[i]][a];
+        if (!solve_linear(A, rhs, x)) return false;
+        for (int i = 0; i < k; i++) absorb[tr[i]][a] = x[i];
+    }
+    return true;
+}
+```
+
+**Verification.** For the gambler's-ruin chain, a walk on $0..N$ with absorbing ends, the test suite checks the solver's absorption probabilities and expected steps against the closed forms from [Random Walks](/math/probability/random-walks), mod $p$. It also checks it against the *Beautiful Mirrors* closed form.
+
+<Callout type="tip" title="When O(n³) is too slow">
+- **Banded systems** (grids, where each cell talks only to its neighbours): elimination within the band costs $O(n w^2)$. CF 24D solves each row as a **tridiagonal** system with the Thomas algorithm, $O(m)$ per row.
+- **One returning state** (restart): express everything as $a + bE_0$, as in [Beautiful Mirrors](/math/probability/probability-dp#self-loops-solve-dont-iterate).
+- **Trees**: solve bottom-up with $E_v = a_v + b_v E_{\text{parent}}$, which is $O(n)$.
+</Callout>
+
+---
+
+## Stationary Distributions
+
+A distribution $\pi$ is **stationary** if $\pi P = \pi$. For a finite chain that is **irreducible** (every state reaches every other), it exists and is unique, and:
+
+- $\pi_i = \frac{1}{E[\text{return time to } i]}$ (Kac's lemma);
+- if the chain is also **aperiodic**, then $vP^t \to \pi$ from any start (convergence);
+- **detailed balance**: if $\pi_i P_{ij} = \pi_j P_{ji}$ for all $i, j$, then $\pi$ is stationary. That is the quickest way to verify a guess.
+
+Computing it: the system $(P^T - I)\pi = 0$ has rank $n - 1$. Replace one equation with $\sum \pi_i = 1$.
+
+```cpp filename="markov.hpp"
+// Stationary distribution pi of an irreducible chain: pi P = pi, sum pi = 1.
+// Transpose to (P^T - I) pi = 0 and replace one (redundant) equation by the normalization.
+template <class M> bool stationary(const vector<vector<M>>& P, vector<M>& pi) {
+    int n = P.size();
+    vector<vector<M>> A(n, vector<M>(n));
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) A[i][j] = P[j][i] - (i == j ? M(1) : M(0));
+    vector<M> b(n, M(0));
+    for (int j = 0; j < n; j++) A[n - 1][j] = 1;
+    b[n - 1] = 1;
+    return solve_linear(A, b, pi);
+}
+```
+
+The test suite checks $\pi P = \pi$ and $\sum \pi = 1$ exactly mod $p$ on random chains, and that `distribution_after(π, P, t) == π` for random $t$ up to $10^6$.
+
+**Random walk on a graph**: $P_{uv} = \frac{1}{\deg u}$ for each edge. Detailed balance holds with $\pi_u = \frac{\deg u}{2m}$, so the walk spends time proportional to degree. See [Random Walks](/math/probability/random-walks).
+
+---
+
+## Common Mistakes
+
+1. **Rows not summing to 1** (forgotten self-loops, or "stay" probability).
+2. **Singular systems**: some transient state cannot reach absorption, so $I - Q$ is singular and the expectation is infinite. Detect it (the solver returns `false`) and handle it as the problem requires.
+3. **Using floating-point Gaussian elimination without pivoting**: unstable. Use partial pivoting, or work mod $p$.
+4. **Assuming convergence for periodic chains**: a walk on a bipartite graph alternates sides forever. $\pi$ exists, but $vP^t$ does not converge.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** CF 113D *Museum*: two people random-walk in a museum (each stays with probability $p_i$, otherwise moves to a uniform neighbour), and they meet when they are in the same room at the same time. Probability of meeting in each room?</summary>
+
+States are pairs $(u, v)$ with $u \ne v$ (transient) and $(r, r)$ (absorbing, meeting in room $r$). Build the product chain: transition probability = product of the two individual moves. Then solve the absorbing-chain system, with $n^2$ unknowns: $n \le 22$ gives 484 unknowns, so $O(n^6)$ elimination is fine.
+</details>
+
+<details>
+<summary>**2.** Why does the stationary system need one equation replaced?</summary>
+
+The rows of $P^T - I$ are linearly dependent: summing all equations gives $\sum_j (\sum_i P_{ji} - 1)\pi_j = 0$ for any $\pi$, since rows of $P$ sum to 1. So one equation is redundant. Replacing it with normalization makes the solution unique, for irreducible chains.
+</details>
+
+<details>
+<summary>**3.** Snakes and ladders on 100 squares with a fair die: how do you compute the expected number of turns?</summary>
+
+It is an absorbing chain with one absorbing state (square 100). Snakes create cycles, so solve $(I - Q)t = \mathbf 1$ with 99 unknowns. Overshoot rules ("stay if you would pass 100") become self-loops.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Distribution after t steps", time: "O(n³ log t)", space: "O(n²)" },
+  { operation: "Absorbing chain: steps + absorption probs", time: "O(n³ + n² · |A|)", space: "O(n²)", note: "exact mod p" },
+  { operation: "Stationary distribution", time: "O(n³)", space: "O(n²)" },
+  { operation: "Banded / tridiagonal systems", time: "O(n w²) / O(n)", space: "O(n w)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Broken robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/24/D", difficulty: "2400", concepts: ["tridiagonal system per row"], tier: "standard" },
+  { name: "Museum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/113/D", difficulty: "2700", concepts: ["product chain", "absorption probabilities"], tier: "advanced" },
+  { name: "Circles of Waiting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/963/E", difficulty: "3100", concepts: ["grid chain", "banded elimination mod p"], tier: "killer" },
+  { name: "Random Walk", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1823/F", difficulty: "2600", concepts: ["expected visits on a tree path"], tier: "advanced" },
+  { name: "Hyakugoku and Ladders", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1245/E", difficulty: "2300", concepts: ["optimal ladder choice", "backward DP"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Random Walks](/math/probability/random-walks) — the most important family of chains, with closed forms
+- [Probability DP](/math/probability/probability-dp) — the acyclic special case
+- [Gaussian Elimination](/math/linear-algebra/gaussian-elimination) — the solver in general
+- [Matrix Exponentiation](/math/linear-algebra/matrix-exponentiation) — $t$-step distributions
+
+---
+
+## References
+
+1. J. G. Kemeny, J. L. Snell — *Finite Markov Chains*, Van Nostrand, 1960. Absorbing chains and the fundamental matrix.
+2. D. A. Levin, Y. Peres, E. L. Wilmer — *Markov Chains and Mixing Times*, 2nd ed., AMS, 2017, Ch. 1–2.
+3. J. R. Norris — *Markov Chains*, Cambridge University Press, 1997.
+4. M. Kac — *On the Notion of Recurrence in Discrete Stochastic Processes*, Bulletin of the AMS 53(10), 1947.

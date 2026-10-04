@@ -1,0 +1,198 @@
+---
+title: Continuous Probability
+description: Probability with real-valued randomness — densities and the tail integral, uniform order statistics, symmetry arguments (semicircle problem), geometric probability, and numerical integration with adaptive Simpson
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Continuous Probability
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Expected Value", href: "/math/probability/expected-value" },
+  { title: "Basic Probability", href: "/math/probability/basic-probability" }
+]} />
+
+## Why This Topic Matters
+
+Some problems choose points "uniformly at random on $[0, \ell]$", arrival times from an exponential distribution, or angles uniformly on a circle. Sums become integrals, but most discrete tools carry over: linearity, the tail formula, and above all **symmetry**. Many continuous answers are rational numbers you can find without integrating, by an exchangeability argument. Where you must integrate, adaptive Simpson gives you 10+ digits.
+
+---
+
+## Learning Objectives
+
+- Work with densities, CDFs and the continuous tail formula $E[X] = \int_0^\infty P(X \gt x)\,dx$
+- Know the uniform order statistics $E[U_{(k)}] = \frac{k}{n+1}$, and derive them two ways
+- Solve symmetric problems without integrals (semicircle, broken stick)
+- Integrate numerically with error control
+
+---
+
+## Densities and the Tail Integral
+
+A continuous random variable has density $f$ with $P(a \le X \le b) = \int_a^b f$, and $E[X] = \int x f(x)\,dx$. The **tail formula** is the continuous twin of $E[X] = \sum P(X \ge k)$: for $X \ge 0$,
+$$E[X] = \int_0^\infty P(X \gt x)\,dx .$$
+
+**Maximum of $n$ i.i.d. Uniform(0,1).** $P(\max \le x) = x^n$, so $E[\max] = \int_0^1 (1 - x^n)\,dx = 1 - \frac{1}{n+1} = \frac{n}{n+1}$.
+
+**Minimum of independent exponentials** with rates $\lambda_i$ is exponential with rate $\sum \lambda_i$, because $P(\min \gt t) = \prod e^{-\lambda_i t}$. This is the continuous version of "the first of several independent clocks".
+
+---
+
+## Order Statistics of Uniforms
+
+Sort $n$ i.i.d. Uniform(0,1) values: $U_{(1)} \le \cdots \le U_{(n)}$.
+
+<Callout type="theorem" title="Theorem">
+$E[U_{(k)}] = \dfrac{k}{n+1}$. More strongly, the $n + 1$ **gaps** $U_{(1)}, U_{(2)} - U_{(1)}, \ldots, 1 - U_{(n)}$ are exchangeable: every gap has the same distribution, with mean $\frac{1}{n+1}$.
+</Callout>
+
+<Callout type="proof" title="Proof by symmetry">
+Place $n + 1$ uniform points on a **circle** of circumference 1 and cut at the $(n+1)$-th point. The remaining $n$ points are i.i.d. uniform on the resulting segment, and the $n + 1$ arcs between consecutive points are exchangeable by rotational symmetry. They sum to 1, so each has expectation $\frac{1}{n+1}$, and $U_{(k)}$ is the sum of the first $k$ arcs. $\square$
+</Callout>
+
+```cpp filename="continuous.hpp"
+// Order statistics of n i.i.d. Uniform(0,1): the k-th smallest has a Beta(k, n-k+1) law with
+// E[U_(k)] = k / (n + 1). In particular E[max] = n/(n+1), E[min] = 1/(n+1).
+// Derivation by integration: E[max] = int_0^1 P(max > x) dx = int_0^1 (1 - x^n) dx = n/(n+1).
+ld expected_kth_uniform(int k, int n) { return (ld)k / (n + 1); }
+```
+
+The test suite checks it by Monte Carlo for all $k \le n \le 6$, and $E[\max]$ by numerical integration of the tail.
+
+**Use in contests**: "drop $n$ random points on a segment of length $L$; expected length of the $k$-th piece" is $\frac{L}{n+1}$, whatever $k$ is. "Expected position of the $k$-th smallest of $n$ random reals in $[a, b]$" is $a + (b - a)\frac{k}{n+1}$.
+
+---
+
+## Symmetry Instead of Integrals
+
+**Semicircle problem.** $n$ points uniform on a circle. What is the probability that all lie in some semicircle? For each point $i$, let $A_i$ = "all other points lie within the half-turn clockwise from $i$". Then $P(A_i) = 2^{-(n-1)}$, and for $n \ge 2$ the $A_i$ are disjoint (almost surely at most one point can "start" the semicircle). So
+$$P = \frac{n}{2^{n-1}}.$$
+
+```cpp filename="continuous.hpp"
+// Probability that n uniform random points on a circle lie in some semicircle: n / 2^(n-1).
+// Point i "starts" the semicircle (all others within the next half-turn clockwise) with
+// probability 2^-(n-1), and these n events are disjoint (for n >= 2).
+ld semicircle(int n) { return n / powl(2, n - 1); }
+```
+
+Monte Carlo agrees for $n = 2..8$ within 0.01.
+
+**Broken stick.** Break $[0,1]$ at 2 random points. The probability that the 3 pieces form a triangle (each piece below $\frac12$) is $\frac14$. By the semicircle-style argument: no piece may exceed $\frac12$, and $P(\text{piece } i \gt \frac12) = \frac14$ for each of the 3 disjoint events, giving $1 - 3 \cdot \frac14 = \frac14$.
+
+---
+
+## Geometric Probability
+
+When points are uniform in a region, probability is **area ratio**. Example: for two uniform points $X, Y \in [0, 1]$, $P(|X - Y| \lt t) = 1 - (1 - t)^2$, the area of a band around the diagonal. **Buffon's needle**: a needle of length $\ell \le d$ dropped on lines spaced $d$ apart crosses one with probability $\frac{2\ell}{\pi d}$. Integrate over the angle: $\frac{1}{\pi}\int_0^\pi \frac{\ell\sin\theta}{d}\,d\theta$.
+
+---
+
+## Numerical Integration: Adaptive Simpson
+
+When there is no closed form, integrate. Simpson's rule is exact for cubics, with error $O(h^5 f^{(4)})$ per panel. The **adaptive** version splits a panel only where the coarse and fine estimates disagree (by more than $15\varepsilon$, from the error analysis), then adds the Richardson correction $\frac{\text{fine} - \text{coarse}}{15}$.
+
+```cpp filename="continuous.hpp"
+// Adaptive Simpson integration on [a, b] to absolute tolerance eps.
+// Simpson's rule is exact for cubics; recursion refines only where the estimate is unstable.
+template <class F> ld adaptive_simpson(F f, ld a, ld b, ld eps = 1e-10, int depth = 50) {
+    auto simpson = [&](ld l, ld r, ld fl, ld fm, ld fr) { return (r - l) / 6 * (fl + 4 * fm + fr); };
+    auto rec = [&](auto&& self, ld l, ld r, ld fl, ld fm, ld fr, ld whole, ld e, int d) -> ld {
+        ld m = (l + r) / 2, lm = (l + m) / 2, rm = (m + r) / 2;
+        ld flm = f(lm), frm = f(rm);
+        ld left = simpson(l, m, fl, flm, fm), right = simpson(m, r, fm, frm, fr);
+        if (d <= 0 || fabsl(left + right - whole) <= 15 * e)
+            return left + right + (left + right - whole) / 15;    // Richardson correction
+        return self(self, l, m, fl, flm, fm, left, e / 2, d - 1) + self(self, m, r, fm, frm, fr, right, e / 2, d - 1);
+    };
+    ld fa = f(a), fb = f(b), fm = f((a + b) / 2);
+    return rec(rec, a, b, fa, fm, fb, simpson(a, b, fa, fm, fb), eps, depth);
+}
+
+// Expected maximum of n i.i.d. Uniform(0,1) via the tail-integral formula, numerically.
+ld expected_max_uniform_numeric(int n) {
+    return adaptive_simpson([&](ld x) { return 1 - powl(x, n); }, 0, 1);
+}
+```
+
+Tested on $\int_0^\pi \sin = 2$, $\int e^{-x^2} = \sqrt\pi$ (to $10^{-9}$), and $\int_{-1}^1\sqrt{1 - x^2} = \frac\pi2$ (a square-root singularity at the ends, which converges more slowly but still to $10^{-6}$).
+
+<Callout type="warning" title="Integrating piecewise functions">
+Simpson needs smoothness. If the integrand has kinks or jumps (from `max`, `min`, or a region boundary), **split at the breakpoints** and integrate each piece. The union-of-circles test in [geometry](/math/geometry/circles#area-of-a-union-of-circles) uses exactly this, plus a substitution to tame $\sqrt{\cdot}$ endpoints.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Treating "uniformly random chord" as well-defined**: Bertrand's paradox. Different sampling procedures give $\frac13$, $\frac12$ or $\frac14$. Read the statement's procedure.
+2. **Adding densities instead of probabilities**: a density can exceed 1. Probabilities come from integrals.
+3. **Simpson across a kink**: inaccurate. Split at the breakpoints.
+4. **Assuming the gaps between sorted uniforms are independent**: they are exchangeable but dependent, since they sum to 1.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Two people arrive uniformly at random in a 60-minute window and each waits 15 minutes. What is the probability that they meet?</summary>
+
+$P(|X - Y| \lt \frac14) = 1 - (1 - \frac14)^2 = \frac{7}{16}$.
+</details>
+
+<details>
+<summary>**2.** Expected minimum of $n$ i.i.d. Uniform(0,1)?</summary>
+
+$\frac{1}{n+1}$. It is the first gap, or $\int_0^1 (1-x)^n dx$.
+</details>
+
+<details>
+<summary>**3.** CF 1153F *Serval and Bonus Problem*: on a segment of length $\ell$, choose $n$ random segments ($2n$ random endpoints). What is the expected total length covered by at least $k$ segments?</summary>
+
+The expected covered length is $\ell \cdot P(\text{a uniform probe point is covered by} \ge k \text{ segments})$. Only the **relative order** of the $2n + 1$ random points (endpoints plus probe) matters, and all $(2n + 1)!$ orders are equally likely. Scan positions left to right with a DP over (points placed, currently open segments, probe placed yet): an endpoint either opens a new segment or closes one of the $j$ open ones ($j$ choices), and the probe is allowed only when $j \ge k$. This counts *unlabelled* pairings, so multiply by $n!$ (segment labels) and $2^n$ (which endpoint is which) and divide by $(2n+1)!$. The continuous problem becomes a discrete counting DP with no integral at all.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Order statistic expectations", time: "O(1)", space: "O(1)" },
+  { operation: "Symmetry-based probabilities", time: "O(1)", space: "O(1)" },
+  { operation: "Adaptive Simpson to tolerance ε (smooth f)", time: "≈ O(ε^(-1/4)) evaluations", space: "O(log(1/ε)) stack" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Little Pony and Expected Maximum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/453/A", difficulty: "1600", concepts: ["discrete tail sum (warm-up for the continuous one)"], tier: "warmup" },
+  { name: "Serval and Bonus Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1153/F", difficulty: "2600", concepts: ["continuous → order DP"], tier: "advanced" },
+  { name: "Falling Anvils", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/77/B", difficulty: "1800", concepts: ["area ratio of a region in the (p, q) rectangle"], tier: "standard" },
+  { name: "Area of Two Circles' Intersection", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/D", difficulty: "2000", concepts: ["geometric measure", "precision"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Expected Value](/math/probability/expected-value) — the discrete tail formula
+- [Circle Geometry](/math/geometry/circles) — areas as probabilities; numerical integration in practice
+- [Coupon Collector](/math/probability/coupon-collector) — Poissonization uses exponential clocks
+- [Basic Probability](/math/probability/basic-probability) — Monte Carlo checks
+
+---
+
+## References
+
+1. H. A. David, H. N. Nagaraja — *Order Statistics*, 3rd ed., Wiley, 2003.
+2. J. G. Wendel — *A Problem in Geometric Probability*, Mathematica Scandinavica 11, 1962. The semicircle problem and its higher-dimensional version.
+3. W. M. Gander, W. Gautschi — *Adaptive Quadrature — Revisited*, BIT Numerical Mathematics 40, 2000.
+4. J. N. Lyness — *Notes on the Adaptive Simpson Quadrature Routine*, Journal of the ACM 16(3), 1969.

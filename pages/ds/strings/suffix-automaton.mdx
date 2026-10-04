@@ -1,0 +1,235 @@
+---
+title: Suffix Automaton (SAM)
+description: The minimal automaton of all substrings — endpos classes, suffix links and the online construction with clones, the 2n−1 state bound, occurrence counting on the link tree, distinct substrings, and longest common substring in O(n)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Suffix Automaton (SAM)
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Prefix Function (automata view)", href: "/ds/strings/prefix-z" },
+  { title: "Suffix Array", href: "/ds/strings/suffix-array" }
+]} />
+
+## Why This Topic Matters
+
+The **suffix automaton** of $s$ is the smallest deterministic automaton that accepts exactly the suffixes of $s$. As a by-product, its paths from the start state spell **every substring** of $s$ exactly once. It has at most $2n - 1$ states, it is built **online** (one character at a time) in $O(n)$, and it answers most substring questions with a DP on a DAG or on its suffix-link tree:
+
+- the number of distinct substrings;
+- the occurrence count of any pattern;
+- longest common substring in $O(n)$;
+- the $k$-th smallest substring;
+- shortest non-occurring string, and more.
+
+Many ICPC string problems are "SAM + one observation".
+
+---
+
+## Learning Objectives
+
+- Understand endpos-equivalence, the classes, `len` and suffix links
+- Implement the online construction, and understand why cloning is needed
+- Compute occurrence counts by summing over the suffix-link tree
+- Solve distinct substrings and longest common substring
+
+---
+
+## Endpos Classes
+
+For a substring $u$ of $s$, $\text{endpos}(u)$ is the set of positions where occurrences of $u$ end. Group substrings with the same endpos set into **classes**: these are the automaton's states. Facts (Blumer et al. 1985):
+
+1. Each class consists of the suffixes of its longest member $\text{long}(v)$ with lengths in an interval $(\text{len}(\text{link}(v)),\ \text{len}(v)]$. The class contains a contiguous run of suffix lengths.
+2. For two substrings, the endpos sets are either nested or disjoint. So the classes form a **tree**, the **suffix-link tree**: $\text{link}(v)$ is the class of the longest suffix of $\text{long}(v)$ that lies in a *different* class (with a strictly larger endpos set).
+3. There are at most $2n - 1$ classes (states) for $n \ge 2$, and at most $3n - 4$ transitions for $n \ge 3$.
+
+---
+
+## Online Construction
+
+Append character $c$. The new prefix $s c$ creates a state `cur` with $\text{len} = |s| + 1$. Walk the suffix links from `last` (the class of the whole old string), adding transitions on $c$ to `cur`, until reaching a state $p$ that already has a $c$-transition, to $q$:
+
+- **No such $p$**: link `cur` to the root.
+- $\text{len}(p) + 1 = \text{len}(q)$: $q$ is exactly the class of the longest suffix that already existed. Link `cur` to $q$.
+- **Otherwise**: $q$'s class mixes strings of length $\text{len}(p) + 1$, which now gain the new end position, with longer strings, which do not. **Split it**: create `clone` with $q$'s transitions and link, and $\text{len} = \text{len}(p) + 1$. Point $q$ and `cur` to `clone`. Redirect the transitions on $c$ from $p$ and its link-ancestors that went to $q$, so they go to `clone`.
+
+```cpp filename="sam.hpp"
+// Suffix automaton (Blumer et al. 1985): the minimal DFA accepting all suffixes of s.
+// States = endpos-equivalence classes of substrings; at most 2n - 1 states and 3n - 4 transitions
+// (for n >= 3; the root plus at least one state per character otherwise).
+// len[v] = longest substring in class v; link[v] = class of its longest suffix in another class.
+// Online construction, O(n) amortized for a fixed alphabet.
+struct SuffixAutomaton {
+    struct State {
+        int len = 0, link = -1;
+        array<int, 26> next;
+        State() { next.fill(-1); }
+    };
+    vector<State> st;
+    vector<ll> cnt;                                      // |endpos| per state (after compute_counts)
+    int last = 0;
+    SuffixAutomaton() { st.emplace_back(); }
+    void extend(char ch) {
+        int c = ch - 'a', cur = st.size();
+        st.emplace_back();
+        st[cur].len = st[last].len + 1;
+        cnt.resize(st.size());
+        cnt[cur] = 1;                                    // cur is a "real" prefix end
+        int p = last;
+        while (p != -1 && st[p].next[c] == -1) st[p].next[c] = cur, p = st[p].link;
+        if (p == -1) st[cur].link = 0;
+        else {
+            int q = st[p].next[c];
+            if (st[p].len + 1 == st[q].len) st[cur].link = q;
+            else {                                       // split q: clone keeps the shorter strings
+                int clone = st.size();
+                st.push_back(st[q]);
+                st[clone].len = st[p].len + 1;
+                cnt.resize(st.size());
+                cnt[clone] = 0;                          // clones are not prefix ends
+                while (p != -1 && st[p].next[c] == q) st[p].next[c] = clone, p = st[p].link;
+                st[q].link = st[cur].link = clone;
+            }
+        }
+        last = cur;
+    }
+    SuffixAutomaton(const string& s) : SuffixAutomaton() { for (char ch : s) extend(ch); }
+};
+```
+
+**Complexity**: $O(n)$ amortized for a fixed alphabet. The state and transition bounds limit the total work of all link walks. With `map` transitions it becomes $O(n \log \sigma)$. Measured: **413 ms** for $n = 10^6$ with random letters, 1.35 million states. The array-of-26 representation dominates memory: $26 \cdot 4 + 8 = 112$ bytes per state, about 150 MB here.
+
+---
+
+## Occurrences: Sum Over the Link Tree
+
+$|\text{endpos}(v)|$ is the number of occurrences of each string in class $v$. Every non-clone state is the end of exactly one prefix, so start with $\text{cnt} = 1$ for non-clones and $0$ for clones. Then push counts up the suffix-link tree, children before parents: sort states by decreasing `len`, which is a topological order because $\text{len}(\text{link}(v)) \lt \text{len}(v)$.
+
+```cpp filename="sam.hpp"
+// |endpos(v)| = number of occurrences of every substring in class v: sum over the suffix-link
+// tree, children before parents (process states by decreasing len).
+void compute_counts(SuffixAutomaton& sam) {
+    int n = sam.st.size();
+    vector<int> order(n);
+    iota(order.begin(), order.end(), 0);
+    sort(order.begin(), order.end(), [&](int a, int b) { return sam.st[a].len > sam.st[b].len; });
+    for (int v : order) if (sam.st[v].link >= 0) sam.cnt[sam.st[v].link] += sam.cnt[v];
+}
+// Number of occurrences of pattern p in s (0 if absent): walk p, read cnt of the final state.
+ll count_occurrences(const SuffixAutomaton& sam, const string& p) {
+    int v = 0;
+    for (char ch : p) { v = sam.st[v].next[ch - 'a']; if (v < 0) return 0; }
+    return sam.cnt[v];
+}
+```
+
+Verified: occurrence counts of random patterns match direct counting on 2000 random strings.
+
+---
+
+## Distinct Substrings and LCS
+
+```cpp filename="sam.hpp"
+// Distinct substrings = sum over states of (len[v] - len[link[v]]): class v holds exactly the
+// substrings with lengths in (len[link[v]], len[v]].
+ll sam_distinct_substrings(const SuffixAutomaton& sam) {
+    ll total = 0;
+    for (size_t v = 1; v < sam.st.size(); v++) total += sam.st[v].len - sam.st[sam.st[v].link].len;
+    return total;
+}
+// Longest common substring of s (in the automaton) and t, O(|t|): walk t, falling back along
+// suffix links on mismatch, tracking the current matched length.
+int sam_lcs(const SuffixAutomaton& sam, const string& t) {
+    int v = 0, l = 0, best = 0;
+    for (char ch : t) {
+        int c = ch - 'a';
+        while (v && sam.st[v].next[c] == -1) v = sam.st[v].link, l = sam.st[v].len;
+        if (sam.st[v].next[c] != -1) v = sam.st[v].next[c], l++;
+        best = max(best, l);
+    }
+    return best;
+}
+```
+
+- **Distinct substrings**: class $v$ contributes the lengths $(\text{len}(\text{link}(v)), \text{len}(v)]$, so the total is $\sum_v \text{len}(v) - \text{len}(\text{link}(v))$. Equivalently, count the paths in the DAG.
+- **Longest common substring with $t$**: walk $t$ through the automaton of $s$, keeping the current match length $l$. On a missing transition, fall back along suffix links, which shortens the current match to $\text{len}$ of the link. This is the automaton analogue of KMP, in $O(|t|)$.
+
+Both match the suffix-array answers and brute force in the test suite. The test also checks the $2n - 1$ state bound.
+
+---
+
+## Common Mistakes
+
+1. **Forgetting to clone**, or copying the clone's `len` from $q$. The clone gets $\text{len}(p) + 1$.
+2. **Counting occurrences without excluding clones**: clones are not prefix ends, so they must start at 0.
+3. **Memory**: `array<int,26>` per state with $2 \cdot 10^6$ states is about 224 MB. Use `map`, or compact transitions, for large $n$ or large alphabets.
+4. **Processing link-tree sums in creation order**: clones can be created after their children. Sort by `len`.
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** How many states does the SAM of `aaaa` have, and why is it smaller than for `abcd`?</summary>
+
+For `aaaa`: 5 states (root plus one per length), since each class is a single string `a`^k. For `abcd`: also 5. The $2n - 1$ bound is reached by strings like `abbb…b`, where clones appear. Random strings land in between: 1.35 million states for $n = 10^6$ in our measurement.
+</details>
+
+<details>
+<summary>**2.** CF 123D: compute $\sum_{u} \binom{\text{occ}(u) + 1}{2}$ over all distinct substrings $u$.</summary>
+
+Class $v$ contains $\text{len}(v) - \text{len}(\text{link}(v))$ distinct substrings, all with $\text{occ} = \text{cnt}(v)$. Sum $(\text{len}(v) - \text{len}(\text{link}(v)))\cdot\frac{\text{cnt}(v)(\text{cnt}(v) + 1)}{2}$.
+</details>
+
+<details>
+<summary>**3.** Longest common substring of $m$ strings with a SAM?</summary>
+
+Build the SAM of the first string. For each other string, walk it and record, per state, the best match length reaching it. Propagate up the link tree (a child's match implies a parent match of up to the parent's `len`). Then take the minimum over strings per state, and the maximum over states. $O(\sum |t_i|)$ plus the propagation.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build (online)", time: "O(n) for fixed σ", space: "O(n σ)", note: "413 ms for 10⁶" },
+  { operation: "Occurrence counts (all states)", time: "O(n log n) sort or O(n) counting sort", space: "O(n)" },
+  { operation: "Distinct substrings", time: "O(n)", space: "—" },
+  { operation: "LCS with another string t", time: "O(|t|)", space: "—" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Number of Substrings", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/number_of_substrings", difficulty: "—", concepts: ["Σ len − len(link)"], tier: "warmup" },
+  { name: "Good Substrings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/316/G3", difficulty: "2400", concepts: ["generalized SAM", "occurrence constraints"], tier: "advanced" },
+  { name: "String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/123/D", difficulty: "2300", concepts: ["cnt on link tree"], tier: "standard" },
+  { name: "Mike and Friends", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/547/E", difficulty: "2800", concepts: ["link tree + offline counting"], tier: "advanced" },
+  { name: "Security", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1037/H", difficulty: "3200", concepts: ["SAM + segment-tree merge of endpos"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Suffix Tree](/ds/strings/suffix-tree) — the link tree of SAM(reverse(s)) **is** the suffix tree of $s$
+- [Suffix Array](/ds/strings/suffix-array) and [LCP Array](/ds/strings/lcp-array) — offline alternative
+- [Aho–Corasick](/ds/trie/aho-corasick) — automaton over a set of patterns instead of all substrings
+- [Suffix Trie](/ds/trie/suffix-trie) — the $O(n^2)$ structure the SAM minimizes
+
+---
+
+## References
+
+1. A. Blumer, J. Blumer, D. Haussler, A. Ehrenfeucht, M. T. Chen, J. Seiferas — *The Smallest Automaton Recognizing the Subwords of a Text*, Theoretical Computer Science 40, 1985.
+2. M. Crochemore — *Transducers and Repetitions*, Theoretical Computer Science 45, 1986.
+3. cp-algorithms — [Suffix Automaton](https://cp-algorithms.com/string/suffix-automaton.html), the canonical CP exposition.

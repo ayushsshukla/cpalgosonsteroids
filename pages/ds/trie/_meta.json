@@ -1,9 +1,9 @@
 {
   "index": "Overview",
   "basic-trie": "Basic Trie",
-  "compressed-trie": "Compressed & Radix Trie",
   "binary-trie": "Binary / XOR Trie",
   "persistent-trie": "Persistent Trie",
   "aho-corasick": "Aho-Corasick Automaton",
+  "compressed-trie": "Compressed & Radix Trie",
   "suffix-trie": "Suffix Trie"
 }

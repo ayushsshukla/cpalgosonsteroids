@@ -1,0 +1,253 @@
+---
+title: Basic Probability
+description: The probability toolkit for contests — sample spaces and the counting definition, axioms and inclusion–exclusion, conditional probability, independence, the law of total probability and Bayes' rule with exact fractions, and Monte Carlo with honest error bars
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Basic Probability
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Binomial Coefficients", href: "/math/combinatorics/binomial-coefficients" },
+  { title: "Inclusion–Exclusion", href: "/math/combinatorics/inclusion-exclusion" }
+]} />
+
+## Why This Topic Matters
+
+Most contest probability problems are **counting problems in disguise**, plus three ideas that do not reduce to counting:
+
+- **conditioning**: "given that…";
+- **independence**: when probabilities multiply;
+- **Bayes' rule**: reversing a conditional.
+
+Getting these exactly right, with no hand-waving about "obviously independent" events, prevents the most common wrong answers. This page fixes the vocabulary and tools used by the rest of the section.
+
+---
+
+## Learning Objectives
+
+- Model a random experiment as a sample space with a probability measure, and count with it
+- Use the axioms, the complement rule and inclusion–exclusion
+- Compute conditional probabilities, and recognize (and refute) independence
+- Apply the law of total probability and Bayes' rule, exactly, with fractions
+- Use Monte Carlo simulation to check answers, with a correct error bar
+
+---
+
+## Sample Spaces and the Counting Definition
+
+A **sample space** $\Omega$ is the set of all outcomes. An **event** is a subset $A \subseteq \Omega$. When all outcomes are **equally likely** (fair dice, shuffled decks, uniform random permutations):
+$$P(A) = \frac{|A|}{|\Omega|}.$$
+This is where the [combinatorics](/math/combinatorics/binomial-coefficients) comes in. Example: the probability that a 5-card poker hand is a flush (including straight flushes) is $\frac{4\binom{13}{5}}{\binom{52}{5}} = \frac{5148}{2598960} \approx 0.00198$.
+
+<Callout type="warning" title="Equally likely — check it">
+Rolling two dice, the *sums* $2..12$ are not equally likely; the 36 ordered pairs are. Choosing "a random pair of distinct people" can mean ordered or unordered pairs, which gives different $|\Omega|$ but the same probabilities if you count consistently. Always name your $\Omega$ explicitly.
+</Callout>
+
+---
+
+## Axioms and First Consequences
+
+A probability measure satisfies (Kolmogorov, 1933):
+
+1. $P(A) \ge 0$;
+2. $P(\Omega) = 1$;
+3. $P(A \cup B) = P(A) + P(B)$ for **disjoint** $A, B$ (countably many, in general).
+
+Everything else follows:
+
+- **Complement**: $P(\bar A) = 1 - P(A)$. "At least one" problems are almost always easier as $1 - P(\text{none})$.
+- **Inclusion–exclusion**: $P(A \cup B) = P(A) + P(B) - P(A \cap B)$, and in general
+$$P\Big(\bigcup_{i=1}^n A_i\Big) = \sum_{\emptyset \ne S \subseteq [n]} (-1)^{|S|+1} P\Big(\bigcap_{i \in S} A_i\Big).$$
+- **Union bound**: $P(\bigcup A_i) \le \sum P(A_i)$. This is the workhorse for showing that randomized algorithms fail rarely; see [hashing](/math/probability/hashing-probability).
+
+**Derangements** are the classic application: the probability that a random permutation has no fixed point. With $A_i$ = "$i$ is fixed", the term for $|S| = k$ is $\binom{n}{k}\frac{(n-k)!}{n!} = \frac{1}{k!}$, so
+$$P(\text{no fixed point}) = \sum_{k=0}^n \frac{(-1)^k}{k!} \xrightarrow{n \to \infty} \frac1e .$$
+See [Derangements](/math/combinatorics/derangements).
+
+---
+
+## Conditional Probability and Independence
+
+$$P(A \mid B) = \frac{P(A \cap B)}{P(B)} \qquad (P(B) \gt 0).$$
+Conditioning on $B$ means "restrict the sample space to $B$ and renormalize".
+
+- **Multiplication rule**: $P(A \cap B) = P(B)\,P(A \mid B)$. Chained: $P(A_1 \cap \cdots \cap A_n) = \prod_i P(A_i \mid A_1 \cap \cdots \cap A_{i-1})$. This is how you compute "draw without replacement" probabilities step by step.
+- **Independence**: $A, B$ are independent iff $P(A \cap B) = P(A)P(B)$. **Mutual** independence of $n$ events requires this for *every* subfamily. Pairwise independence is strictly weaker.
+
+<Callout type="info" title="Pairwise ≠ mutual">
+Flip two fair coins. Let $A$ = "first is heads", $B$ = "second is heads", $C$ = "the coins agree". Every pair is independent ($P = \frac14 = \frac12 \cdot \frac12$), but $P(A \cap B \cap C) = \frac14 \ne \frac18$. Some hashing constructions only guarantee *pairwise* independence, which is enough for variance bounds but not for everything.
+</Callout>
+
+**At least one of independent events**: $P = 1 - \prod (1 - p_i)$.
+
+---
+
+## Total Probability and Bayes' Rule
+
+If $H_1, \ldots, H_k$ partition $\Omega$:
+$$P(E) = \sum_i P(E \mid H_i)\, P(H_i) \qquad \text{(law of total probability)},$$
+$$P(H_i \mid E) = \frac{P(E \mid H_i)\, P(H_i)}{\sum_j P(E \mid H_j)\, P(H_j)} \qquad \text{(Bayes' rule)}.$$
+
+The total-probability formula is what every [probability DP](/math/probability/probability-dp) transition computes: condition on the first step. Bayes reverses the conditional: from "how likely is the evidence under each hypothesis" to "how likely is each hypothesis given the evidence".
+
+Exact fractions make hand-checks trivial:
+
+```cpp filename="basic.hpp"
+// Exact rational number for small probability calculations (always reduced, den > 0).
+// Uses __int128 for intermediate products; fine while numerators/denominators stay below ~1e18.
+struct Frac {
+    ll n = 0, d = 1;
+    Frac() {}
+    Frac(ll num, ll den = 1) : n(num), d(den) { norm(); }
+    void norm() {
+        if (d < 0) n = -n, d = -d;
+        ll g = std::gcd(n < 0 ? -n : n, d);
+        if (g) n /= g, d /= g;
+    }
+    static Frac make(__int128 num, __int128 den) {       // reduce in 128 bits, then narrow
+        assert(den != 0);                                // e.g. Bayes with P(E) = 0: undefined
+        if (den < 0) num = -num, den = -den;
+        __int128 a = num < 0 ? -num : num, b = den;
+        while (b) { a %= b; swap(a, b); }
+        Frac f;
+        f.n = (ll)(num / a), f.d = (ll)(den / a);
+        return f;
+    }
+    friend Frac operator+(Frac a, Frac b) { return make((__int128)a.n * b.d + (__int128)b.n * a.d, (__int128)a.d * b.d); }
+    friend Frac operator-(Frac a, Frac b) { return make((__int128)a.n * b.d - (__int128)b.n * a.d, (__int128)a.d * b.d); }
+    friend Frac operator*(Frac a, Frac b) { return make((__int128)a.n * b.n, (__int128)a.d * b.d); }
+    friend Frac operator/(Frac a, Frac b) { return make((__int128)a.n * b.d, (__int128)a.d * b.n); }
+    bool operator==(const Frac& o) const { return n == o.n && d == o.d; }
+    bool operator<(const Frac& o) const { return (__int128)n * o.d < (__int128)o.n * d; }
+    ld value() const { return (ld)n / d; }
+};
+```
+
+```cpp filename="basic.hpp"
+// Bayes' rule over a partition H_1..H_k: given priors P(H_i) and likelihoods P(E | H_i),
+// return the posteriors P(H_i | E) = P(E | H_i) P(H_i) / sum_j P(E | H_j) P(H_j).
+vector<Frac> bayes(const vector<Frac>& prior, const vector<Frac>& likelihood) {
+    Frac total(0);                                       // law of total probability: P(E)
+    for (size_t i = 0; i < prior.size(); i++) total = total + prior[i] * likelihood[i];
+    vector<Frac> post;
+    for (size_t i = 0; i < prior.size(); i++) post.push_back(prior[i] * likelihood[i] / total);
+    return post;
+}
+// P(at least one of independent events) = 1 - prod (1 - p_i).
+Frac at_least_one(const vector<Frac>& p) {
+    Frac none(1);
+    for (Frac x : p) none = none * (Frac(1) - x);
+    return Frac(1) - none;
+}
+```
+
+**Example 1: Monty Hall.** The car is behind door 1, 2 or 3 with probability $\frac13$ each. You pick door 1, and the host (who knows where the car is) opens door 3 with a goat. Likelihood of "host opens 3" given the car is behind door 1, 2, 3: $\frac12$ (he picks randomly), $1$ (forced), $0$. Bayes gives the posteriors $\frac13, \frac23, 0$, so **switching wins with probability $\frac23$**. The test suite checks exactly this.
+
+**Example 2: base-rate fallacy.** A disease has 1% prevalence, and a test has 99% sensitivity and a 5% false-positive rate. Then $P(\text{sick} \mid +) = \frac{0.99 \cdot 0.01}{0.99 \cdot 0.01 + 0.05 \cdot 0.99} = \frac16$. A positive test still means you are probably healthy.
+
+---
+
+## Monte Carlo — With an Error Bar
+
+Simulation is the best way to check a probability answer, provided you know how far off it can be. **Hoeffding's inequality**: for $n$ independent trials of an event with probability $p$, the empirical frequency $\hat p$ satisfies
+$$P(|\hat p - p| \ge \varepsilon) \le 2e^{-2n\varepsilon^2}, \qquad\text{so}\qquad \varepsilon = \sqrt{\frac{\ln(2/\delta)}{2n}}$$
+holds with confidence $1 - \delta$. With $n = 10^6$ and $\delta = 10^{-6}$: $\varepsilon \approx 0.0027$. Monte Carlo gives two or three correct digits, not nine. Use it to **validate**, not to answer.
+
+```cpp filename="basic.hpp"
+// Monte Carlo estimate of P(event) with a confidence radius from Hoeffding's inequality:
+// P(|estimate - p| >= eps) <= 2 exp(-2 n eps^2), so eps = sqrt(ln(2/delta) / (2n)).
+template <class Trial> pair<ld, ld> monte_carlo(Trial trial, int n, ld delta = 1e-6) {
+    int hits = 0;
+    for (int i = 0; i < n; i++) hits += trial() ? 1 : 0;
+    ld eps = sqrtl(logl(2 / delta) / (2.0L * n));
+    return {(ld)hits / n, eps};
+}
+```
+
+---
+
+## Common Mistakes
+
+1. **Assuming independence** that isn't there: draws *without* replacement, or events defined through a common variable.
+2. **Non-uniform outcomes treated as uniform** (dice sums, "random chord" paradoxes).
+3. **$P(A \mid B)$ vs $P(B \mid A)$**: the prosecutor's fallacy. Bayes converts between them.
+4. **Double counting in "at least one"**: use the complement or inclusion–exclusion, never $\sum P(A_i)$ (that is only an upper bound).
+5. **Trusting a Monte Carlo answer beyond its precision.**
+
+---
+
+## Exercises
+
+<details>
+<summary>**1.** Two cards are drawn without replacement from a standard deck. What is the probability that both are aces, given that at least one is an ace?</summary>
+
+$P(\text{both}) = \frac{\binom42}{\binom{52}{2}} = \frac{6}{1326}$. $P(\text{at least one}) = 1 - \frac{\binom{48}{2}}{\binom{52}{2}} = \frac{1326 - 1128}{1326} = \frac{198}{1326}$. The conditional probability is $\frac{6}{198} = \frac{1}{33}$.
+</details>
+
+<details>
+<summary>**2.** CF 476B *Dreamoon and WiFi*: commands are $+1$/$-1$, and some are unknown, each $\pm1$ with probability $\frac12$. What is the probability of ending at the intended position?</summary>
+
+With $u$ unknown commands and a needed net displacement $d$ from them, you need $k$ "+" among $u$ with $k - (u - k) = d$, i.e. $k = \frac{u + d}{2}$. The answer is $\binom{u}{k}/2^u$ if $k$ is an integer in $[0, u]$, else $0$. Counting with uniform outcomes.
+</details>
+
+<details>
+<summary>**3.** Show that if $A$ and $B$ are independent, so are $A$ and $\bar B$.</summary>
+
+$P(A \cap \bar B) = P(A) - P(A \cap B) = P(A) - P(A)P(B) = P(A)(1 - P(B)) = P(A)P(\bar B)$.
+</details>
+
+<details>
+<summary>**4.** How many Monte Carlo trials do you need to estimate a probability to within $\pm 0.001$ with 99.99% confidence?</summary>
+
+$n \ge \frac{\ln(2/\delta)}{2\varepsilon^2} = \frac{\ln(20000)}{2 \cdot 10^{-6}} \approx 4.95 \cdot 10^6$.
+</details>
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Probability by counting", time: "cost of counting |A|", space: "—" },
+  { operation: "Inclusion–exclusion over n events", time: "O(2ⁿ) terms", space: "O(1)", note: "or symmetric: O(n) when terms depend on |S| only" },
+  { operation: "Bayes over k hypotheses", time: "O(k)", space: "O(k)" },
+  { operation: "Monte Carlo to precision ε", time: "O(ln(1/δ)/ε²) trials", space: "O(1)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Die Roll", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/9/A", difficulty: "800", concepts: ["counting", "reduce fraction"], tier: "warmup" },
+  { name: "Dreamoon and WiFi", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/476/B", difficulty: "1300", concepts: ["binomial probability"], tier: "warmup" },
+  { name: "Archer", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/312/B", difficulty: "1300", concepts: ["geometric series", "conditioning on rounds"], tier: "standard" },
+  { name: "Basketball Team", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/107/B", difficulty: "1600", concepts: ["complement", "products of ratios"], tier: "standard" },
+  { name: "Andrey and Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/442/B", difficulty: "1800", concepts: ["P(exactly one)", "greedy over sorted p"], tier: "standard" },
+  { name: "Random Events", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1461/C", difficulty: "1500", concepts: ["complement of independent events"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Probability mod p](/math/probability/probability-mod-p) — exact answers as $P \cdot Q^{-1} \bmod p$
+- [Expected Value](/math/probability/expected-value) — linearity, the most-used tool in the section
+- [Inclusion–Exclusion](/math/combinatorics/inclusion-exclusion) — the counting side of unions
+- [Derangements](/math/combinatorics/derangements) — the $1/e$ limit
+
+---
+
+## References
+
+1. W. Feller — *An Introduction to Probability Theory and Its Applications*, Vol. 1, 3rd ed., Wiley, 1968, Ch. I–V.
+2. M. Mitzenmacher, E. Upfal — *Probability and Computing*, 2nd ed., Cambridge University Press, 2017, Ch. 1.
+3. A. N. Kolmogorov — *Grundbegriffe der Wahrscheinlichkeitsrechnung*, Springer, 1933.
+4. W. Hoeffding — *Probability Inequalities for Sums of Bounded Random Variables*, Journal of the American Statistical Association 58(301), 1963.

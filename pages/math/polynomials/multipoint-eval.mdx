@@ -1,0 +1,236 @@
+---
+title: Multipoint Evaluation & Interpolation
+description: Evaluate a polynomial at n points and interpolate through n points in O(n log² n) with the subproduct tree — proofs, implementation, measured costs, and n! mod p in O(√n log² n)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Multipoint Evaluation & Interpolation
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Polynomial Operations (divmod)", href: "/math/polynomials/polynomial-operations" },
+  { title: "Lagrange Interpolation", href: "/math/polynomials/lagrange-interpolation" },
+  { title: "NTT", href: "/math/polynomials/ntt" }
+]} />
+
+## Why This Topic Matters
+
+Evaluating a degree-$n$ polynomial at $n$ points with Horner costs $\Theta(n^2)$. The FFT evaluates at $n$ *roots of unity* in $O(n \log n)$, but problems hand you arbitrary points. The **subproduct tree** handles arbitrary points in $O(n \log^2 n)$, and runs the same machinery backwards to **interpolate**. These are the "inverse Vandermonde in quasi-linear time" algorithms of computer algebra, from Fiduccia (1972) and Borodin–Moenck (1974).
+
+In contests they power the "$\sqrt{n}$ blocks + multipoint" trick, e.g. $n! \bmod p$ for $n \le 10^9$, and any problem that needs a known polynomial's values at many given points.
+
+---
+
+## Learning Objectives
+
+- Prove that reducing modulo $\prod (x - x_i)$ preserves the values at the $x_i$
+- Build the subproduct tree and the remainder tree, and analyze their cost
+- Interpolate using $M'(x_i)$ as the Lagrange denominators
+- Apply the $\sqrt{n}$-block technique
+
+---
+
+## The Key Lemma
+
+<Callout type="theorem" title="Lemma">
+Let $M_S(x) = \prod_{i \in S}(x - x_i)$. For every $i \in S$: $\;A(x_i) = (A \bmod M_S)(x_i)$.
+</Callout>
+
+<Callout type="proof">
+$A = Q M_S + R$ and $M_S(x_i) = 0$, so $A(x_i) = R(x_i)$. $\square$
+</Callout>
+
+With $|S| = 1$ this is the remainder theorem, $A(x_i) = A \bmod (x - x_i)$. The point of the lemma is that we can shrink $A$ to degree below $|S|$ *before* splitting $S$ further, so each subproblem gets smaller.
+
+---
+
+## Subproduct Tree
+
+Put the points at the leaves of a balanced binary tree. Each node $v$ stores $M_v = \prod_{i \in \text{leaves}(v)}(x - x_i)$, which is the product of its children's polynomials.
+
+```
+                 (x−x0)(x−x1)(x−x2)(x−x3)
+                /                         \
+        (x−x0)(x−x1)                  (x−x2)(x−x3)
+         /        \                    /        \
+     (x−x0)     (x−x1)             (x−x2)     (x−x3)
+```
+
+Every level contains polynomials of total degree $n$, so building a level costs $O(M(n))$, and the whole tree costs $O(M(n) \log n) = O(n \log^2 n)$.
+
+### Evaluation: the Remainder Tree
+
+Start with $A \bmod M_{\text{root}}$ and push it down: at node $v$, replace the current polynomial by its remainder mod $M_v$ and recurse. At a leaf, the remainder mod $(x - x_i)$ is the constant $A(x_i)$.
+
+The cost satisfies $T(n) = 2T(n/2) + O(M(n))$, so $T(n) = O(n \log^2 n)$. In practice, divisions near the leaves are tiny and dominated by overhead. The implementation switches to Horner on blocks of at most 64 points, which costs $64 \cdot 64$ operations per block and is much cheaper than the deep recursion.
+
+```cpp filename="multipoint.hpp"
+// Multipoint evaluation and fast interpolation via the subproduct tree. Requires ops.hpp.
+struct SubproductTree {
+    int n;
+    vector<poly> t;                                  // t[v] = prod over leaves of v of (x - x_i)
+    vector<mint> xs;
+    SubproductTree(const vector<mint>& x) : n(x.size()), t(4 * max<size_t>(x.size(), 1)), xs(x) {
+        if (n) build(1, 0, n);
+    }
+    void build(int v, int l, int r) {
+        if (r - l == 1) { t[v] = {-xs[l], 1}; return; }
+        int m = (l + r) / 2;
+        build(2 * v, l, m); build(2 * v + 1, m, r);
+        t[v] = multiply(t[2 * v], t[2 * v + 1]);
+    }
+    // f mod t[v] pushed down the tree; at a leaf the remainder is f(x_l).
+    void eval(int v, int l, int r, poly f, vector<mint>& out) const {
+        if (r - l <= 64) {                           // small blocks: Horner is faster
+            for (int i = l; i < r; i++) {
+                mint s = 0;
+                for (int j = (int)f.size() - 1; j >= 0; j--) s = s * xs[i] + f[j];
+                out[i] = s;
+            }
+            return;
+        }
+        f = divmod(f, t[v]).second;
+        int m = (l + r) / 2;
+        eval(2 * v, l, m, f, out); eval(2 * v + 1, m, r, f, out);
+    }
+    vector<mint> evaluate(const poly& f) const {
+        vector<mint> out(n);
+        if (n) eval(1, 0, n, f, out);
+        return out;
+    }
+    // sum_i w_i * prod_{j != i} (x - x_j), combined bottom-up.
+    poly combine(int v, int l, int r, const vector<mint>& w) const {
+        if (r - l == 1) return {w[l]};
+        int m = (l + r) / 2;
+        poly a = multiply(combine(2 * v, l, m, w), t[2 * v + 1]);
+        poly b = multiply(combine(2 * v + 1, m, r, w), t[2 * v]);
+        if (a.size() < b.size()) swap(a, b);
+        for (size_t i = 0; i < b.size(); i++) a[i] += b[i];
+        return a;
+    }
+};
+
+vector<mint> multipoint_eval(const poly& f, const vector<mint>& x) {
+    return SubproductTree(x).evaluate(f);
+}
+
+// Unique poly of degree < n through (x_i, y_i); x_i distinct. O(n log^2 n).
+poly interpolate(const vector<mint>& x, const vector<mint>& y) {
+    int n = x.size();
+    if (n == 0) return {};
+    SubproductTree st(x);
+    // Lagrange weights: 1 / prod_{j != i}(x_i - x_j) = 1 / M'(x_i)
+    vector<mint> d = st.evaluate(deriv(st.t[1])), w(n);
+    for (int i = 0; i < n; i++) w[i] = y[i] / d[i];
+    poly res = st.combine(1, 0, n, w);
+    res.resize(n);
+    return res;
+}
+```
+
+---
+
+## Interpolation
+
+Given distinct $x_i$ and values $y_i$, the Lagrange form is
+$$f(x) = \sum_i \frac{y_i}{\prod_{j \neq i}(x_i - x_j)} \prod_{j \neq i} (x - x_j).$$
+**Denominators via one evaluation.** By the product rule, $M'(x) = \sum_i \prod_{j \neq i}(x - x_j)$. At $x = x_i$ every term except the $i$-th contains a factor $(x_i - x_i) = 0$, so
+$$\prod_{j \neq i}(x_i - x_j) = M'(x_i).$$
+All $n$ denominators therefore cost one multipoint evaluation of $M'$.
+
+**Numerators via the tree.** With weights $w_i = y_i / M'(x_i)$, define for each node $f_v = \sum_{i \in v} w_i \prod_{j \in v,\, j \neq i}(x - x_j)$. Splitting $v$ into children $L, R$:
+$$f_v = f_L \cdot M_R + f_R \cdot M_L ,$$
+since every term from the left child is missing exactly the right child's factors. `combine` computes this bottom-up, again $O(n \log^2 n)$.
+
+Measured with $n = 2^{17}$ random points: evaluation ≈ 0.9 s, interpolation ≈ 1.08 s. The test suite checks evaluation against Horner and interpolation by re-evaluating at all points, and cross-checks against the $O(n^2)$ Lagrange coefficients.
+
+<Callout type="info" title="Faster in practice: transposition">
+The remainder tree performs many divisions, each costing an inverse. **Tellegen's transposition principle** states that the *transposed* linear map has the same complexity. Bostan, Lecerf and Schost (2003) used it to derive multipoint evaluation as a "transposed multiplication" down the tree, with no divisions at all. It is typically about 2× faster. The divmod version here is simpler and is fast enough for $n \le 2 \cdot 10^5$ within typical limits.
+</Callout>
+
+---
+
+## Application: Factorial mod p
+
+Goal: $n! \bmod p$ in $O(\sqrt{n} \log^2 n)$ for $n$ up to $10^9$. Let $v = \lfloor \sqrt n \rfloor$ and $g(x) = (x+1)(x+2)\cdots(x+v)$. Then $g(jv) = (jv+1)\cdots(jv+v)$ is the product of one block of $v$ consecutive integers, so
+$$(kv)! = \prod_{j=0}^{k-1} g(jv), \qquad k = \lfloor n / v \rfloor ,$$
+and fewer than $v$ leftover factors are multiplied in directly. Computing $g$ costs $O(v \log v)$ with the [rising-factorial doubling](/math/polynomials/polynomial-operations#application-stirling-numbers-of-the-first-kind-by-doubling) plus a Taylor shift by 1. The evaluation at $k \approx \sqrt n$ points costs $O(\sqrt n \log^2 n)$.
+
+```cpp filename="factorial.hpp"
+// n! mod p in O(sqrt(n) log^2 n): with v = floor(sqrt(n)) and g(x) = (x+1)(x+2)...(x+v),
+//   (kv)! = g(0) g(v) g(2v) ... g((k-1)v),  so one multipoint evaluation does the bulk.
+mint factorial_mod(u64 n) {
+    if (n >= mint::mod) return 0;
+    u64 v = 1;
+    while ((v + 1) * (v + 1) <= n) v++;
+    if (v < 2) { mint r = 1; for (u64 i = 2; i <= n; i++) r *= mint(i); return r; }
+    poly g = taylor_shift(rising_factorial(v), 1);   // R_v(x + 1) = (x+1)...(x+v)
+    u64 k = n / v;
+    vector<mint> pts(k);
+    for (u64 i = 0; i < k; i++) pts[i] = mint(i * v);
+    mint res = 1;
+    for (mint y : multipoint_eval(g, pts)) res *= y;
+    for (u64 i = k * v + 1; i <= n; i++) res *= mint(i);
+    return res;
+}
+```
+
+Check: `factorial_mod(998244352)` returns $p - 1 \equiv -1$, as **Wilson's theorem** requires, in ≈ 165 ms. (Min_25's algorithm uses [shifting of sampling points](/math/polynomials/lagrange-interpolation#shifting-sample-points) instead of multipoint evaluation and reaches $O(\sqrt n \log n)$.)
+
+---
+
+## Common Mistakes
+
+1. **Recursion on empty or one-point sets.** Guard `n == 0`. A leaf polynomial is $x - x_i$, i.e. `{-x_i, 1}`.
+2. **Repeated points in interpolation.** Then $M'(x_i) = 0$ and division by zero follows. Interpolation needs *distinct* points.
+3. **Tree size.** With midpoint splitting, `4n` slots are enough.
+4. **Using it when points are structured.** For $0, 1, \ldots, n$ use $O(n)$ [Lagrange](/math/polynomials/lagrange-interpolation). For a geometric progression use [Chirp-Z](/math/polynomials/chirp-z) in $O(n \log n)$.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Build subproduct tree", time: "O(n log² n)", space: "O(n log n)" },
+  { operation: "Multipoint evaluation (n points, degree n)", time: "O(n log² n)", space: "O(n log n)", note: "≈ 0.9 s at n = 2^17" },
+  { operation: "Interpolation", time: "O(n log² n)", space: "O(n log n)", note: "≈ 1.1 s at n = 2^17" },
+  { operation: "n! mod p", time: "O(√n log² n)", space: "O(√n)", note: "(p−1)! in ≈ 165 ms" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Multipoint Evaluation", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/multipoint_evaluation", difficulty: "—", concepts: ["remainder tree"], tier: "standard" },
+  { name: "Polynomial Interpolation", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/polynomial_interpolation", difficulty: "—", concepts: ["M'(x_i)", "combine up the tree"], tier: "standard" },
+  { name: "Factorial", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/factorial", difficulty: "—", concepts: ["√n blocks", "multipoint or sample shifting"], tier: "advanced" },
+  { name: "Product Tuples", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1218/E", difficulty: "2500", concepts: ["∏(1 + b_i x)", "D&C product"], tier: "standard", trick: "Each query rebuilds an elementary symmetric polynomial — the subproduct-tree build step on its own." },
+  { name: "Multipoint Evaluation (Geometric Sequence)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/multipoint_evaluation_on_geometric_sequence", difficulty: "—", concepts: ["use Chirp-Z instead"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [Polynomial Operations](/math/polynomials/polynomial-operations) — `divmod`, Taylor shift, rising factorial
+- [Lagrange Interpolation](/math/polynomials/lagrange-interpolation) — the $O(n^2)$ and $O(n)$ special cases
+- [Chirp-Z Transform](/math/polynomials/chirp-z) — evaluation on geometric progressions in $O(n \log n)$
+- [NTT](/math/polynomials/ntt#pattern-product-of-many-polynomials) — the build step is the D&C product
+
+---
+
+## References
+
+1. C. M. Fiduccia — *Polynomial Evaluation via the Division Algorithm: The Fast Fourier Transform Revisited*, STOC 1972.
+2. A. Borodin, R. Moenck — *Fast Modular Transforms*, J. Computer and System Sciences 8(3), 1974.
+3. A. Bostan, G. Lecerf, É. Schost — *Tellegen's Principle into Practice*, ISSAC 2003.
+4. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., §10.1–10.2.
+5. cp-algorithms — [Operations on polynomials and series: multi-point evaluation and interpolation](https://cp-algorithms.com/algebra/polynomial.html).

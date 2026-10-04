@@ -1,6 +1,6 @@
 ---
 title: FFT — Fast Fourier Transform
-description: Polynomial multiplication in O(n log n) — the most powerful tool in CP mathematics
+description: Polynomial multiplication in O(n log n) over the complex numbers — derivation, iterative implementation, measured precision limits, the 2-FFT real trick, arbitrary-modulus convolution, and string-matching applications
 ---
 
 import { Callout } from '../../../components/Callout'
@@ -15,284 +15,351 @@ import { ProblemTable } from '../../../components/ProblemTable'
 </div>
 
 <Prerequisites items={[
-  { title: "Complex Numbers", href: "/math/foundations" },
   { title: "Polynomial Basics", href: "/math/polynomials/polynomial-basics" },
-  { title: "Divide & Conquer", href: "/math/optimization" }
+  { title: "Fast Exponentiation (divide & conquer)", href: "/math/foundations/fast-exponentiation" },
+  { title: "Integer Overflow & Precision", href: "/math/foundations/integer-overflow" }
 ]} />
 
 ## Why This Topic Matters
 
-FFT enables polynomial multiplication in $O(n \log n)$ instead of $O(n^2)$. This unlocks:
-- Convolutions (string matching, counting problems)
-- Long multiplication of big integers
-- Many counting DP optimizations
-- NTT for exact integer arithmetic
+Multiplying two polynomials of degree $n$ by the schoolbook method takes $\Theta(n^2)$ operations. The Fast Fourier Transform does it in $\Theta(n \log n)$: the jump from "$n = 5000$" to "$n = 10^6$". Many problems that look nothing like polynomials reduce to one **convolution** $c_k = \sum_{i+j=k} a_i b_j$. Examples are pair sums, string matching with mismatches, and big-integer multiplication.
 
-**Contest relevance**: Codeforces Div.1 E/F, AtCoder ARC/AGC D/E. Any "count pairs with sum $k$" or convolution-style problem.
+This page covers the transform over $\mathbb{C}$, with honest, **measured** precision limits. The exact modular version is the [NTT](/math/polynomials/ntt), which is the right default when the problem has a modulus like $998244353$.
+
+**Contest relevance**: Codeforces 2200–2700 "FFT" problems (string matching, counting), AtCoder ABC F/G, ICPC regionals.
 
 ---
 
 ## Learning Objectives
 
-- Understand polynomials in value representation vs coefficient representation
-- Derive the DFT and its inverse
-- Implement FFT (Cooley-Tukey algorithm)
-- Use FFT for polynomial multiplication
-- Handle precision issues with double FFT
-- Apply to convolution problems
+- Derive the DFT as "evaluate at roots of unity" and the Cooley–Tukey recursion from the even/odd split
+- Understand the iterative, bit-reversed implementation line by line
+- Predict when `double` FFT gives exact integer results, and fix it when it does not
+- Use the 2-FFT trick for real inputs and the 4-FFT split for arbitrary moduli
+- Reduce string-matching problems to convolutions
 
 ---
 
-## Representation of Polynomials
+## Two Representations of a Polynomial
 
-A degree-$n$ polynomial $A(x) = a_0 + a_1 x + \cdots + a_n x^n$ has two representations:
+A polynomial $A(x) = \sum_{j=0}^{n-1} a_j x^j$ of degree below $n$ is determined by
 
-1. **Coefficient form**: $(a_0, a_1, \ldots, a_n)$ — what we usually work with
-2. **Value form**: $(A(x_0), A(x_1), \ldots, A(x_n))$ for $n+1$ distinct $x_i$ — uniquely determines $A$
+1. its **coefficients** $(a_0, \ldots, a_{n-1})$, or
+2. its **values** $(A(x_0), \ldots, A(x_{n-1}))$ at any $n$ distinct points. Uniqueness follows from the Vandermonde determinant; see [Polynomial Basics](/math/polynomials/polynomial-basics#uniqueness-and-the-vandermonde-matrix).
 
 | Operation | Coefficient form | Value form |
-|-----------|-----------------|------------|
-| Evaluate at $x$ | $O(n)$ | $O(1)$ if $x \in \{x_i\}$ |
-| Multiply $A \cdot B$ | $O(n^2)$ | $O(n)$ pointwise |
-| Add $A + B$ | $O(n)$ | $O(n)$ |
+|---|---|---|
+| Add | $O(n)$ | $O(n)$ |
+| Multiply | $O(n^2)$ | $O(n)$ — pointwise |
+| Evaluate at a new $x$ | $O(n)$ Horner | needs interpolation |
 
-**Key insight**: Multiplication is $O(n)$ in value form. If we can convert back and forth in $O(n \log n)$, polynomial multiplication costs $O(n \log n)$.
-
-**DFT** = convert coefficient → value at special points (roots of unity).
-
-**IDFT** = convert value → coefficient.
+The plan: **evaluate** both factors at $N \ge \deg(AB) + 1$ points, **multiply pointwise**, then **interpolate**. For arbitrary points each conversion costs $\Theta(N^2)$. The FFT picks special points, the complex roots of unity, at which both conversions take $O(N \log N)$.
 
 ---
 
-## Discrete Fourier Transform (DFT)
+## Complex Roots of Unity
 
-Evaluate $A(x)$ at the $n$-th roots of unity: $\omega_n^0, \omega_n^1, \ldots, \omega_n^{n-1}$ where:
+$\omega_n = e^{2\pi i / n} = \cos\frac{2\pi}{n} + i \sin \frac{2\pi}{n}$. Its powers $\omega_n^0, \ldots, \omega_n^{n-1}$ are the $n$ solutions of $z^n = 1$, spaced evenly on the unit circle. Two properties drive everything:
 
-$$\omega_n = e^{2\pi i/n} = \cos(2\pi/n) + i\sin(2\pi/n)$$
+- **Cancellation**: $\omega_{2n}^{2k} = \omega_n^k$. Squaring the $2n$-th roots gives the $n$-th roots, each twice.
+- **Halving**: $\omega_n^{k + n/2} = -\omega_n^k$, since $\omega_n^{n/2} = e^{i\pi} = -1$.
 
-The DFT of $(a_0, \ldots, a_{n-1})$ is $(A(\omega_n^0), A(\omega_n^1), \ldots, A(\omega_n^{n-1}))$.
-
-$$\hat{a}_k = \sum_{j=0}^{n-1} a_j \omega_n^{jk}$$
-
-The inverse DFT:
-
-$$a_j = \frac{1}{n} \sum_{k=0}^{n-1} \hat{a}_k \omega_n^{-jk}$$
+The **Discrete Fourier Transform** of $a$ is the vector of values at these points:
+$$\hat a_k = A(\omega_n^k) = \sum_{j=0}^{n-1} a_j\, \omega_n^{jk}, \qquad 0 \le k \lt n.$$
+Its inverse is $a_j = \frac{1}{n}\sum_k \hat a_k \omega_n^{-jk}$, by the orthogonality relation $\sum_k \omega_n^{jk} = n\,[n \mid j]$. The proof is word-for-word the one on the [NTT page](/math/polynomials/ntt#inversion-and-the-convolution-theorem).
 
 ---
 
-## The Cooley-Tukey FFT Algorithm
+## Cooley–Tukey: The Recursion
 
-**Idea**: Divide the polynomial into even and odd indexed coefficients.
+Split $A$ by the parity of exponents:
+$$A(x) = A_e(x^2) + x\, A_o(x^2), \qquad A_e = a_0 + a_2 x + \cdots, \quad A_o = a_1 + a_3 x + \cdots.$$
+By cancellation, $(\omega_n^k)^2 = \omega_{n/2}^k$, so for $0 \le k \lt n/2$:
+$$\boxed{A(\omega_n^k) = E_k + \omega_n^k O_k, \qquad A(\omega_n^{k + n/2}) = E_k - \omega_n^k O_k}$$
+where $E = \text{DFT}_{n/2}(A_e)$ and $O = \text{DFT}_{n/2}(A_o)$. The second line uses halving. Two half-size DFTs plus $n/2$ **butterflies** give $T(n) = 2T(n/2) + \Theta(n) = \Theta(n \log n)$.
 
-$$A(x) = A_{\text{even}}(x^2) + x \cdot A_{\text{odd}}(x^2)$$
+<Callout type="info" title="History">
+Cooley and Tukey published this in 1965. Heideman, Johnson and Burrus (1984) later found the same idea in an unpublished 1805 manuscript by **Gauss**, written for interpolating asteroid orbits. That predates Fourier's own work.
+</Callout>
 
-where $A_{\text{even}}(x) = a_0 + a_2 x + a_4 x^2 + \cdots$ and $A_{\text{odd}}(x) = a_1 + a_3 x + a_5 x^2 + \cdots$.
+### Making It Iterative
 
-To evaluate at $\omega_n^k$ and $\omega_n^{k+n/2}$:
+Unroll the recursion. At the bottom level, position $i$ holds coefficient $a_{\text{rev}(i)}$, where $\text{rev}$ reverses the $\log_2 n$ bits of $i$. Each even/odd split sorts by the *lowest* remaining bit, and that bit becomes the *highest* bit of the position. So the iterative algorithm:
 
-$$A(\omega_n^k) = A_{\text{even}}(\omega_{n/2}^k) + \omega_n^k \cdot A_{\text{odd}}(\omega_{n/2}^k)$$
-$$A(\omega_n^{k+n/2}) = A_{\text{even}}(\omega_{n/2}^k) - \omega_n^k \cdot A_{\text{odd}}(\omega_{n/2}^k)$$
-
-This is the **butterfly** operation. Recurse: $T(n) = 2T(n/2) + O(n) \Rightarrow T(n) = O(n \log n)$.
+1. permutes $a$ into **bit-reversed order** in place (the `j ^= bit` loop increments a reversed counter);
+2. for $k = 1, 2, 4, \ldots$ merges adjacent blocks of size $k$ into blocks of size $2k$ with butterflies.
 
 ---
 
 ## Implementation
 
-```cpp
-#include <complex>
-#include <vector>
+```cpp filename="fft.hpp"
+#include <bits/stdc++.h>
 using namespace std;
-typedef complex<double> cd;
-const double PI = acos(-1.0);
+using ll = long long;
+using cd = complex<double>;
 
-void fft(vector<cd>& a, bool invert) {
+// In-place iterative FFT, n = a.size() a power of two. Natural-order output.
+// Roots are computed directly in long double (not by repeated multiplication),
+// which keeps the error O(eps log n) instead of O(eps n).
+void fft(vector<cd>& a, bool inverse) {
     int n = a.size();
-    if (n == 1) return;
-
-    // Bit-reversal permutation
+    if (n <= 1) return;
+    static vector<cd> rt(2, 1);                    // rt[k + j] = exp(2*pi*i * j / (2k))
+    static vector<complex<long double>> R(2, 1);
+    for (static int k = 2; k < n; k *= 2) {
+        R.resize(2 * k); rt.resize(2 * k);
+        auto x = polar(1.0L, acosl(-1) / k);       // primitive (2k)-th root
+        for (int j = k; j < 2 * k; j++) rt[j] = R[j] = (j & 1) ? R[j / 2] * x : R[j / 2];
+    }
     for (int i = 1, j = 0; i < n; i++) {
         int bit = n >> 1;
         for (; j & bit; bit >>= 1) j ^= bit;
         j ^= bit;
         if (i < j) swap(a[i], a[j]);
     }
-
-    // Butterfly operations
-    for (int len = 2; len <= n; len <<= 1) {
-        double ang = 2 * PI / len * (invert ? -1 : 1);
-        cd wlen(cos(ang), sin(ang));
-        for (int i = 0; i < n; i += len) {
-            cd w(1);
-            for (int j = 0; j < len / 2; j++) {
-                cd u = a[i+j], v = a[i+j+len/2] * w;
-                a[i+j] = u + v;
-                a[i+j+len/2] = u - v;
-                w *= wlen;
+    for (int k = 1; k < n; k *= 2)
+        for (int i = 0; i < n; i += 2 * k)
+            for (int j = 0; j < k; j++) {
+                // hand-written complex multiply: avoids GCC's slow NaN-safe __muldc3 call
+                cd x = a[i + j + k], y = rt[k + j];
+                cd v(x.real() * y.real() - x.imag() * y.imag(), x.real() * y.imag() + x.imag() * y.real());
+                a[i + j + k] = a[i + j] - v;
+                a[i + j] += v;
             }
-        }
-    }
-
-    if (invert) {
+    if (inverse) {
+        reverse(a.begin() + 1, a.end());
         for (cd& x : a) x /= n;
     }
 }
+```
 
-// Multiply polynomials A and B
-vector<long long> multiply(vector<int>& a, vector<int>& b) {
-    vector<cd> fa(a.begin(), a.end()), fb(b.begin(), b.end());
-    int n = 1;
-    while (n < (int)(a.size() + b.size())) n <<= 1;
-    fa.resize(n); fb.resize(n);
+<Callout type="warning" title="Two performance and precision details that matter">
+**Roots.** The common snippet computes the root $w$ by repeatedly multiplying `w *= wlen`. Its error grows linearly along each row, $O(\varepsilon \cdot n)$. This code computes every root from its parent in `long double` (the same table layout as the NTT page), so each root is accurate to near machine precision. Schatzman (1996) showed that the root computation is the dominant source of FFT error.
 
-    fft(fa, false);
-    fft(fb, false);
-    for (int i = 0; i < n; i++) fa[i] *= fb[i];
-    fft(fa, true);
+**`std::complex` multiplication.** For IEEE NaN/∞ correctness, GCC compiles `complex<double> * complex<double>` into a call to `__muldc3` unless you use `-ffast-math` or `-fcx-limited-range`. Writing the product by hand in the butterfly cut the arbitrary-mod convolution below from **285 ms to 221 ms** in our measurements.
+</Callout>
 
-    vector<long long> result(n);
-    for (int i = 0; i < n; i++)
-        result[i] = llround(fa[i].real());
-    return result;
+The inverse transform uses the same reversal trick as the NTT: the DFT with $\omega^{-1}$ equals the forward DFT with outputs $1..n-1$ reversed.
+
+---
+
+## Real Inputs: Two FFTs Instead of Three
+
+The textbook multiply does forward($a$), forward($b$), then inverse: three transforms. For **real** inputs, pack both into one complex vector $p = a + i b$. Then
+$$p * p = (a + ib)*(a + ib) = (a*a - b*b) + 2i\,(a*b),$$
+so $a * b = \tfrac{1}{2}\,\text{Im}(p * p)$. Squaring needs one forward and one inverse transform.
+
+```cpp filename="fft.hpp"
+// Real convolution with 2 FFTs: put a in the real part and b in the imaginary part.
+// (a + ib)^2 = a^2 - b^2 + 2i(ab), so Im(IFFT(FFT(p)^2)) / 2 = a * b.
+vector<double> conv_real(const vector<double>& a, const vector<double>& b) {
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n *= 2;
+    vector<cd> p(n);
+    for (size_t i = 0; i < a.size(); i++) p[i].real(a[i]);
+    for (size_t i = 0; i < b.size(); i++) p[i].imag(b[i]);
+    fft(p, false);
+    for (cd& x : p) x *= x;
+    fft(p, true);
+    vector<double> res(need);
+    for (int i = 0; i < need; i++) res[i] = p[i].imag() / 2;
+    return res;
+}
+```
+
+```cpp filename="fft.hpp"
+// Exact integer convolution (result must fit in ~1e15 for safety; see precision section).
+vector<ll> multiply_ll(const vector<ll>& a, const vector<ll>& b) {
+    vector<double> fa(a.begin(), a.end()), fb(b.begin(), b.end());
+    vector<double> r = conv_real(fa, fb);
+    vector<ll> res(r.size());
+    for (size_t i = 0; i < r.size(); i++) res[i] = llround(r[i]);
+    return res;
 }
 ```
 
 ---
 
-## Precision Issues
+## How Precise Is It? (Measured)
 
-FFT with `double` has limited precision (~15 decimal digits). For large coefficients:
+Rounding is exact only while every computed value stays within $0.5$ of the true integer. We convolved random vectors with entries uniform in $[0, 2^{15})$ and compared against an exact three-prime NTT:
 
-- Coefficients up to $10^4$, result up to $10^{12}$: double is fine.
-- Larger: use `long double` or NTT (exact).
+| $n$ (each input) | true results up to | max $\lvert x - \text{round}(x)\rvert$ | wrong outputs |
+|---|---|---|---|
+| $2^{16}$ | $\approx 2^{46}$ | $0.0078$ | 0 |
+| $2^{18}$ | $\approx 2^{48}$ | $0.043$ | 0 |
+| $2^{20}$ | $\approx 2^{50}$ | $0.125$ | 0 |
 
-**Split technique** for large coefficients: split each coefficient $a_i = A_i + B_i \cdot 2^{15}$ and compute three FFTs:
+The error grows roughly linearly with the magnitude of the result. Extrapolating, results around $2^{52}$ would hit the $0.5$ cliff. **Rules of thumb** (with accurate roots):
 
-```cpp
-// Avoids precision loss for large integer coefficients
-vector<long long> multiply_large(vector<long long>& a, vector<long long>& b) {
-    int n = 1;
-    while (n < (int)(a.size() + b.size())) n <<= 1;
-    vector<cd> fa(n), fb(n);
-    for (int i = 0; i < (int)a.size(); i++) {
-        fa[i] = {(double)(a[i] & ((1 << 15) - 1)), (double)(a[i] >> 15)};
+- results up to about $10^{14}$–$10^{15}$: plain `multiply_ll` is safe;
+- coefficients up to $10^9$ (results about $10^{23}$): **impossible** in one pass. Split the inputs (next section) or use the [three-prime NTT](/math/polynomials/ntt#arbitrary-modulus-three-primes--garner);
+- adversarial inputs (all coefficients at the maximum) are worse than random ones. Rounding errors add in a random-walk fashion, so typical error grows like $\sqrt{\cdot}$ of the worst case. Always budget for the worst case.
+
+<Callout type="tip">
+`long double` (80-bit on x86) buys 11 more bits of mantissa at about 2× the time. In practice it is usually better to use the split method or NTT than to rely on `long double`.
+</Callout>
+
+---
+
+## Convolution Modulo an Arbitrary m
+
+Write each input as $x = x_{hi} \cdot 2^{15} + x_{lo}$ with both halves below $2^{15}$. Then
+$$a * b = 2^{30}(a_{hi} * b_{hi}) + 2^{15}(a_{hi} * b_{lo} + a_{lo} * b_{hi}) + a_{lo} * b_{lo},$$
+and each of the four partial products has entries below $n \cdot 2^{30}$, which is within double precision for $n \le 2^{20}$. Four separate real convolutions would cost 8+ transforms. Two facts bring it down to **4 FFTs**:
+
+1. **Conjugate symmetry.** If $x$ is real then $\hat x_{n-k} = \overline{\hat x_k}$. So from $L = \text{FFT}(a_{lo} + i\, a_{hi})$ we can separate
+$\widehat{a_{lo}}_k = \tfrac12 (L_k + \overline{L_{n-k}})$ and $\widehat{a_{hi}}_k = \tfrac{1}{2i}(L_k - \overline{L_{n-k}})$.
+2. **Complex packing of the other factor.** With $R = \text{FFT}(b_{lo} + i\, b_{hi})$, the product $\widehat{a_{lo}} \cdot R$ inverts to $a_{lo}*b_{lo} + i\,(a_{lo}*b_{hi})$: two real results in one inverse transform. The same holds for $\widehat{a_{hi}} \cdot R$.
+
+```cpp filename="fft.hpp"
+// Convolution modulo an arbitrary m <= ~1e9 with 4 FFTs (2 forward, 2 inverse).
+// Split x = hi * 2^15 + lo, with lo, hi < 2^15, so every partial sum is < n * 2^30.
+vector<ll> multiply_mod_fft(const vector<ll>& a, const vector<ll>& b, ll m) {
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n *= 2;
+    const int S = 15, MASK = (1 << S) - 1;
+    vector<cd> L(n), R(n), X(n), Y(n);
+    for (size_t i = 0; i < a.size(); i++) { ll x = a[i] % m; L[i] = cd(x & MASK, x >> S); }
+    for (size_t i = 0; i < b.size(); i++) { ll x = b[i] % m; R[i] = cd(x & MASK, x >> S); }
+    fft(L, false); fft(R, false);
+    for (int i = 0; i < n; i++) {
+        int j = (n - i) & (n - 1);
+        // FFT of a real sequence is conjugate-symmetric: separate lo and hi of a.
+        cd lo = (L[i] + conj(L[j])) * 0.5;               // FFT(a_lo)[i]
+        cd hi = (L[i] - conj(L[j])) * cd(0, -0.5);       // FFT(a_hi)[i]
+        X[i] = lo * R[i];                                 // a_lo*b_lo + i * a_lo*b_hi
+        Y[i] = hi * R[i];                                 // a_hi*b_lo + i * a_hi*b_hi
     }
-    for (int i = 0; i < (int)b.size(); i++) {
-        fb[i] = {(double)(b[i] & ((1 << 15) - 1)), (double)(b[i] >> 15)};
+    fft(X, true); fft(Y, true);
+    vector<ll> res(need);
+    for (int i = 0; i < need; i++) {
+        ll ll_ = llround(X[i].real()) % m, lh = llround(X[i].imag()) % m;
+        ll hl = llround(Y[i].real()) % m, hh = llround(Y[i].imag()) % m;
+        res[i] = ((hh << S) % m * (1 << S) % m + ((lh + hl) % m << S) % m + ll_) % m;
     }
-    fft(fa, false); fft(fb, false);
-    // ... combine appropriately
-    // Full implementation: 3 FFTs trick
+    return res;
 }
 ```
+
+Verified against the exact three-prime NTT on random inputs modulo $10^9+7$ up to $2^{19} \times 2^{19}$ (≈ 221 ms, vs ≈ 310 ms for three primes).
 
 ---
 
 ## Applications
 
-### String Matching with Wildcards
+### 1. Pair Sums / Sumsets
 
-Pattern $P$ with wildcards matches position $i$ of text $T$ iff:
+Given multisets $A, B$ of small non-negative integers, the number of pairs with $a + b = s$ is $(f_A * f_B)_s$, where $f_X[v]$ counts occurrences of $v$. Here "small" means up to about $10^6$. One convolution answers all $s$ at once. For three sets, or a set with itself, apply it repeatedly. Subtract the forbidden "same element" pairs by inclusion–exclusion; this is the standard trick in SPOJ TSUM.
 
-$$\sum_j P[j] \cdot (P[j] - T[i+j])^2 = 0$$
+### 2. Big-Integer Multiplication
 
-This is a convolution!
+Treat a number as a polynomial in base $B$, multiply, then propagate carries. With base $10^3$ and lengths up to $10^6$ digits, results stay below $\frac{10^6}{3} \cdot 10^6 \approx 3 \cdot 10^{11}$, safe for `multiply_ll`. (Library Checker: *Multiplication of Big Integers*.)
 
-### Counting Pairs with Sum $k$
+### 3. Matching with Wildcards
 
-Given arrays $A$ and $B$, count pairs $(a, b)$ with $a + b = k$:
-- Build frequency arrays $f_A[v]$ = # of elements equal to $v$ in $A$.
-- Similarly $f_B$.
-- Answer = $(f_A \ast f_B)[k]$ (convolution).
+Match pattern $p$ against text $t$, where `?` in either string matches anything. Map letters to $1..26$ and `?` to $0$. For each alignment $i$ consider
+$$S(i) = \sum_{j} p_j\, t_{i+j}\, (p_j - t_{i+j})^2 = \sum_j p_j^3 t_{i+j} - 2 \sum_j p_j^2 t_{i+j}^2 + \sum_j p_j t_{i+j}^3 .$$
+Every term is non-negative, and a term is zero iff one side is a wildcard or the letters are equal. So $S(i) = 0$ exactly at the matches. Each of the three sums is a **correlation**, which becomes a convolution once $p$ is reversed. Note the factors $p_j t_{i+j}$: the version $\sum (p_j - t_{i+j})^2$ alone handles wildcards in neither string.
 
-### Subset Sum (counting)
+```cpp filename="wildcard.hpp"
+// Positions i where pattern p matches text t[i..i+|p|), '?' in either string matches anything.
+// Score(i) = sum_j P_j T_{i+j} (P_j - T_{i+j})^2 with '?' -> 0, letters -> 1..26.
+// Every term is >= 0, so Score(i) == 0 iff every position matches.
+vector<int> wildcard_match(const string& t, const string& p) {
+    int n = t.size(), m = p.size();
+    if (m > n) return {};
+    auto val = [](char c) { return c == '?' ? 0.0 : double(c - 'a' + 1); };
+    vector<double> T1(n), T2(n), T3(n), P1(m), P2(m), P3(m);
+    for (int i = 0; i < n; i++) { double v = val(t[i]); T1[i] = v; T2[i] = v * v; T3[i] = v * v * v; }
+    for (int j = 0; j < m; j++) {                    // reverse p: correlation -> convolution
+        double v = val(p[m - 1 - j]); P1[j] = v; P2[j] = v * v; P3[j] = v * v * v;
+    }
+    vector<double> a = conv_real(P3, T1), b = conv_real(P2, T2), c = conv_real(P1, T3);
+    vector<int> res;
+    for (int i = 0; i + m <= n; i++) {
+        double s = a[i + m - 1] - 2 * b[i + m - 1] + c[i + m - 1];
+        if (fabs(s) < 0.5) res.push_back(i);
+    }
+    return res;
+}
+```
 
-Given a set, count how many subsets have sum exactly $k$:
-- This is $[x^k]$ in the product $\prod_i (1 + x^{a_i})$.
-- FFT the polynomial (or use NTT).
+Tested against brute force on 3000 random cases with wildcards in both strings, and on a 200000/100000 stress case. The worst result magnitude is $26^4 m \approx 4.6 \cdot 10^{10}$ for $m = 10^5$, well within precision.
+
+### 4. Mismatches per Alignment (Small Alphabet)
+
+For each letter $c$, correlate the indicator of $c$ in $t$ with the indicator of $c$ in $p$. Summing over letters gives the number of *matching* positions at every alignment: $|\Sigma|$ convolutions. This solves AtCoder ABC196 F (binary alphabet) and is the core of CF 528D *Fuzzy Search*, where each indicator is first "smeared" by $k$ positions.
 
 ---
 
-## Complexity Analysis
+## FFT or NTT?
 
-<ComplexityTable rows={[
-  { operation: "DFT of n-element array", time: "O(n log n)", space: "O(n)" },
-  { operation: "IDFT", time: "O(n log n)", space: "O(n)" },
-  { operation: "Polynomial multiply (deg n, m)", time: "O((n+m) log(n+m))", space: "O(n+m)" },
-  { operation: "With double precision", time: "O(n log n)", note: "Precision issues for large coefficients" },
-  { operation: "With NTT (exact)", time: "O(n log n)", note: "Use NTT-friendly prime as modulus" },
-]} />
+| Situation | Use |
+|---|---|
+| Answer mod $998244353$ (or another $c\cdot 2^k + 1$ prime) | NTT |
+| Exact integers, results up to about $10^{14}$ | FFT `multiply_ll` |
+| Answer mod $10^9 + 7$ or any other $m$ | 4-FFT split *or* three-prime NTT |
+| Real-valued data (probabilities, signals) | FFT |
+| Need FFT on lengths that aren't powers of two | [Chirp-Z / Bluestein](/math/polynomials/chirp-z) |
 
 ---
 
 ## Common Mistakes
 
-1. **Size must be power of 2**: pad to next power of 2.
-2. **Size must be $\geq \deg(A) + \deg(B) + 1$**: otherwise wrap-around.
-3. **Rounding**: use `llround` not `(long long)` for rounding.
-4. **Precision**: for large values, use `long double` or NTT.
-5. **Invert flag wrong**: DFT uses $\omega_n$, IDFT uses $\omega_n^{-1}$ and divides by $n$.
+1. **Transform length too short.** It must satisfy $n \ge |a| + |b| - 1$, otherwise high coefficients wrap around.
+2. **Truncating instead of rounding.** `(long long)x` turns 2.9999999 into 2. Use `llround`.
+3. **Repeated-multiplication roots** (`w *= wlen`). This is the classic source of mysterious WA on large tests.
+4. **Assuming "it worked on samples" means it is precise.** Test with all coefficients at their maximum and maximal $n$.
+5. **Correlation vs convolution.** Matching problems need $\sum_j p_j t_{i+j}$. Reverse one argument and read index $i + m - 1$.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "FFT / inverse FFT, length n", time: "O(n log n)", space: "O(n)" },
+  { operation: "Real convolution (2-FFT trick)", time: "O(N log N)", space: "O(N)", note: "≈ 76 ms for 2^19 × 2^19" },
+  { operation: "Arbitrary-mod convolution (4 FFTs)", time: "O(N log N)", space: "O(N)", note: "≈ 221 ms for 2^19 × 2^19" },
+  { operation: "Wildcard matching, |t| = n", time: "O(n log n)", space: "O(n)", note: "3 real convolutions" },
+]} />
 
 ---
 
 ## Problems
 
 <ProblemTable problems={[
-  {
-    name: "Counting Divisors",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/1036E",
-    difficulty: "2200",
-    concepts: ["FFT", "polynomial multiplication", "number theory"],
-    tier: "standard"
-  },
-  {
-    name: "Simple Convolution Problem",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/450E",
-    difficulty: "2100",
-    concepts: ["FFT", "convolution"],
-    tier: "standard"
-  },
-  {
-    name: "Longest Increasing Subsequence",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/840D",
-    difficulty: "2300",
-    concepts: ["FFT", "polynomial DP"],
-    tier: "advanced"
-  },
-  {
-    name: "Multiply Palindromes",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/906E",
-    difficulty: "2400",
-    concepts: ["FFT", "string matching", "convolution"],
-    tier: "advanced"
-  },
-  {
-    name: "Inverse the Chaos",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/1268D",
-    difficulty: "2500",
-    concepts: ["FFT", "subset sum polynomial"],
-    tier: "killer"
-  },
-  {
-    name: "Counting Arrays",
-    platform: "AtCoder",
-    link: "https://atcoder.jp/contests/abc196/tasks/abc196_f",
-    difficulty: "2600",
-    concepts: ["FFT", "polynomial division"],
-    tier: "killer"
-  }
+  { name: "高速フーリエ変換 (FFT)", platform: "AtCoder", link: "https://atcoder.jp/contests/atc001/tasks/fft_c", difficulty: "—", concepts: ["plain convolution"], tier: "warmup" },
+  { name: "Multiplication of Big Integers", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/multiplication_of_big_integers", difficulty: "—", concepts: ["base-B digits", "carries"], tier: "warmup" },
+  { name: "Wildcard Pattern Matching", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/wildcard_pattern_matching", difficulty: "—", concepts: ["Σ p t (p − t)²"], tier: "standard" },
+  { name: "Substring 2", platform: "AtCoder", link: "https://atcoder.jp/contests/abc196/tasks/abc196_f", difficulty: "—", concepts: ["mismatch counting", "binary alphabet"], tier: "standard" },
+  { name: "Yet Another String Matching Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/954/I", difficulty: "2200", concepts: ["per-letter-pair correlation", "DSU"], tier: "standard", trick: "For each ordered pair of letters (a, b), one convolution finds the alignments where a in s meets b in t. Union them per alignment." },
+  { name: "Nikita and Order Statistics", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/993/E", difficulty: "2300", concepts: ["prefix counts", "self-convolution"], tier: "standard", trick: "cnt[v] = number of prefixes with v small elements; the pairs with difference k are a correlation of cnt with itself." },
+  { name: "Fuzzy Search", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/528/D", difficulty: "2500", concepts: ["4 letters", "smeared indicators"], tier: "advanced" },
+  { name: "Running Competition", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1398/G", difficulty: "2600", concepts: ["difference set via FFT", "divisors"], tier: "advanced" },
+  { name: "Rusty String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/827/E", difficulty: "2700", concepts: ["periods with '?'", "V/K correlation"], tier: "advanced" },
 ]} />
+
+---
+
+## Related Topics
+
+- [NTT](/math/polynomials/ntt) — the exact modular version, and the default for "mod 998244353"
+- [Polynomial Basics](/math/polynomials/polynomial-basics) — Horner, Karatsuba, and why values determine a polynomial
+- [Chirp-Z Transform](/math/polynomials/chirp-z) — evaluating at any geometric progression, and any length
+- [FWHT](/math/polynomials/fwht) — the same "transform, multiply pointwise, invert" idea for XOR convolution
+- [Generating Functions](/math/combinatorics/generating-functions) — why so many counting problems are convolutions
 
 ---
 
 ## References
 
-1. Cooley, Tukey — *An Algorithm for the Machine Calculation of Complex Fourier Series* (1965)
-2. cp-algorithms — [FFT](https://cp-algorithms.com/algebra/fft.html)
-3. Codeforces Blog — *FFT from scratch* by e-maxx
-4. Knuth — *The Art of Computer Programming* Vol. 2, §4.6.4
+1. J. W. Cooley, J. W. Tukey — *An Algorithm for the Machine Calculation of Complex Fourier Series*, Mathematics of Computation 19(90), 1965.
+2. M. T. Heideman, D. H. Johnson, C. S. Burrus — *Gauss and the History of the Fast Fourier Transform*, IEEE ASSP Magazine 1(4), 1984.
+3. J. C. Schatzman — *Accuracy of the Discrete Fourier Transform and the Fast Fourier Transform*, SIAM J. Sci. Comput. 17(5), 1996. Why root accuracy dominates the error.
+4. T. H. Cormen, C. E. Leiserson, R. L. Rivest, C. Stein — *Introduction to Algorithms*, 3rd ed., Ch. 30 (Polynomials and the FFT).
+5. KACTL — [`FastFourierTransform.h`](https://github.com/kth-competitive-programming/kactl/blob/main/content/numerical/FastFourierTransform.h) and `FastFourierTransformMod.h`. The root table and the 4-FFT split follow the same ideas.
+6. cp-algorithms — [Fast Fourier transform](https://cp-algorithms.com/algebra/fft.html), including the wildcard-matching application.

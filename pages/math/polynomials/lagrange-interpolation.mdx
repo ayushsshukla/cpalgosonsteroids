@@ -1,0 +1,272 @@
+---
+title: Lagrange Interpolation
+description: Recovering a polynomial from its values — existence and uniqueness, O(n²) general forms, O(n) on consecutive integers, sums of powers, the "DP is a polynomial in D" technique, and shifting sample points in O(n log n)
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Lagrange Interpolation
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Polynomial Basics", href: "/math/polynomials/polynomial-basics" },
+  { title: "Modular Inverse", href: "/math/foundations/modular-inverse" },
+  { title: "Prefix Sums of Powers", href: "/math/sequences/prefix-sums-powers" }
+]} />
+
+## Why This Topic Matters
+
+Many contest quantities are secretly **polynomials in a huge parameter**: $\sum_{i \le N} i^k$, "the number of ways with all values at most $D$", or the volume of some lattice region. When you can *prove* that the answer is a polynomial of degree $d$ in $N$, you only need its values at $d + 1$ small points. Lagrange interpolation then recovers the value at $N = 10^{18}$. On consecutive integers this takes $O(d)$.
+
+This page also covers the general $O(n^2)$ forms and the $O(n \log n)$ **shift of sampling points**. The latter is a building block of the fastest $n! \bmod p$ algorithms.
+
+---
+
+## Learning Objectives
+
+- Construct the Lagrange basis and prove existence and uniqueness
+- Evaluate at one point in $O(n)$ when the nodes are $0, 1, \ldots, n$
+- Prove "this DP is a polynomial in $D$ of degree $\le n$" and exploit it
+- Shift a polynomial's samples by a convolution
+
+---
+
+## The Lagrange Form
+
+Given distinct nodes $x_0, \ldots, x_n$ and values $y_0, \ldots, y_n$, define the **basis polynomials**
+$$\ell_i(x) = \prod_{j \neq i} \frac{x - x_j}{x_i - x_j}, \qquad \ell_i(x_k) = [i = k] .$$
+Then
+$$P(x) = \sum_{i=0}^{n} y_i\, \ell_i(x)$$
+has degree at most $n$ and satisfies $P(x_k) = y_k$. **Uniqueness**: if $Q$ also does, then $P - Q$ has $n + 1$ roots and degree at most $n$, so $P = Q$. This needs a field; see [roots over $\mathbb{Z}/m$](/math/polynomials/polynomial-basics#roots).
+
+### Arbitrary Nodes: $O(n^2)$
+
+Evaluating at a single point $X$ is a direct double loop. Recovering all **coefficients** in $O(n^2)$ uses one trick. Build $M(x) = \prod_j (x - x_j)$ once. Then each numerator $\prod_{j\ne i}(x - x_j) = M(x)/(x - x_i)$ comes from one $O(n)$ synthetic division.
+
+```cpp filename="lagrange.hpp"
+// Lagrange interpolation. Requires ntt.hpp (mint) only.
+
+// Value at X of the poly through arbitrary distinct (x_i, y_i).  O(n^2).
+mint lagrange_eval(const vector<mint>& x, const vector<mint>& y, mint X) {
+    int n = x.size();
+    mint res = 0;
+    for (int i = 0; i < n; i++) {
+        mint num = 1, den = 1;
+        for (int j = 0; j < n; j++) if (j != i) num *= X - x[j], den *= x[i] - x[j];
+        res += y[i] * num / den;
+    }
+    return res;
+}
+
+// Coefficients of the poly through (x_i, y_i).  O(n^2): divide M(x) by (x - x_i) per term.
+vector<mint> lagrange_coeffs(const vector<mint>& x, const vector<mint>& y) {
+    int n = x.size();
+    vector<mint> M(n + 1), res(n);
+    M[0] = 1;                                        // M = prod (x - x_i)
+    for (int i = 0; i < n; i++)
+        for (int k = i + 1; k >= 0; k--) M[k] = (k ? M[k - 1] : 0) - x[i] * M[k];
+    for (int i = 0; i < n; i++) {
+        mint den = 1;
+        for (int j = 0; j < n; j++) if (j != i) den *= x[i] - x[j];
+        mint c = y[i] / den, carry = 0;
+        for (int k = n; k >= 1; k--) {               // synthetic division M / (x - x_i)
+            carry = M[k] + carry * x[i];
+            res[k - 1] += c * carry;
+        }
+    }
+    return res;
+}
+```
+
+<Callout type="tip" title="Barycentric form">
+Precompute $w_i = 1/\prod_{j \neq i}(x_i - x_j)$ once in $O(n^2)$. After that, every new evaluation point costs $O(n)$:
+$P(X) = M(X) \sum_i \frac{w_i y_i}{X - x_i}$, for $X \notin \{x_i\}$. Over the reals this form is also numerically stable (Berrut & Trefethen, 2004). Over $\mathbb{F}_p$ only the speed matters.
+</Callout>
+
+For many points at once, use the $O(n \log^2 n)$ [subproduct tree](/math/polynomials/multipoint-eval#interpolation).
+
+---
+
+## Consecutive Nodes $0, 1, \ldots, n$: $O(n)$
+
+With $x_i = i$, the denominator has a closed form:
+$$\prod_{j \neq i}(i - j) = \underbrace{\prod_{j \lt i}(i - j)}_{i!} \cdot \underbrace{\prod_{j \gt i}(i - j)}_{(-1)^{n-i}(n-i)!}.$$
+The numerator $\prod_{j \neq i}(X - j)$ is a **prefix product times a suffix product** of the sequence $(X - 0), (X - 1), \ldots, (X - n)$. This avoids dividing by $X - i$, which could be $0$. So
+$$P(X) = \sum_{i=0}^{n} y_i \cdot \frac{\text{pre}_i \cdot \text{suf}_{i+1}}{i!\,(n-i)!\,(-1)^{n-i}}$$
+in $O(n)$, plus one modular inverse for the factorials.
+
+```cpp filename="lagrange.hpp"
+// Value at X of the poly of degree <= n with P(i) = y[i], i = 0..n.  O(n).
+mint lagrange_consecutive(const vector<mint>& y, mint X) {
+    int n = (int)y.size() - 1;
+    if (X.v <= (u32)n) return y[X.v];                // X is one of the nodes
+    vector<mint> pre(n + 2, 1), suf(n + 2, 1), ifact(n + 1);
+    for (int i = 0; i <= n; i++) pre[i + 1] = pre[i] * (X - mint(i));
+    for (int i = n; i >= 0; i--) suf[i] = suf[i + 1] * (X - mint(i));
+    mint f = 1;
+    for (int i = 1; i <= n; i++) f *= mint(i);
+    ifact[n] = f.inv();
+    for (int i = n; i > 0; i--) ifact[i - 1] = ifact[i] * mint(i);
+    mint res = 0;
+    for (int i = 0; i <= n; i++) {
+        // prod_{j != i} (i - j) = i! * (-1)^{n-i} (n-i)!
+        mint term = y[i] * pre[i] * suf[i + 1] * ifact[i] * ifact[n - i];
+        res += ((n - i) & 1) ? -term : term;
+    }
+    return res;
+}
+```
+
+---
+
+## Why Is the Answer a Polynomial?
+
+The whole technique hinges on proving a degree bound. Three standard arguments:
+
+1. **Finite differences.** If $\Delta f(N) = f(N+1) - f(N)$ is a polynomial of degree $d$, then $f$ is a polynomial of degree $d + 1$. Hence $S_k(N) = \sum_{i=1}^{N} i^k$ has degree $k + 1$, because $\Delta S_k(N) = (N+1)^k$.
+2. **Summation preserves polynomiality.** If $g(v)$ is a polynomial of degree $d$, then $\sum_{v=1}^{D} g(v)$ is one of degree $d + 1$ in $D$. A DP that sums over values $1..D$ in each of $n$ layers therefore produces degree at most $n$ in $D$. This is the argument for CF 995F *Cowmpany Cowmpensation*, where each tree level sums over salaries.
+3. **Counting lattice points.** For a fixed combinatorial shape, the number of integer points in a dilated polytope is a polynomial (Ehrhart). For example, $\binom{D + n - 1}{n}$ counts non-decreasing sequences.
+
+### Sum of Powers (CF 622F)
+
+$\sum_{i=1}^{N} i^k$ for $N \le 10^9$ and $k \le 10^6$: compute $S_k(0..k+1)$ directly and interpolate at $N$. The cost is $O(k \log k)$ for the powers. Using a linear sieve for $i^k$ (multiplicativity) brings it to $O(k)$.
+
+```cpp filename="lagrange.hpp"
+// sum_{i=1..N} i^k mod p in O(k) (+ O(k log p) for the powers): CF 622F.
+mint sum_of_powers(u64 N, int k) {
+    vector<mint> y(k + 2);
+    for (int i = 1; i <= k + 1; i++) y[i] = y[i - 1] + mint(i).pow(k);   // degree k+1 poly
+    return lagrange_consecutive(y, mint(N % mint::mod));
+}
+```
+
+### The "DP Is a Polynomial in $D$" Pattern
+
+The smallest complete example: count non-decreasing sequences of length $n$ over $[1, D]$ for $D$ up to $10^{18}$. Run the obvious $O(n^2)$ DP for $D = 0..n$, then interpolate. The test suite checks the result against the closed form $\binom{D+n-1}{n}$ for $D$ up to $1.2 \cdot 10^{11}$.
+
+```cpp filename="dp_poly.hpp"
+// Pattern: "answer as a function of a huge parameter D is a polynomial of degree <= n".
+// Example: count non-decreasing sequences of length n with values in [1, D].
+// dp over values: ways(D) = sum over the last value v <= D ... is a polynomial in D of degree n
+// (it equals C(D + n - 1, n)). Compute it for D = 0..n with an O(n^2) DP, then interpolate.
+mint count_nondecreasing(int n, u64 D) {
+    vector<mint> y(n + 1);                           // y[d] = answer for D = d
+    for (int d = 0; d <= n; d++) {
+        vector<mint> ways(d + 1, 0);                 // ways[v] = sequences so far ending at value v
+        for (int v = 1; v <= d; v++) ways[v] = 1;    // length 1
+        for (int len = 2; len <= n; len++)
+            for (int v = 1; v <= d; v++) ways[v] += ways[v - 1];   // prefix sums: end <= v
+        mint total = 0;
+        for (int v = 1; v <= d; v++) total += ways[v];
+        y[d] = total;
+    }
+    return lagrange_consecutive(y, mint(D % mint::mod));
+}
+```
+
+<Callout type="warning" title="Get the degree bound right">
+If the true degree is $d$ and you interpolate from only $d$ points, you get a wrong answer that still looks plausible. When unsure, use a few extra points: interpolating a degree-$d$ polynomial from more than $d + 1$ points still gives the right value. Or verify empirically that the $(d+1)$-th finite differences are constant.
+</Callout>
+
+---
+
+## Shifting Sample Points
+
+**Problem**: from $f(0), \ldots, f(n)$ for a degree-$n$ polynomial, compute $f(m), f(m+1), \ldots, f(m+M-1)$ all at once.
+
+Pull the node-independent factor out of the consecutive-node formula:
+$$f(m + k) = \underbrace{\prod_{j=0}^{n}(m + k - j)}_{P_k} \cdot \sum_{i=0}^{n} \frac{a_i}{m + k - i}, \qquad a_i = \frac{y_i}{i!\,(n-i)!\,(-1)^{n-i}} .$$
+The sum is a **convolution** of $a$ with $b_t = 1/(m - n + t)$: it is $\sum_i a_i\, b_{(n + k) - i}$. Each $P_k$ is the product over a window of $n+1$ consecutive integers and slides in $O(1)$. All $b_t$ come from **one** modular inverse by batch inversion (prefix products, then a backward sweep).
+
+```cpp filename="lagrange.hpp"
+// Given y[i] = f(i) for i = 0..n (deg f <= n), return f(m), f(m+1), ..., f(m+M-1)
+// in O((n + M) log(n + M)).  Requires n < m and m + M - 1 < p (no target hits a node).
+//   f(m+k) = P_k * sum_i a_i / (m + k - i),   a_i = y_i / (i! (n-i)! (-1)^{n-i}),
+//   P_k = prod_{j=0..n} (m + k - j)   -> the sum is a convolution with b_t = 1/(m - n + t).
+vector<mint> shift_samples(const vector<mint>& y, u64 m, int M) {
+    int n = (int)y.size() - 1, L = n + M;               // b_t for t = 0..L-1
+    assert((u64)n < m && m + M - 1 < mint::mod);
+    vector<mint> fact(n + 1, 1), a(n + 1), val(L), b(L), pre(L + 1, 1);
+    for (int i = 1; i <= n; i++) fact[i] = fact[i - 1] * mint(i);
+    for (int i = 0; i <= n; i++) {
+        a[i] = y[i] / (fact[i] * fact[n - i]);
+        if ((n - i) & 1) a[i] = -a[i];
+    }
+    for (int t = 0; t < L; t++) val[t] = mint(m - n + t);  // all nonzero by the precondition
+    for (int t = 0; t < L; t++) pre[t + 1] = pre[t] * val[t];
+    mint inv_all = pre[L].inv();                          // batch inversion: one pow total
+    for (int t = L - 1; t >= 0; t--) { b[t] = inv_all * pre[t]; inv_all *= val[t]; }
+    vector<mint> conv = multiply(a, b), res(M);
+    mint P = 1;                                           // P_0 = (m-n)(m-n+1)...(m)
+    for (int t = 0; t <= n; t++) P *= val[t];
+    for (int k = 0; k < M; k++) {
+        res[k] = P * conv[n + k];                         // sum_i a_i b_{n + k - i}
+        if (k + 1 < M) P *= val[n + k + 1] * b[k];        // slide window: * (m+k+1) / (m+k-n)
+    }
+    return res;
+}
+```
+
+Tested against direct evaluation, including the edge cases $m = n + 1$ and $m + M - 1 = p - 1$.
+
+<Callout type="info" title="Where this leads">
+Min_25's $O(\sqrt{n} \log n)$ algorithm for $n! \bmod p$ keeps the samples $g_d(0), g_d(v), \ldots, g_d(dv)$ of $g_d(x) = \prod_{i=1}^{d}(x + i)$. It doubles $d$ using a constant number of sample shifts like the one above, so it never leaves the value representation (Bostan–Gaudry–Schost 2007 give the general framework). The simpler $O(\sqrt n \log^2 n)$ multipoint version is on the [Multipoint Evaluation page](/math/polynomials/multipoint-eval#application-factorial-mod-p).
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Evaluating at a node.** In the consecutive-nodes formula, $X \in \{0..n\}$ makes a factor of $\text{pre}$ or $\text{suf}$ zero for every term except the right one. The code returns `y[X]` directly, which is cleaner and faster.
+2. **Forgetting $(-1)^{n-i}$.** It comes from the $n - i$ negative factors $(i - j)$ with $j \gt i$.
+3. **Large $X$ taken mod $p$.** Reduce $N \bmod p$ *before* building products. A polynomial identity holds mod $p$, so this is valid.
+4. **Degree off by one.** $\sum_{i \le N} i^k$ needs $k + 2$ points, not $k + 1$.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Evaluate at X, arbitrary nodes", time: "O(n²)", space: "O(n)" },
+  { operation: "All coefficients, arbitrary nodes", time: "O(n²)", space: "O(n)" },
+  { operation: "Evaluate at X, nodes 0..n", time: "O(n)", space: "O(n)" },
+  { operation: "Sum of k-th powers to N", time: "O(k log k)", space: "O(k)", note: "O(k) with a sieve for i^k" },
+  { operation: "Shift samples to f(m..m+M−1)", time: "O((n+M) log(n+M))", space: "O(n+M)" },
+  { operation: "Interpolate n arbitrary points (coefficients)", time: "O(n log² n)", space: "O(n log n)", note: "subproduct tree" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "The Sum of the k-th Powers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/622/F", difficulty: "2600", concepts: ["degree k+1", "O(k) Lagrange"], tier: "standard", trick: "Modulus is 10^9+7 there — set using mint = ModInt<1000000007>; this code never calls the NTT, so that is all it takes." },
+  { name: "Cowmpany Cowmpensation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/995/F", difficulty: "2700", concepts: ["tree DP", "polynomial in D"], tier: "advanced", trick: "f_v(D) has degree ≤ subtree size; run the DP for D = 0..n, interpolate at the real D." },
+  { name: "Shift of Sampling Points of Polynomial", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/shift_of_sampling_points_of_polynomial", difficulty: "—", concepts: ["one convolution"], tier: "standard", why: "Covers m ≤ n too: handle targets that coincide with nodes separately." },
+  { name: "Sum of Exponential times Polynomial", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/sum_of_exponential_times_polynomial", difficulty: "—", concepts: ["Σ rⁱ iᵈ", "interpolation in the polynomial part"], tier: "advanced" },
+  { name: "Polynomial Interpolation", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/polynomial_interpolation", difficulty: "—", concepts: ["n up to 2^17", "needs O(n log² n)"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Prefix Sums of Powers](/math/sequences/prefix-sums-powers) — Faulhaber's formula, Bernoulli numbers
+- [Multipoint Evaluation & Interpolation](/math/polynomials/multipoint-eval) — the $O(n \log^2 n)$ general case
+- [Polynomial Basics](/math/polynomials/polynomial-basics#uniqueness-and-the-vandermonde-matrix) — Vandermonde uniqueness
+- [Combinatorics with DP](/math/combinatorics/combinatorics-dp) — where "polynomial in D" DPs come from
+
+---
+
+## References
+
+1. J.-P. Berrut, L. N. Trefethen — *Barycentric Lagrange Interpolation*, SIAM Review 46(3), 2004.
+2. A. Bostan, P. Gaudry, É. Schost — *Linear Recurrences with Polynomial Coefficients and Application to Integer Factorization and Cartier–Manin Operator*, SIAM J. Computing 36(6), 2007. Shifting sample points and the $\sqrt{n}$ factorial.
+3. R. L. Graham, D. E. Knuth, O. Patashnik — *Concrete Mathematics*, 2nd ed., §2.6 (finite calculus) and §5.3.
+4. E. Ehrhart — *Sur les polyèdres rationnels homothétiques à n dimensions*, C. R. Acad. Sci. Paris 254, 1962.

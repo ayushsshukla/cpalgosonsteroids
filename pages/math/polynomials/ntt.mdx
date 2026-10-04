@@ -1,0 +1,376 @@
+---
+title: NTT — Number Theoretic Transform
+description: Exact convolution over Z/pZ — why roots of unity exist in F_p, the iterative transform, the convolution theorem, multi-prime CRT for arbitrary moduli, and divide-and-conquer products
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# NTT — Number Theoretic Transform
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "FFT", href: "/math/polynomials/fft" },
+  { title: "Primitive Roots", href: "/math/number-theory/primitive-roots" },
+  { title: "Finite Fields", href: "/math/algebra/finite-fields" },
+  { title: "Garner's Algorithm", href: "/math/advanced-number-theory/garner" }
+]} />
+
+## Why This Topic Matters
+
+The complex FFT computes convolutions in $O(n \log n)$ but in floating point, so results are only approximately right and large coefficients overflow the 53-bit mantissa. The **Number Theoretic Transform** is the same algorithm run inside the finite field $\mathbb{F}_p$. Every operation is an exact integer operation, so there is no rounding at all. Because so many counting problems ask for answers "mod 998244353", the NTT is *the* workhorse of polynomial algorithms in contests. Every page after this one (power series, multipoint evaluation, online convolution, Chirp-Z) is built on the `multiply` defined here.
+
+**Contest relevance**: any problem with modulus $998244353$ and a product of generating functions; Codeforces Div. 1 D–F; AtCoder ABC Ex / ARC E.
+
+---
+
+## Learning Objectives
+
+- Explain *exactly* which algebraic facts the FFT uses, and why $\mathbb{F}_p$ supplies them iff $n \mid p - 1$
+- Prove the inversion formula and the cyclic convolution theorem over a field
+- Implement an iterative NTT with a precomputed root table, generic over the modulus
+- Convolve modulo a non-NTT-friendly modulus (e.g. $10^9 + 7$) using three primes and Garner's algorithm
+- Multiply many polynomials in $O(N \log^2 N)$
+
+---
+
+## What the FFT Actually Needs
+
+Strip the [FFT](/math/polynomials/fft) of its complex numbers and only three facts remain. We need a commutative ring $R$, a length $n = 2^k$, and an element $\omega \in R$ such that:
+
+1. **$\omega$ is a primitive $n$-th root of unity**: $\omega^n = 1$ and $\omega^j \neq 1$ for $0 < j < n$.
+2. **Halving**: $\omega^{n/2} = -1$. This makes the butterfly $A(\omega^{k + n/2}) = A_e(\omega^{2k}) - \omega^k A_o(\omega^{2k})$ work. It also means $\omega^2$ is a primitive $(n/2)$-th root, so the recursion continues.
+3. **$n$ is invertible** in $R$, so the inverse transform can divide by $n$.
+
+In $\mathbb{C}$, $\omega = e^{2\pi i/n}$ does the job. In $\mathbb{F}_p$ we need an element of multiplicative order exactly $n$.
+
+<Callout type="theorem" title="Theorem (existence of roots of unity in F_p)">
+Let $p$ be prime. $\mathbb{F}_p$ contains a primitive $n$-th root of unity **if and only if** $n \mid p - 1$. If $g$ is a primitive root mod $p$, then $\omega = g^{(p-1)/n}$ is one.
+</Callout>
+
+<Callout type="proof">
+The multiplicative group $\mathbb{F}_p^*$ is cyclic of order $p - 1$ (see [Primitive Roots](/math/number-theory/primitive-roots)). By Lagrange's theorem the order of any element divides $p - 1$, which gives necessity. For sufficiency, let $g$ be a generator and $\omega = g^{(p-1)/n}$. Then $\omega^j = 1 \iff (p-1) \mid j(p-1)/n \iff n \mid j$, so $\omega$ has order exactly $n$. $\square$
+</Callout>
+
+The other two conditions come for free. **Halving**: $x = \omega^{n/2}$ satisfies $x^2 = 1$ and $x \neq 1$. In a field, $x^2 - 1 = (x-1)(x+1)$ has only the roots $\pm 1$, so $x = -1$. **Invertibility**: $n \mid p - 1$ forces $n < p$, so $n \not\equiv 0$.
+
+This is why NTT primes have the form $p = c \cdot 2^k + 1$:
+
+| Prime | Form | Max $n$ | Primitive root |
+|---|---|---|---|
+| $998244353$ | $119 \cdot 2^{23} + 1$ | $2^{23} \approx 8.4 \cdot 10^6$ | $3$ |
+| $167772161$ | $5 \cdot 2^{25} + 1$ | $2^{25}$ | $3$ |
+| $469762049$ | $7 \cdot 2^{26} + 1$ | $2^{26}$ | $3$ |
+| $754974721$ | $45 \cdot 2^{24} + 1$ | $2^{24}$ | $11$ |
+| $10^9 + 7$ | $2 \cdot 500000003 + 1$ | $2$ (useless) | $5$ |
+
+<Callout type="warning" title="Why 10⁹+7 cannot be used directly">
+$10^9 + 6 = 2 \cdot 500000003$, so the largest power of two dividing $p - 1$ is $2$. A transform of length 4 or more does not exist in $\mathbb{F}_{10^9+7}$. Use the [three-prime method](#arbitrary-modulus-three-primes--garner) below, or the split [FFT method](/math/polynomials/fft#convolution-modulo-an-arbitrary-m).
+</Callout>
+
+---
+
+## Inversion and the Convolution Theorem
+
+Define $\text{NTT}_\omega(a)_k = \hat a_k = \sum_{j=0}^{n-1} a_j \omega^{jk}$, which is $A(\omega^k)$.
+
+<Callout type="theorem" title="Lemma (orthogonality)">
+For a primitive $n$-th root $\omega$: $\displaystyle\sum_{j=0}^{n-1} \omega^{jk} = \begin{cases} n & n \mid k \\ 0 & \text{otherwise.}\end{cases}$
+</Callout>
+
+<Callout type="proof">
+If $n \mid k$, every term is $1$. Otherwise $r = \omega^k \neq 1$, and the geometric series gives $\sum_j r^j = \frac{r^n - 1}{r - 1} = \frac{(\omega^n)^k - 1}{r - 1} = 0$. Division by $r - 1 \neq 0$ is legal in a field. $\square$
+</Callout>
+
+**Inversion.** $\frac{1}{n}\sum_k \hat a_k \omega^{-ik} = \frac1n \sum_j a_j \sum_k \omega^{(j-i)k} = a_i$ by the lemma. So the inverse transform is the forward transform with $\omega^{-1}$, followed by multiplication by $n^{-1}$.
+
+**The reversal trick.** $\omega^{-ik} = \omega^{i(n-k)}$, so $\text{NTT}_{\omega^{-1}}(x)_i = \text{NTT}_\omega(x)_{(n - i) \bmod n}$. The inverse transform is therefore the forward transform with entries $1..n-1$ **reversed**. The implementation below uses this, so it needs only one root table.
+
+<Callout type="theorem" title="Theorem (cyclic convolution)">
+If $c_i = \sum_{j + k \equiv i \pmod n} a_j b_k$ is the **cyclic** convolution, then $\hat c_k = \hat a_k \cdot \hat b_k$.
+</Callout>
+
+<Callout type="proof">
+$\hat a_k \hat b_k = \sum_{j,l} a_j b_l \omega^{(j+l)k}$. Because $\omega^n = 1$, the exponent only matters mod $n$, so grouping by $i = (j + l) \bmod n$ gives $\sum_i c_i \omega^{ik}$. $\square$
+</Callout>
+
+To get the ordinary (acyclic) product of $A$ (length $s$) and $B$ (length $t$), pad both with zeros to some $n \ge s + t - 1$. Then no index sum $j + l \le s + t - 2$ wraps around. If you forget this padding, the high coefficients silently fold onto the low ones.
+
+### Worked Example in $\mathbb{F}_{17}$
+
+$17 = 2^4 + 1$ with primitive root $3$. For $n = 4$: $\omega = 3^{16/4} = 81 \bmod 17 = 13$, and indeed $13^2 = 169 \equiv -1$.
+Multiply $A = 1 + 2x$ by $B = 3 + x$, padded to length 4. The evaluation points are $\omega^k = 1, 13, 16, 4$.
+
+| $k$ | $\omega^k$ | $\hat a_k = A(\omega^k)$ | $\hat b_k$ | $\hat c_k = \hat a_k \hat b_k$ |
+|---|---|---|---|---|
+| 0 | 1 | 3 | 4 | 12 |
+| 1 | 13 | 27 ≡ 10 | 16 | 160 ≡ 7 |
+| 2 | 16 | 33 ≡ 16 | 19 ≡ 2 | 32 ≡ 15 |
+| 3 | 4 | 9 | 7 | 63 ≡ 12 |
+
+The inverse uses $\omega^{-1} = 4$ and $4^{-1} = 13$. For example $c_1 = 13\,(12 + 7\cdot 4 + 15 \cdot 16 + 12 \cdot 13) = 13 \cdot 436 \equiv 13 \cdot 11 \equiv 7$. The full result is $(3, 7, 2, 0)$, i.e. $3 + 7x + 2x^2$, as expected. (These exact numbers are reproduced by the code below with `ModInt<17>`.)
+
+---
+
+## Implementation
+
+### Modular Integer
+
+A small `ModInt` templated on the prime. The primitive root is found at **compile time**, so the same `ntt` works for every prime in the table.
+
+```cpp filename="ntt.hpp"
+#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+using u32 = uint32_t;
+using u64 = uint64_t;
+
+// Smallest primitive root of a prime p (trial division of p-1; runs once per modulus).
+constexpr u32 primitive_root(u32 p) {
+    u32 fac[32] = {}; int k = 0; u32 m = p - 1;
+    for (u32 d = 2; (u64)d * d <= m; d++)
+        if (m % d == 0) { fac[k++] = d; while (m % d == 0) m /= d; }
+    if (m > 1) fac[k++] = m;
+    for (u32 g = 2;; g++) {
+        bool ok = true;
+        for (int i = 0; i < k && ok; i++) {
+            u64 r = 1, b = g, e = (p - 1) / fac[i];
+            for (; e; e >>= 1, b = b * b % p) if (e & 1) r = r * b % p;
+            ok = r != 1;
+        }
+        if (ok) return g;
+    }
+}
+
+template <u32 MOD> struct ModInt {
+    static constexpr u32 mod = MOD;
+    static constexpr u32 g = primitive_root(MOD);
+    u32 v = 0;
+    ModInt() {}
+    ModInt(ll x) { x %= (ll)MOD; if (x < 0) x += MOD; v = (u32)x; }
+    ModInt& operator+=(ModInt o) { if ((v += o.v) >= MOD) v -= MOD; return *this; }
+    ModInt& operator-=(ModInt o) { if ((v += MOD - o.v) >= MOD) v -= MOD; return *this; }
+    ModInt& operator*=(ModInt o) { v = (u64)v * o.v % MOD; return *this; }
+    ModInt& operator/=(ModInt o) { return *this *= o.inv(); }
+    friend ModInt operator+(ModInt a, ModInt b) { return a += b; }
+    friend ModInt operator-(ModInt a, ModInt b) { return a -= b; }
+    friend ModInt operator*(ModInt a, ModInt b) { return a *= b; }
+    friend ModInt operator/(ModInt a, ModInt b) { return a /= b; }
+    ModInt operator-() const { return ModInt() - *this; }
+    bool operator==(ModInt o) const { return v == o.v; }
+    bool operator!=(ModInt o) const { return v != o.v; }
+    ModInt pow(u64 e) const {
+        ModInt r = 1, b = *this;
+        for (; e; e >>= 1, b *= b) if (e & 1) r *= b;
+        return r;
+    }
+    ModInt inv() const { return pow(MOD - 2); }  // MOD must be prime
+};
+using mint = ModInt<998244353>;
+```
+
+<Callout type="tip" title="Design notes">
+- `v` is kept in $[0, p)$. Addition uses a conditional subtraction instead of `%`, which is several times cheaper.
+- Multiplication goes through `u64`. For $p \lt 2^{31}$ the product is below $2^{62}$.
+- Faster alternatives (Montgomery or Barrett reduction, as in the AtCoder Library's `static_modint`) give about 1.5–2× more speed. They are only worth it at the very edge of a time limit.
+</Callout>
+
+### The Transform
+
+```cpp filename="ntt.hpp"
+// In-place NTT. n = a.size() must be a power of two dividing MOD-1.
+// Output is in natural order. inverse=true computes the inverse transform (incl. 1/n).
+template <class M> void ntt(vector<M>& a, bool inverse) {
+    int n = a.size();
+    if (n <= 1) return;
+    // rt[k + j] = w_{2k}^j for k a power of two, 0 <= j < k  (w_m = primitive m-th root)
+    static vector<M> rt(2, M(1));
+    for (static int k = 2; k < n; k *= 2) {
+        rt.resize(2 * k);
+        M z = M(M::g).pow((M::mod - 1) / (2 * k));
+        for (int j = k; j < 2 * k; j++) rt[j] = (j & 1) ? rt[j / 2] * z : rt[j / 2];
+    }
+    for (int i = 1, j = 0; i < n; i++) {           // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int k = 1; k < n; k *= 2)                 // merge blocks of size k into 2k
+        for (int i = 0; i < n; i += 2 * k)
+            for (int j = 0; j < k; j++) {
+                M u = a[i + j], v = a[i + j + k] * rt[k + j];
+                a[i + j] = u + v;
+                a[i + j + k] = u - v;
+            }
+    if (inverse) {                                 // DFT with w^{-1} == reversed DFT
+        reverse(a.begin() + 1, a.end());
+        M inv_n = M(n).inv();
+        for (M& x : a) x *= inv_n;
+    }
+}
+```
+
+**How it works, level by level.** After the bit-reversal permutation, every aligned block of size $k$ holds the transform of a length-$k$ subsequence (Cooley–Tukey's even/odd split, unrolled). Merging two such blocks into a block of size $2k$ is the butterfly
+$$u + \omega_{2k}^j v, \qquad u - \omega_{2k}^j v, \qquad 0 \le j \lt k.$$
+After $\log_2 n$ levels the whole array is transformed.
+
+**The root table.** For each level $k$ the code stores $\omega_{2k}^0, \ldots, \omega_{2k}^{k-1}$ contiguously at indices $[k, 2k)$. Entry $j$ is derived from its "parent" $j/2$:
+$\text{rt}[j] = \omega_{2k}^{j-k}$ and $\text{rt}[\lfloor j/2 \rfloor] = \omega_{k}^{\lfloor j/2 \rfloor - k/2} = \omega_{2k}^{2\lfloor j/2\rfloor - k}$. So an even $j$ copies its parent and an odd $j$ multiplies the parent by $z = \omega_{2k}$. The table is built once per modulus (`static`, separately for each template instantiation) and is read sequentially in the hot loop. Both properties matter more for speed than the operation count does.
+
+### Multiplication
+
+```cpp filename="ntt.hpp"
+template <class M> vector<M> multiply(vector<M> a, vector<M> b) {
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1;
+    if (min(a.size(), b.size()) <= 32) {           // schoolbook is faster for tiny inputs
+        vector<M> c(need);
+        for (size_t i = 0; i < a.size(); i++)
+            for (size_t j = 0; j < b.size(); j++) c[i + j] += a[i] * b[j];
+        return c;
+    }
+    int n = 1;
+    while (n < need) n *= 2;
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] *= b[i];
+    ntt(a, true);
+    a.resize(need);
+    return a;
+}
+```
+
+Measured (g++ 14 -O2, Intel i5-13450HX, best of 3): multiplying two length-$2^{19}$ polynomials takes **≈ 80 ms**. That is three transforms of size $2^{20}$. All timings on these pages come from the same machine and test harness.
+
+<Callout type="info" title="Why the size-32 cutoff">
+Schoolbook multiplication costs $st$ multiply-adds with no overhead. The NTT costs about $3 \cdot n \log_2 n$ butterflies plus padding. Below roughly 32 elements on one side the schoolbook loop wins. Divide-and-conquer algorithms call `multiply` on tiny inputs millions of times, so this cutoff is worth a real constant factor.
+</Callout>
+
+---
+
+## Arbitrary Modulus: Three Primes + Garner
+
+To convolve modulo an arbitrary $m$ (e.g. $10^9 + 7$), compute the **exact integer** convolution and reduce it at the end. With entries in $[0, m)$ and the shorter input of length $L$, every true coefficient is below $L (m-1)^2$. For $m \approx 2^{30}$ and $L = 2^{20}$ that is about $2^{80}$, which is too big for one prime but below
+$$P_1 P_2 P_3 = 167772161 \cdot 469762049 \cdot 754974721 \approx 5.9 \cdot 10^{25} \approx 2^{85.6}.$$
+So we convolve three times, once modulo each $P_i$, and rebuild each coefficient $x$ from its residues $r_1, r_2, r_3$ with **Garner's mixed-radix form**:
+$$x = r_1 + P_1 t_1 + P_1 P_2 t_2, \qquad t_1 = (r_2 - r_1) P_1^{-1} \bmod P_2, \quad t_2 = (r_3 - r_1 - P_1 t_1)(P_1 P_2)^{-1} \bmod P_3.$$
+Each step peels off one modulus, and every intermediate fits in 64 bits. The final reduction modulo $m$ is done term by term, so $x$ itself (up to 86 bits) is never formed. See [Garner's Algorithm](/math/advanced-number-theory/garner) for the general proof.
+
+```cpp filename="anymod.hpp"
+// Convolution modulo an arbitrary m < 2^31 via three NTT primes + Garner (CRT).
+// Requires ntt.hpp. Exact as long as min(|a|,|b|) * (m-1)^2 < P1*P2*P3 ~ 2^84.6.
+vector<ll> multiply_anymod(const vector<ll>& a, const vector<ll>& b, ll m) {
+    if (a.empty() || b.empty()) return {};
+    constexpr u32 P1 = 167772161, P2 = 469762049, P3 = 754974721;  // 5*2^25+1, 7*2^26+1, 45*2^24+1
+    using M1 = ModInt<P1>; using M2 = ModInt<P2>; using M3 = ModInt<P3>;
+    auto run = [&](auto tag) {
+        using M = decltype(tag);
+        vector<M> x(a.size()), y(b.size());
+        for (size_t i = 0; i < a.size(); i++) x[i] = M(a[i] % m);
+        for (size_t i = 0; i < b.size(); i++) y[i] = M(b[i] % m);
+        return multiply(x, y);
+    };
+    auto c1 = run(M1()); auto c2 = run(M2()); auto c3 = run(M3());
+    const M2 inv1 = M2(P1).inv();                  // P1^{-1} mod P2
+    const M3 inv12 = (M3(P1) * M3(P2)).inv();      // (P1*P2)^{-1} mod P3
+    vector<ll> res(c1.size());
+    for (size_t i = 0; i < res.size(); i++) {
+        // x = r1 + P1*t1 + P1*P2*t2 with 0 <= t1 < P2, 0 <= t2 < P3   (mixed radix)
+        u64 r1 = c1[i].v;
+        u64 t1 = ((M2(c2[i].v) - M2(r1)) * inv1).v;
+        u64 x12 = r1 + (u64)P1 * t1;              // x mod P1*P2, fits in 64 bits
+        u64 t2 = ((M3(c3[i].v) - M3(x12 % P3)) * inv12).v;
+        res[i] = (ll)((x12 % m + (u64)P1 % m * (P2 % m) % m * (t2 % m)) % m);
+    }
+    return res;
+}
+```
+
+Cost: 9 NTTs. Measured: **≈ 310 ms** for $2^{19} \times 2^{19}$ modulo $10^9+7$, about 4× one `multiply`. The [4-FFT split method](/math/polynomials/fft#convolution-modulo-an-arbitrary-m) takes ≈ 220 ms on the same input but is floating-point. The three-prime method is the one to trust when you are unsure about precision.
+
+---
+
+## Pattern: Product of Many Polynomials
+
+A very common shape is "$\prod_{i=1}^{k} P_i(x)$ for many small $P_i$". Examples: $\prod (1 + a_i x)$ gives all elementary symmetric polynomials, and $\prod (1 + x + \cdots + x^{e_i})$ counts divisors by number of prime factors. Multiplying left to right costs $\Theta(N^2)$. Always multiplying the **two shortest** polynomials instead, as in Huffman coding, gives $O(N \log^2 N)$ for total degree $N$: each coefficient takes part in $O(\log N)$ merges, and each merge costs $O(\text{size} \cdot \log N)$.
+
+```cpp filename="prod.hpp"
+// Product of many polynomials. Always multiplying the two shortest keeps the total
+// work at O(N log^2 N) for total length N (same argument as Huffman merging).
+template <class M> vector<M> product_all(vector<vector<M>> ps) {
+    if (ps.empty()) return {M(1)};
+    auto cmp = [&](int i, int j) { return ps[i].size() > ps[j].size(); };
+    priority_queue<int, vector<int>, decltype(cmp)> pq(cmp);
+    for (int i = 0; i < (int)ps.size(); i++) pq.push(i);
+    while (pq.size() > 1) {
+        int i = pq.top(); pq.pop();
+        int j = pq.top(); pq.pop();
+        ps[i] = multiply(ps[i], ps[j]);
+        ps[j].clear(); ps[j].shrink_to_fit();
+        pq.push(i);
+    }
+    return ps[pq.top()];
+}
+```
+
+---
+
+## Common Mistakes
+
+1. **Length not a power of two, or larger than the prime supports.** $998244353$ caps out at $2^{23}$. For a product of length about $10^7$ you need $469762049$ ($2^{26}$).
+2. **Too little padding.** $n \ge |A| + |B| - 1$, otherwise you get a cyclic convolution.
+3. **Negative inputs.** `ModInt(ll)` normalizes them. Raw `% p` on a negative `long long` does not.
+4. **Mixing moduli.** The `static` root table inside `ntt` is per template type. Hand-rolled code with one global table breaks silently when switched to a second prime.
+5. **Expecting exact integers from one prime.** If true coefficients can exceed $p$, you get them only mod $p$. Use the three-prime method if you need the integers (or a different modulus).
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "NTT / inverse NTT, length n", time: "O(n log n)", space: "O(n)" },
+  { operation: "Multiply, result length N", time: "O(N log N)", space: "O(N)", note: "≈ 80 ms for 2^19 × 2^19" },
+  { operation: "Arbitrary modulus (3 primes + Garner)", time: "O(N log N), 9 transforms", space: "O(N)", note: "≈ 310 ms for 2^19 × 2^19" },
+  { operation: "Product of k polys, total degree N", time: "O(N log² N)", space: "O(N)", note: "2·10⁵ linear factors: ≈ 260 ms" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convolution_mod", difficulty: "—", concepts: ["NTT", "998244353"], tier: "warmup", why: "Benchmark your multiply against the reference." },
+  { name: "Convolution (mod 1,000,000,007)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convolution_mod_1000000007", difficulty: "—", concepts: ["three primes", "Garner"], tier: "warmup" },
+  { name: "Lucky Tickets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1096/G", difficulty: "2400", concepts: ["NTT", "polynomial power"], tier: "standard", trick: "Answer = Σ (coeff of P^{n/2})², where P has the allowed digits. Raise P to a power by binary exponentiation or with log/exp." },
+  { name: "Thief in a Shop", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/632/E", difficulty: "2400", concepts: ["NTT", "polynomial power", "boolean convolution"], tier: "standard", trick: "Take the k-th power of the indicator polynomial with coefficients clamped to 0/1. Pick a random prime to avoid unlucky zero sums." },
+  { name: "Red-White Fence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1251/F", difficulty: "2500", concepts: ["NTT", "combinatorics"], tier: "standard" },
+  { name: "Divisor Set", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1257/G", difficulty: "2600", concepts: ["product of many polys", "D&C"], tier: "advanced", trick: "∏(1 + x + … + x^{e_i}); the answer is the middle coefficient. Use product_all." },
+  { name: "Tree Coloring", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1613/F", difficulty: "2600", concepts: ["inclusion–exclusion", "∏(1 + d_v x)"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [FFT](/math/polynomials/fft) — the same algorithm over $\mathbb{C}$; floating-point but works for any integer inputs
+- [NTT-Friendly Primes & CRT](/math/advanced-number-theory/ntt-primes) — how to find primes of the form $c \cdot 2^k + 1$
+- [Formal Power Series](/math/polynomials/formal-power-series) — inverse, log, exp, sqrt built on `multiply`
+- [Chirp-Z Transform](/math/polynomials/chirp-z) — transforms whose length is not a power of two
+- [Finite Fields](/math/algebra/finite-fields) — why $\mathbb{F}_p^*$ is cyclic
+
+---
+
+## References
+
+1. J. M. Pollard — *The Fast Fourier Transform in a Finite Field*, Mathematics of Computation 25(114), 1971. The original NTT paper.
+2. R. C. Agarwal, C. S. Burrus — *Number Theoretic Transforms to Implement Fast Digital Convolution*, Proc. IEEE 63(4), 1975.
+3. H. L. Garner — *The Residue Number System*, IRE Trans. Electronic Computers, 1959. Mixed-radix CRT reconstruction.
+4. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., Ch. 8 (Fast multiplication). The standard textbook treatment.
+5. AtCoder Library — [`convolution`](https://github.com/atcoder/ac-library/blob/master/atcoder/convolution.hpp), a production-grade NTT with Montgomery-style arithmetic.
+6. KACTL — [`NumberTheoreticTransform.h`](https://github.com/kth-competitive-programming/kactl/blob/main/content/numerical/NumberTheoreticTransform.h), the source of the root-table layout used here.

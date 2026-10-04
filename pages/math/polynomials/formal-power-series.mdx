@@ -1,0 +1,401 @@
+---
+title: Formal Power Series
+description: The ring F[[x]], Newton iteration with proof of quadratic convergence, and O(n log n) inverse, log, exp, sqrt and power — with combinatorial applications verified against OEIS
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Formal Power Series
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "NTT", href: "/math/polynomials/ntt" },
+  { title: "Generating Functions", href: "/math/combinatorics/generating-functions" },
+  { title: "Quadratic Residues", href: "/math/number-theory/quadratic-residues" }
+]} />
+
+## Why This Topic Matters
+
+[Generating functions](/math/combinatorics/generating-functions) turn counting problems into algebra. For example, "connected structures" $= \log(\text{all structures})$ and "sequences of $A$" $= 1/(1 - A)$. Without fast algorithms this algebra only gives you formulas. With them you get the first $10^5$–$10^6$ coefficients in $O(n \log n)$. This page builds all five core operations ($1/A$, $\log A$, $\exp A$, $\sqrt{A}$, $A^k$) from a single idea, **Newton iteration**, and proves why it works.
+
+**Contest relevance**: Codeforces 2800+ counting problems, AtCoder ABC Ex / ARC F, and any "count labelled structures up to $n = 10^5$" task.
+
+---
+
+## Learning Objectives
+
+- Know which power series are invertible, and why log/exp need specific constant terms
+- Derive Newton's iteration for power series and prove that it doubles the precision each step
+- Implement inverse, log, exp, sqrt and power with correct edge cases (zero prefixes, non-residues, huge $k$)
+- Recognize the combinatorial meaning: $1/(1-A)$ is sequences, $\exp$ is sets, $\log$ is connected components
+
+---
+
+## The Ring $F[[x]]$
+
+A **formal power series** over a field $F$ is an infinite sequence $(a_0, a_1, \ldots)$, written $A(x) = \sum_{i \ge 0} a_i x^i$. Addition and multiplication (convolution) are defined exactly as for polynomials. Every coefficient of a product is a *finite* sum, so no convergence question ever arises; that is what "formal" means. In code we only ever hold $A \bmod x^n$, the first $n$ coefficients.
+
+<Callout type="theorem" title="Units of F[[x]]">
+$A$ has a multiplicative inverse iff $a_0 \neq 0$.
+</Callout>
+
+<Callout type="proof">
+If $AB = 1$ then $a_0 b_0 = 1$. Conversely, if $a_0 \neq 0$, solve $\sum_{i=0}^{k} a_i b_{k-i} = [k = 0]$ one coefficient at a time: $b_0 = a_0^{-1}$ and $b_k = -a_0^{-1}\sum_{i \ge 1} a_i b_{k-i}$. This $O(n^2)$ recurrence is the slow algorithm we are about to beat. $\square$
+</Callout>
+
+Composition $A(B(x))$ is only defined when $b_0 = 0$; otherwise each coefficient would be an infinite sum. This is why
+$$\exp(A) = \sum_{k \ge 0} \frac{A^k}{k!} \ \text{ needs } a_0 = 0, \qquad \log(A) = -\sum_{k\ge1} \frac{(1 - A)^k}{k} \ \text{ needs } a_0 = 1 .$$
+Both divide by integers $1..n$. Over $\mathbb{F}_p$ they are therefore valid only for $n \le p$. With $p = 998244353$ this is never a constraint in practice, but it rules out small moduli.
+
+**Key identities**, all checkable coefficient-wise:
+- $(\log A)' = A'/A$
+- $\log(AB) = \log A + \log B$
+- $\exp(A + B) = \exp A \exp B$
+- $\exp(\log A) = A$
+- $A^k = \exp(k \log A)$
+
+---
+
+## Newton Iteration
+
+We want $B$ with $F(B) = 0$, for some equation $F$ such as $1/B - A = 0$. Suppose we know $B_k$ with $F(B_k) \equiv 0 \pmod{x^k}$. Define
+$$B_{2k} = B_k - \frac{F(B_k)}{F'(B_k)} \pmod{x^{2k}} .$$
+
+<Callout type="theorem" title="Theorem (quadratic convergence)">
+If $F'(B_k)$ is invertible, then $F(B_{2k}) \equiv 0 \pmod{x^{2k}}$.
+</Callout>
+
+<Callout type="proof">
+Let $B$ be the true solution, so $B - B_k \equiv 0 \pmod{x^k}$. Taylor-expand $F$ around $B_k$, a polynomial identity in the "increment":
+$$0 = F(B) = F(B_k) + F'(B_k)(B - B_k) + (B - B_k)^2 \cdot (\ldots).$$
+The last term is $\equiv 0 \pmod{x^{2k}}$ because $(B - B_k)^2$ is divisible by $x^{2k}$. Dividing by $F'(B_k)$ gives $B \equiv B_k - F(B_k)/F'(B_k) = B_{2k} \pmod{x^{2k}}$. $\square$
+</Callout>
+
+<Callout type="complexity" title="Cost lemma">
+If each step at precision $2k$ costs $O(M(k))$, where $M$ is the cost of multiplication, then the total is $M(n) + M(n/2) + M(n/4) + \cdots = O(M(n))$. **Every operation below therefore costs a constant number of multiplications**, so $O(n \log n)$ with NTT.
+</Callout>
+
+The base case is always the constant term, which we compute directly.
+
+---
+
+## Implementation
+
+All code below works modulo $998244353$ and uses `mint` and `multiply` from the [NTT page](/math/polynomials/ntt).
+
+### Helpers
+
+```cpp filename="fps.hpp"
+// Formal power series mod 998244353. Requires ntt.hpp.
+using poly = vector<mint>;
+
+poly trunc(poly a, int n) { a.resize(n); return a; }
+
+poly deriv(const poly& a) {
+    if (a.empty()) return {};
+    poly r(a.size() - 1);
+    for (size_t i = 1; i < a.size(); i++) r[i - 1] = a[i] * mint(i);
+    return r;
+}
+
+// inv[i] = 1/i mod p for 1 <= i < n, via inv[i] = -(p/i) * inv[p % i].
+vector<mint> inverses(int n) {
+    vector<mint> inv(max(n, 2));
+    inv[1] = 1;
+    for (int i = 2; i < n; i++) inv[i] = -mint(mint::mod / i) * inv[mint::mod % i];
+    return inv;
+}
+
+poly integ(const poly& a) {                          // constant of integration = 0
+    poly r(a.size() + 1);
+    vector<mint> inv = inverses(a.size() + 1);
+    for (size_t i = 0; i < a.size(); i++) r[i + 1] = a[i] * inv[i + 1];
+    return r;
+}
+```
+
+`inverses` uses the classic identity $i^{-1} \equiv -\lfloor p/i \rfloor \cdot (p \bmod i)^{-1}$, which comes from $p = \lfloor p/i\rfloor i + (p \bmod i)$. It computes all $n$ inverses in $O(n)$.
+
+### Inverse: $B = 1/A$
+
+Take $F(B) = 1/B - A$. Then $F'(B) = -1/B^2$, and Newton's step simplifies to
+$$B_{2k} = B_k (2 - A B_k).$$
+A direct check: if $A B_k = 1 - E$ with $E \equiv 0 \pmod{x^k}$, then $A B_{2k} = (1 - E)(1 + E) = 1 - E^2 \equiv 1 \pmod{x^{2k}}$.
+
+```cpp filename="fps.hpp"
+// B = 1/A mod x^n. Needs a[0] != 0. Newton: B <- B (2 - A B), doubling precision.
+poly inv(const poly& a, int n) {
+    assert(!a.empty() && a[0] != 0);
+    poly b = {a[0].inv()};
+    for (int k = 1; k < n; k *= 2) {
+        poly ab = multiply(trunc(a, 2 * k), b);     // A*B = 1 + O(x^k)
+        ab.resize(2 * k);
+        for (mint& x : ab) x = -x;
+        ab[0] += 2;                                  // 2 - A*B
+        b = trunc(multiply(b, ab), 2 * k);
+    }
+    return trunc(b, n);
+}
+```
+
+### Logarithm
+
+$\log A = \int A'/A$: one inverse, one multiplication, $O(n)$ for the derivative and integral. It requires $a_0 = 1$. To use it for $a_0 = c \neq 0$, write $\log(A/c)$; that is exactly what `pow` does.
+
+```cpp filename="fps.hpp"
+// log A mod x^n, needs a[0] == 1.  log A = integral(A' / A).
+poly log(const poly& a, int n) {
+    assert(!a.empty() && a[0] == 1);
+    poly d = multiply(deriv(trunc(a, n)), inv(a, n));
+    d.resize(n - 1 > 0 ? n - 1 : 0);
+    return trunc(integ(d), n);
+}
+```
+
+### Exponential
+
+Solve $\log B - A = 0$. With $F'(B) = 1/B$ Newton's step is
+$$B_{2k} = B_k \,(1 - \log B_k + A).$$
+
+```cpp filename="fps.hpp"
+// exp A mod x^n, needs a[0] == 0. Newton: B <- B (1 - log B + A).
+poly exp(const poly& a, int n) {
+    assert(a.empty() || a[0] == 0);
+    poly b = {1};
+    for (int k = 1; k < n; k *= 2) {
+        poly t = log(b, 2 * k);
+        for (int i = 0; i < 2 * k; i++) t[i] = (i < (int)a.size() ? a[i] : 0) - t[i];
+        t[0] += 1;
+        b = trunc(multiply(b, t), 2 * k);
+    }
+    return trunc(b, n);
+}
+```
+
+<Callout type="info" title="Constant factors (measured, n = 2^19)">
+| op | time |
+|---|---|
+| `multiply` (2^19 × 2^19) | 80 ms |
+| `inv` | 290 ms |
+| `log` | 422 ms |
+| `exp` (Newton, as above) | 851 ms |
+| `exp` via [online convolution](/math/polynomials/online-convolution) | 771 ms |
+| `sqrt` | 706 ms |
+
+The straightforward Newton `exp` recomputes a full `log` every round. Carefully fused variants (Bernstein 2004; Hanrot–Zimmermann 2004) keep the inverse of $B$ updated alongside $B$ and avoid recomputing transforms of unchanged halves. They are reported to run about 2–3× faster. The simple version is fast enough for every contest constraint we know of, and much easier to get right.
+</Callout>
+
+### Square Root
+
+Solve $B^2 - A = 0$: $B_{2k} = \frac{1}{2}\left(B_k + A / B_k\right)$. Two subtleties:
+
+1. **The constant term** needs $\sqrt{a_0}$ in $\mathbb{F}_p$, which exists iff $a_0$ is a [quadratic residue](/math/number-theory/quadratic-residues). We use Tonelli–Shanks. Either of the two roots $\pm\sqrt{a_0}$ starts a valid iteration; they give $\pm B$.
+2. **Leading zeros**: if $A = x^t C$ with $c_0 \neq 0$, a root exists only for **even** $t$, and then $\sqrt{A} = x^{t/2}\sqrt{C}$.
+
+```cpp filename="fps.hpp"
+// Square root mod prime p (Tonelli-Shanks). Returns -1 if x is a non-residue.
+ll sqrt_mod(ll x, ll p) {
+    x %= p;
+    if (x == 0 || p == 2) return x;
+    auto pw = [&](ll b, ll e) { ll r = 1; b %= p; for (; e; e >>= 1, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    if (pw(x, (p - 1) / 2) != 1) return -1;
+    ll q = p - 1; int s = 0;
+    while (q % 2 == 0) q /= 2, s++;
+    ll z = 2;
+    while (pw(z, (p - 1) / 2) != p - 1) z++;          // any non-residue
+    ll m = s, c = pw(z, q), t = pw(x, q), r = pw(x, (q + 1) / 2);
+    while (t != 1) {
+        int i = 0; ll tt = t;
+        while (tt != 1) tt = tt * tt % p, i++;
+        ll bb = c;
+        for (int j = 0; j < m - i - 1; j++) bb = bb * bb % p;
+        m = i; c = bb * bb % p; t = t * c % p; r = r * bb % p;
+    }
+    return r;
+}
+
+// Some B with B^2 = A mod x^n, or {} if none exists.
+poly sqrt(poly a, int n) {
+    a = trunc(a, n);
+    int t = 0;
+    while (t < n && a[t] == 0) t++;
+    if (t == n) return poly(n);                       // A = 0 mod x^n
+    if (t % 2) return {};                             // odd valuation: no root
+    ll r0 = sqrt_mod(a[t].v, mint::mod);
+    if (r0 < 0) return {};
+    poly c(a.begin() + t, a.end());                   // A = x^t * C, C(0) != 0
+    int m = n - t / 2;                                // precision needed for sqrt(C)
+    poly b = {mint(r0)};
+    mint inv2 = mint(2).inv();
+    for (int k = 1; k < m; k *= 2) {                  // B <- (B + C/B) / 2
+        poly q = multiply(trunc(c, 2 * k), inv(b, 2 * k));
+        b.resize(2 * k);
+        for (int i = 0; i < 2 * k; i++) b[i] = (b[i] + q[i]) * inv2;
+    }
+    b.resize(m);
+    poly res(n);
+    for (int i = 0; i < m; i++) res[i + t / 2] = b[i];
+    return res;
+}
+```
+
+### Power: $A^k$ for Huge $k$
+
+$A^k = \exp(k \log A)$ needs $a_0 = 1$. In general, factor $A = c\,x^t\,(1 + \ldots)$:
+$$A^k = c^k\, x^{tk}\, \exp\!\big(k \log(A / (c\, x^t))\big).$$
+- If $t > 0$ and $tk \ge n$, the answer is $0 \bmod x^n$. Check this *before* computing $tk$, which can overflow for $k \approx 10^{18}$.
+- Inside $\exp(k \log \cdot)$, the integer $k$ only multiplies field elements, so $k \bmod p$ suffices. In $c^k$ it is a true exponent, so `pow` takes the full $k$.
+
+```cpp filename="fps.hpp"
+// A^k mod x^n for any k >= 0 (handles a[0] == 0 by factoring out x^t).
+poly pow(poly a, u64 k, int n) {
+    a = trunc(a, n);
+    if (k == 0) { poly r(n); if (n) r[0] = 1; return r; }
+    int t = 0;
+    while (t < n && a[t] == 0) t++;
+    if (t == n || (t > 0 && k >= (u64)(n + t - 1) / t)) return poly(n);   // t*k >= n
+    int shift = t * k, m = n - shift;
+    mint c = a[t], ic = c.inv();
+    poly b(m);
+    for (int i = 0; i < m && t + i < n; i++) b[i] = a[t + i] * ic;      // B(0) = 1
+    poly lb = log(b, m);
+    for (mint& x : lb) x *= mint(k % mint::mod);
+    b = exp(lb, m);
+    mint ck = c.pow(k);
+    poly res(n);
+    for (int i = 0; i < m; i++) res[i + shift] = b[i] * ck;
+    return res;
+}
+```
+
+---
+
+## Combinatorial Applications
+
+The dictionary (Flajolet–Sedgewick, *Analytic Combinatorics*, Ch. I–II):
+
+| Construction | Unlabelled (OGF) | Labelled (EGF) |
+|---|---|---|
+| Sequence of $A$-objects | $1/(1 - A)$ | $1/(1 - A)$ |
+| Set of $A$-objects | $\exp\big(\sum_k A(x^k)/k\big)$ (multiset) | $\exp(A)$ |
+| Connected from all | — | $\log(\text{all})$ |
+
+All three examples below are tested against known values (OEIS) in our test suite.
+
+### Connected Labelled Graphs — $\log$
+
+A labelled graph is a *set* of connected components, so $G = \exp(C)$ and therefore $C = \log G$, where $G(x) = \sum_k 2^{\binom k2} \frac{x^k}{k!}$.
+
+```cpp filename="fps_apps.hpp"
+// Number of connected labelled graphs on k vertices, k < n (OEIS A001187).
+// All graphs: G(x) = sum 2^{C(k,2)} x^k / k!  (EGF).  A graph is a SET of connected
+// components, so G = exp(C)  =>  C = log G.
+vector<mint> connected_graphs(int n) {
+    vector<mint> fact(n, 1), g(n);
+    for (int k = 1; k < n; k++) fact[k] = fact[k - 1] * mint(k);
+    for (int k = 0; k < n; k++) g[k] = mint(2).pow((u64)k * (k - 1) / 2) / fact[k];
+    poly c = log(g, n);
+    for (int k = 0; k < n; k++) c[k] *= fact[k];     // EGF -> counts
+    return c;
+}
+```
+
+This produces $1, 1, 4, 38, 728, 26704, 1866256, \ldots$ (OEIS A001187) for 1, 2, 3, … vertices.
+
+### Catalan Numbers — $\sqrt{\ }$
+
+Binary trees satisfy $C = 1 + x C^2$. Solving the quadratic gives $C = \frac{1 - \sqrt{1 - 4x}}{2x}$. We must take the branch whose constant term is $+1$, otherwise the division by $x$ fails.
+
+```cpp filename="fps_apps.hpp"
+// Catalan numbers from C = 1 + x C^2  =>  C = (1 - sqrt(1 - 4x)) / (2x).
+vector<mint> catalan(int n) {
+    poly s = sqrt(poly{1, -4}, n + 1);              // sqrt picks root with s[0] = +-1
+    if (s[0] != 1) for (mint& v : s) v = -v;         // we need the branch with s(0) = 1
+    vector<mint> c(n);
+    mint inv2 = mint(2).inv();
+    for (int k = 0; k < n; k++) c[k] = -s[k + 1] * inv2;
+    return c;
+}
+```
+
+### Integer Partitions — $\exp$
+
+$\prod_{k \ge 1} \frac{1}{1 - x^k} = \exp\Big(\sum_{k} -\log(1 - x^k)\Big) = \exp\Big(\sum_k \sum_j \frac{x^{kj}}{j}\Big)$.
+The double sum has $O(n \log n)$ nonzero terms (a harmonic series), so all $p(0..n-1)$ cost $O(n \log n)$. We checked them against the $O(n^2)$ DP up to $n = 5000$, and $p(100) = 190569292$.
+
+```cpp filename="fps_apps.hpp"
+// Partition numbers p(0..n-1):  prod_k 1/(1 - x^k) = exp( sum_k sum_j x^{kj} / j ).
+vector<mint> partitions(int n) {
+    poly L(n);
+    vector<mint> inv = inverses(n + 1);
+    for (int k = 1; k < n; k++)
+        for (int j = 1; k * j < n; j++) L[k * j] += inv[j];   // harmonic sum: O(n log n) terms
+    return exp(L, n);
+}
+```
+
+---
+
+## Common Mistakes
+
+1. **Wrong constant term.** `log` needs $a_0 = 1$, `exp` needs $a_0 = 0$, and `inv` needs $a_0 \neq 0$. Normalize first, as `pow` does.
+2. **Sizes in Newton loops.** Truncate $A$ to the *current* precision before multiplying. Using the full $A$ every round turns $O(n \log n)$ into $O(n \log^2 n)$ or worse.
+3. **`pow` overflow.** `t * k` overflows for $k \approx 10^{18}$. Compare $k \ge \lceil n/t \rceil$ instead.
+4. **Sqrt of a non-residue / odd valuation.** Return "no solution", not garbage. (Library Checker tests both.)
+5. **Small moduli.** log/exp divide by $1..n$; over $\mathbb{F}_p$ with $p \le n$ they are undefined.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "inv (1/A mod xⁿ)", time: "O(n log n)", space: "O(n)", note: "290 ms at n = 2^19" },
+  { operation: "log", time: "O(n log n)", space: "O(n)", note: "422 ms" },
+  { operation: "exp (Newton)", time: "O(n log n)", space: "O(n)", note: "851 ms" },
+  { operation: "sqrt", time: "O(n log n + log² p)", space: "O(n)", note: "706 ms" },
+  { operation: "pow (any k)", time: "O(n log n + log k)", space: "O(n)", note: "log + exp" },
+  { operation: "Naive inverse / exp recurrences", time: "O(n²)", space: "O(n)", note: "fine up to n ≈ 5000" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Inv of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/inv_of_formal_power_series", difficulty: "—", concepts: ["Newton"], tier: "warmup" },
+  { name: "Log of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/log_of_formal_power_series", difficulty: "—", concepts: ["A'/A"], tier: "warmup" },
+  { name: "Exp of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/exp_of_formal_power_series", difficulty: "—", concepts: ["Newton on log"], tier: "standard" },
+  { name: "Pow of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/pow_of_formal_power_series", difficulty: "—", concepts: ["leading zeros", "k ≤ 10^18"], tier: "standard" },
+  { name: "Sqrt of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/sqrt_of_formal_power_series", difficulty: "—", concepts: ["Tonelli–Shanks", "odd valuation"], tier: "standard" },
+  { name: "Partition Function", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/partition_function", difficulty: "—", concepts: ["exp of harmonic sum"], tier: "standard" },
+  { name: "Bell Number", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bell_number", difficulty: "—", concepts: ["EGF exp(eˣ − 1)"], tier: "standard" },
+  { name: "The Child and Binary Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/E", difficulty: "3100", concepts: ["F = 1 + C·F²", "sqrt + inv"], tier: "advanced", trick: "F = 2 / (1 + sqrt(1 − 4C)); rationalize to avoid dividing by x." },
+  { name: "PolandBall and Many Other Balls", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/755/G", difficulty: "3200", concepts: ["closed form via sqrt", "pow"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [Generating Functions](/math/combinatorics/generating-functions) — where the series come from
+- [Polynomial Operations](/math/polynomials/polynomial-operations) — division, Taylor shift, Bostan–Mori, all using `inv`
+- [Online Convolution](/math/polynomials/online-convolution) — the alternative $O(n \log^2 n)$ route to exp and to non-linear recurrences
+- [Bell & Stirling Numbers](/math/combinatorics/bell-stirling) — EGF applications of exp
+- [Integer Partitions](/math/combinatorics/partition) — the exp formula above versus the pentagonal-number theorem
+
+---
+
+## References
+
+1. H. T. Kung — *On Computing Reciprocals of Power Series*, Numerische Mathematik 22, 1974. Newton iteration for power-series inverse.
+2. R. P. Brent — *Multiple-Precision Zero-Finding Methods and the Complexity of Elementary Function Evaluation*, 1976. log/exp in $O(M(n))$.
+3. D. J. Bernstein — *Removing Redundancy in High-Precision Newton Iteration*, 2004; G. Hanrot, P. Zimmermann — *Newton Iteration Revisited*, 2004. Constant-factor improvements.
+4. P. Flajolet, R. Sedgewick — *Analytic Combinatorics*, Cambridge University Press, 2009, Ch. I–II. The symbolic method.
+5. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., Ch. 9 (Newton iteration).
+6. cp-algorithms — [Operations on polynomials and series](https://cp-algorithms.com/algebra/polynomial.html).

@@ -1,0 +1,237 @@
+---
+title: OR / AND / XOR Convolutions
+description: Bitwise convolutions in O(n 2ⁿ) — one principle (a transform that turns ⋆ into pointwise product), zeta/Möbius for OR and AND, Walsh–Hadamard for XOR, ring requirements, and a full CF 449D solution
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# OR / AND / XOR Convolutions
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "SOS DP", href: "/math/bitmask/sos-dp" },
+  { title: "Inclusion–Exclusion", href: "/math/combinatorics/inclusion-exclusion" },
+  { title: "FFT (the transform idea)", href: "/math/polynomials/fft" }
+]} />
+
+## Why This Topic Matters
+
+Ordinary convolution pairs indices by **addition**, $c_k = \sum_{i + j = k} a_i b_j$, and the FFT diagonalizes it. Replace $+$ by a bitwise operation:
+$$c_k = \sum_{i \,\circ\, j \,=\, k} a_i\, b_j, \qquad \circ \in \{\,\text{OR}, \text{AND}, \text{XOR}\,\}, \quad 0 \le i, j, k \lt 2^n .$$
+The naive cost is $4^n$. For each of the three operations there is a transform that makes the convolution pointwise, at a cost of $O(n 2^n)$. This is the subset analogue of "FFT, multiply, inverse FFT". It solves "count pairs or subsets whose OR/AND/XOR equals $k$" for $n \le 20$.
+
+---
+
+## Learning Objectives
+
+- State the one principle behind all three convolutions, and prove it for each
+- Implement the transforms dimension by dimension, and explain why that is correct
+- Know which algebraic structure each transform needs (monoid, group, division by 2)
+- Combine transforms with inclusion–exclusion on real problems
+
+---
+
+## The Principle
+
+Find an **invertible linear map** $T$ on $\mathbb{R}^{2^n}$ (or $\mathbb{F}_p^{2^n}$) with
+$$T(a \circledast b) = T(a) \cdot T(b) \quad (\text{pointwise}).$$
+Then $a \circledast b = T^{-1}(T a \cdot T b)$. For each operation, a family of "test functions" $\phi_S$ with $\phi_S(i \circ j) = \phi_S(i)\,\phi_S(j)$ gives $T(a)[S] = \sum_i a_i \phi_S(i)$:
+
+| Operation | $\phi_S(i)$ | Why it is multiplicative | $T$ |
+|---|---|---|---|
+| OR | $[\,i \subseteq S\,]$ | $i \mid j \subseteq S \iff i \subseteq S \wedge j \subseteq S$ | subset sum (zeta) |
+| AND | $[\,i \supseteq S\,]$ | $i \,\&\, j \supseteq S \iff i \supseteq S \wedge j \supseteq S$ | superset sum |
+| XOR | $(-1)^{\lvert i \,\&\, S\rvert}$ | parity of $\lvert(i \oplus j) \cap S\rvert$ $=$ parity sum | Walsh–Hadamard |
+
+<Callout type="theorem" title="Theorem">
+If $\phi_S(i \circ j) = \phi_S(i)\phi_S(j)$ for all $i, j, S$, then $T(a \circledast b)[S] = T(a)[S] \cdot T(b)[S]$.
+</Callout>
+
+<Callout type="proof">
+$T(a \circledast b)[S] = \sum_k \phi_S(k) \sum_{i \circ j = k} a_i b_j = \sum_{i,j} a_i b_j\, \phi_S(i \circ j) = \sum_{i,j} a_i\phi_S(i)\; b_j\phi_S(j) = T(a)[S]\,T(b)[S]$. $\square$
+</Callout>
+
+In the XOR row, $|(i \oplus j) \cap S| \equiv |i \cap S| + |j \cap S| \pmod 2$ because $\oplus$ is addition mod 2 in each coordinate. In representation-theory terms, the $\phi_S$ are the **characters** of the group $(\mathbb{Z}/2)^n$. The FFT is the same story for the cyclic group $\mathbb{Z}/N$.
+
+---
+
+## Computing the Transforms in $O(n 2^n)$
+
+All three transforms are **tensor products** of a $2 \times 2$ matrix, one per bit:
+$$\text{OR: } \begin{pmatrix}1 & 0\\ 1 & 1\end{pmatrix}, \qquad \text{AND: } \begin{pmatrix}1 & 1\\ 0 & 1\end{pmatrix}, \qquad \text{XOR: } \begin{pmatrix}1 & 1\\ 1 & -1\end{pmatrix}.$$
+Here the matrix acts on the pair (value at bit $=0$, value at bit $=1$). A tensor product $A^{\otimes n}$ is applied by applying $A$ along each coordinate in turn. This is **Yates' method** (1937, originally for factorial experiments). The cost is $n$ passes of $2^{n-1}$ pairs each.
+
+<Callout type="proof" title="Invariant for the OR-zeta loop">
+After processing bits $0..k-1$, `a[S]` $= \sum$ of original `a[T]` over all $T$ that agree with $S$ on bits $\ge k$ and satisfy $T \subseteq S$ on bits $\lt k$. Processing bit $k$ adds `a[S ^ bit]` into `a[S]` for every $S$ containing bit $k$. That extends "$\subseteq$" to bit $k$. After all $n$ bits, `a[S]` $= \sum_{T \subseteq S}$ `a[T]`. $\square$
+</Callout>
+
+The **inverses** are tensor products of the inverse $2 \times 2$ matrices:
+- OR/AND: $\begin{pmatrix}1 & 0\\ -1 & 1\end{pmatrix}$ — subtract instead of add. This is the **Möbius transform**, i.e. inclusion–exclusion $a[S] = \sum_{T \subseteq S}(-1)^{|S \setminus T|}\hat a[T]$.
+- XOR: $H^{-1} = \tfrac12 H$, so apply the same transform and divide by $2^n$ at the end.
+
+```cpp filename="bitconv.hpp"
+// Bitwise convolutions over any ring T (mint, ll, ...). a.size() == 2^n.
+
+// OR-zeta: a[S] <- sum_{T subset S} a[T].  Inverse (Mobius) subtracts.
+template <class T> void zeta_or(vector<T>& a, bool inverse) {
+    int N = a.size();
+    for (int len = 1; len < N; len *= 2)
+        for (int S = 0; S < N; S++)
+            if (S & len) { if (inverse) a[S] -= a[S ^ len]; else a[S] += a[S ^ len]; }
+}
+
+// AND-zeta: a[S] <- sum_{T superset S} a[T].
+template <class T> void zeta_and(vector<T>& a, bool inverse) {
+    int N = a.size();
+    for (int len = 1; len < N; len *= 2)
+        for (int S = 0; S < N; S++)
+            if (!(S & len)) { if (inverse) a[S] -= a[S | len]; else a[S] += a[S | len]; }
+}
+```
+
+```cpp filename="bitconv.hpp"
+// Walsh-Hadamard: a[S] <- sum_T (-1)^{|S & T|} a[T].  Inverse divides by N.
+template <class T> void walsh_hadamard(vector<T>& a, bool inverse) {
+    int N = a.size();
+    for (int len = 1; len < N; len *= 2)
+        for (int i = 0; i < N; i += 2 * len)
+            for (int j = i; j < i + len; j++) {
+                T u = a[j], v = a[j + len];
+                a[j] = u + v;
+                a[j + len] = u - v;
+            }
+    if (inverse) {
+        T invN = T(1) / T(N);                        // T must support division by N (odd modulus)
+        for (T& x : a) x *= invN;
+    }
+}
+```
+
+```cpp filename="bitconv.hpp"
+enum class BitOp { OR, AND, XOR };
+template <class T> vector<T> bitwise_convolution(vector<T> a, vector<T> b, BitOp op) {
+    auto tr = [&](vector<T>& v, bool inv) {
+        if (op == BitOp::OR) zeta_or(v, inv);
+        else if (op == BitOp::AND) zeta_and(v, inv);
+        else walsh_hadamard(v, inv);
+    };
+    tr(a, false); tr(b, false);
+    for (size_t i = 0; i < a.size(); i++) a[i] *= b[i];
+    tr(a, true);
+    return a;
+}
+```
+
+Every routine is templated on the value type. The test suite runs them with `mint` against $O(4^n)$ brute force for $n \le 9$, and runs XOR with `long long` using exact integer division.
+
+---
+
+## What Algebra Does Each Transform Need?
+
+| Transform | Needs | Works over |
+|---|---|---|
+| zeta (forward only) | commutative **monoid** ($+$ associative) | sums, but also **max**, **min**, **gcd**, OR of bitsets… |
+| Möbius (inverse zeta) | abelian **group** (subtraction) | $\mathbb{Z}$, $\mathbb{Z}/m$ for **any** $m$, incl. $2^{64}$ |
+| Walsh–Hadamard inverse | division by $2^n$ | $\mathbb{Q}$, $\mathbb{F}_p$ ($p$ odd); over $\mathbb{Z}$ exact division works |
+
+Two practical consequences:
+
+- "For each $S$, the maximum of $a[T]$ over $T \subseteq S$" is a zeta transform with $\max$ in place of $+$. This is the SOS DP of CF 1208F and similar problems. There is no inverse, and none is needed.
+- XOR convolution **modulo $2^{64}$** or modulo an even number cannot divide by $2^n$. Either compute over $\mathbb{Z}$ with enough headroom, or use CRT over odd primes.
+
+---
+
+## Application: Subsets with AND = 0 (CF 449D)
+
+**Problem**: count non-empty subsets of an array ($n \le 10^6$, values below $2^{20}$) whose AND is $0$.
+
+1. $f[S]$ = the number of elements $x$ with $x \supseteq S$: an AND-zeta (superset sum) of the frequency array.
+2. A subset's AND contains $S$ iff **every** element contains $S$. So the number of non-empty subsets whose AND $\supseteq S$ is $2^{f[S]} - 1$.
+3. Möbius in the superset direction turns "AND $\supseteq S$" into "AND $= S$". Read off $S = 0$.
+
+```cpp filename="and_zero.hpp"
+// CF 449D: number of non-empty subsets (by index) of a with bitwise AND == 0, values < 2^B.
+// f[S] = #elements that are supersets of S (AND-zeta). Subsets whose AND contains S: 2^f[S] - 1.
+// g[S] = #subsets whose AND contains S  ->  Mobius (AND direction) gives #subsets with AND == S.
+mint count_and_zero_subsets(const vector<int>& a, int B) {
+    vector<mint> f(1 << B);
+    for (int x : a) f[x] += 1;
+    zeta_and(f, false);
+    vector<mint> pw2(a.size() + 1, 1);
+    for (size_t i = 1; i <= a.size(); i++) pw2[i] = pw2[i - 1] * 2;
+    for (mint& v : f) v = pw2[v.v] - 1;
+    zeta_and(f, true);
+    return f[0];
+}
+```
+
+The test suite checks this against brute force and against the problem's three samples (answers 0, 10, 53). The cost is $O(B\, 2^B + n)$ for $B = 20$.
+
+---
+
+## Other Patterns
+
+- **Count pairs with $a_i \,\&\, a_j = 0$**: AND-convolve the frequency array with itself and read index $0$. Equivalently, for each $x$ count the elements that are subsets of $\overline{x}$ (CF 165E).
+- **OR of exactly $k$**: raise to a power in the transformed domain. $\hat c = \hat a^k$ pointwise, then one inverse. The $k$-fold convolution costs the same as a single one.
+- **GCD / LCM convolution**: the same principle with "divides" in place of "subset of". Use Dirichlet-style zeta over multiples or divisors, in $O(n \log \log n)$. See [GCD & LCM Convolution](/math/advanced-number-theory/gcd-convolution).
+- **Disjoint union** ($i \,\&\, j = 0$ *and* $i \mid j = k$): the OR transform cannot enforce disjointness by itself. That needs the **ranked** version, [subset convolution](/math/polynomials/subset-convolution).
+
+---
+
+## Common Mistakes
+
+1. **Wrong direction for AND.** AND uses *superset* sums. Using subset sums computes OR.
+2. **Dividing by $2^n$ in XOR over an even modulus.** The division is impossible; see the table above.
+3. **Array size not a power of two.** Pad to $2^n$; the transforms index by bits.
+4. **Overflow in counts.** $(\text{frequency sum})^2$ can exceed 64 bits for $2^{20}$ entries of $10^6$. Work mod $p$ when the problem allows.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Zeta / Möbius (OR or AND)", time: "O(n 2ⁿ)", space: "O(2ⁿ)" },
+  { operation: "Walsh–Hadamard", time: "O(n 2ⁿ)", space: "O(2ⁿ)" },
+  { operation: "Any bitwise convolution", time: "O(n 2ⁿ)", space: "O(2ⁿ)", note: "3 transforms + pointwise" },
+  { operation: "k-fold bitwise power", time: "O(n 2ⁿ + 2ⁿ log k)", space: "O(2ⁿ)" },
+  { operation: "Naive", time: "O(4ⁿ)", space: "O(2ⁿ)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Bitwise And Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bitwise_and_convolution", difficulty: "—", concepts: ["superset zeta"], tier: "warmup" },
+  { name: "Bitwise Xor Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bitwise_xor_convolution", difficulty: "—", concepts: ["Walsh–Hadamard"], tier: "warmup" },
+  { name: "Compatible Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/165/E", difficulty: "2200", concepts: ["a & b = 0", "SOS with witness"], tier: "standard" },
+  { name: "Jzzhu and Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/449/D", difficulty: "2400", concepts: ["superset zeta", "2^f − 1", "Möbius"], tier: "standard" },
+  { name: "Bits And Pieces", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1208/F", difficulty: "2600", concepts: ["zeta over a non-sum monoid"], tier: "advanced", trick: "Keep the two largest indices per superset instead of a sum." },
+  { name: "Xor Spanning Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1218/D", difficulty: "2400", concepts: ["XOR convolution of ≤ 42 cycles", "FWHT"], tier: "advanced" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["subset conv + XOR conv + AND conv"], tier: "killer", why: "Uses all three transforms and subset convolution in one problem." },
+]} />
+
+---
+
+## Related Topics
+
+- [SOS DP](/math/bitmask/sos-dp) — the zeta transform as a DP
+- [Fast Walsh–Hadamard Transform](/math/polynomials/fwht) — XOR in depth, including base-$k$ generalizations
+- [Subset Convolution](/math/polynomials/subset-convolution) — disjoint unions via ranked zeta
+- [GCD & LCM Convolution](/math/advanced-number-theory/gcd-convolution) — the divisor-lattice analogue
+- [Inclusion–Exclusion](/math/combinatorics/inclusion-exclusion) — Möbius on the subset lattice *is* inclusion–exclusion
+
+---
+
+## References
+
+1. F. Yates — *The Design and Analysis of Factorial Experiments*, Imperial Bureau of Soil Science, 1937. The dimension-by-dimension method.
+2. G.-C. Rota — *On the Foundations of Combinatorial Theory I: Theory of Möbius Functions*, Z. Wahrscheinlichkeitstheorie 2, 1964. Zeta/Möbius on posets.
+3. A. Björklund, T. Husfeldt, P. Kaski, M. Koivisto — *Fourier Meets Möbius: Fast Subset Convolution*, STOC 2007.
+4. Codeforces blog — *SOS Dynamic Programming* by usaxena95 (2016), the canonical CP tutorial on subset-sum transforms.

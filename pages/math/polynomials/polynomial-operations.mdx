@@ -1,0 +1,296 @@
+---
+title: Polynomial Operations
+description: Fast division with remainder via reversal, Taylor shift, Stirling numbers by doubling, Bostan–Mori for the N-th term of a linear recurrence, polynomial GCD and root counting over F_p
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Polynomial Operations
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Formal Power Series", href: "/math/polynomials/formal-power-series" },
+  { title: "Polynomial Basics", href: "/math/polynomials/polynomial-basics" },
+  { title: "Linear Recurrences", href: "/math/linear-algebra/linear-recurrences" }
+]} />
+
+## Why This Topic Matters
+
+Once you have a fast power-series inverse, a whole toolbox of polynomial algorithms drops to $O(n \log n)$ or $O(n \log n \log N)$. This page covers the ones that keep coming up in contests:
+
+- **division with remainder**: the engine of multipoint evaluation and of $x^N \bmod Q$;
+- **Taylor shift** $A(x) \mapsto A(x + c)$: Stirling numbers, shifting sample points;
+- **Bostan–Mori**: the $N$-th term of a linear recurrence with $N = 10^{18}$, in a dozen lines;
+- **GCD and root counting** over $\mathbb{F}_p$.
+
+All code builds on `poly`, `inv` and `multiply` from the [Formal Power Series](/math/polynomials/formal-power-series) and [NTT](/math/polynomials/ntt) pages.
+
+---
+
+## Learning Objectives
+
+- Derive fast division from the reversal identity $x^n A(1/x)$
+- Turn Taylor shift into a single convolution with factorial weights
+- Understand *why* Bostan–Mori works: the even/odd part trick
+- Use polynomial GCD for square-freeness and root counting
+
+---
+
+## Fast Division with Remainder
+
+Let $\deg A = n - 1$, $\deg B = m - 1$, and define the **reversal** $\text{rev}_k(P) = x^{k} P(1/x)$, which reverses the coefficient list of a degree-$k$ polynomial. From $A = QB + R$, with $\deg Q = n - m$ and $\deg R \lt m - 1$, substitute $x \to 1/x$ and multiply by $x^{n-1}$:
+$$\text{rev}_{n-1}(A) = \text{rev}_{n-m}(Q)\cdot\text{rev}_{m-1}(B) + x^{\,n-m+1}\,\text{rev}_{m-2}(R).$$
+The remainder term vanishes modulo $x^{n-m+1}$. The constant term of $\text{rev}(B)$ is $\text{lc}(B) \neq 0$, so it is invertible as a power series:
+$$\boxed{\text{rev}(Q) \equiv \text{rev}(A) \cdot \text{rev}(B)^{-1} \pmod{x^{\,n-m+1}}}$$
+Then $R = A - BQ$, computed only modulo $x^{m-1}$. Total cost: one inverse and two products, $O(n \log n)$.
+
+```cpp filename="ops.hpp"
+// Polynomial operations built on fps.hpp.
+
+void normalize(poly& a) { while (!a.empty() && a.back() == 0) a.pop_back(); }
+
+// a = q*b + r with deg r < deg b. b must be nonzero (normalized, b.back() != 0).
+pair<poly, poly> divmod(poly a, poly b) {
+    normalize(a); normalize(b);
+    assert(!b.empty());
+    int n = a.size(), m = b.size();
+    if (n < m) return {{}, a};
+    int k = n - m + 1;                               // number of quotient coefficients
+    poly ra(a.rbegin(), a.rend()), rb(b.rbegin(), b.rend());
+    poly rq = trunc(multiply(trunc(ra, k), inv(rb, k)), k);
+    poly q(rq.rbegin(), rq.rend());
+    poly bq = multiply(b, q);
+    poly r(m - 1);
+    for (int i = 0; i < m - 1; i++) r[i] = a[i] - bq[i];
+    normalize(r);
+    return {q, r};
+}
+```
+
+Measured: dividing a degree-$2^{19}$ polynomial by a degree-$2^{18}$ one takes **≈ 400 ms**.
+
+---
+
+## Taylor Shift
+
+Expanding with the binomial theorem:
+$$A(x + c) = \sum_i a_i \sum_{k \le i} \binom{i}{k} c^{\,i-k} x^k \;\;\Longrightarrow\;\; k!\, b_k = \sum_{i \ge k} (a_i\, i!) \cdot \frac{c^{\,i-k}}{(i-k)!}.$$
+This is a **correlation** between $u_i = a_i\, i!$ and $v_j = c^j / j!$. Reverse $u$ and it becomes one convolution.
+
+```cpp filename="ops.hpp"
+// Coefficients of A(x + c), O(n log n).
+poly taylor_shift(const poly& a, mint c) {
+    int n = a.size();
+    if (n == 0) return {};
+    vector<mint> fact(n), ifact(n);
+    fact[0] = 1;
+    for (int i = 1; i < n; i++) fact[i] = fact[i - 1] * mint(i);
+    ifact[n - 1] = fact[n - 1].inv();
+    for (int i = n - 1; i > 0; i--) ifact[i - 1] = ifact[i] * mint(i);
+    // b_k = (1/k!) sum_{i>=k} a_i i! c^{i-k}/(i-k)!   -> correlation, done as a convolution
+    poly p(n), q(n);
+    mint cp = 1;
+    for (int i = 0; i < n; i++) {
+        p[n - 1 - i] = a[i] * fact[i];               // reversed
+        q[i] = cp * ifact[i];
+        cp *= c;
+    }
+    poly r = multiply(p, q);
+    poly res(n);
+    for (int k = 0; k < n; k++) res[k] = r[n - 1 - k] * ifact[k];
+    return res;
+}
+```
+
+Measured: ≈ 93 ms for $n = 2^{19}$.
+
+### Application: Stirling Numbers of the First Kind by Doubling
+
+The rising factorial $R_n(x) = x(x+1)\cdots(x+n-1) = \sum_k {n \brack k} x^k$ generates the unsigned Stirling numbers of the first kind. The key identity is
+$$R_{2m}(x) = R_m(x) \cdot R_m(x + m),$$
+because the second half of the factors are the first half shifted by $m$. Computing $R_n$ from $R_{\lfloor n/2 \rfloor}$ costs one Taylor shift and one product, $O(n \log n)$. The halving series sums to $O(n \log n)$ total. That is faster than the generic $O(n \log^2 n)$ [product of many polynomials](/math/polynomials/ntt#pattern-product-of-many-polynomials).
+
+```cpp filename="ops.hpp"
+// Coefficients of the rising factorial x(x+1)...(x+n-1) = sum_k c(n,k) x^k  (unsigned Stirling
+// numbers of the first kind), by doubling: R_{2m}(x) = R_m(x) * R_m(x + m).  O(n log n).
+poly rising_factorial(int n) {
+    if (n == 0) return {1};
+    poly r = rising_factorial(n / 2);
+    r = multiply(r, taylor_shift(r, mint(n / 2)));   // R_{2m}
+    if (n & 1) r = multiply(r, poly{mint(n - 1), 1}); // times (x + n - 1)
+    return r;
+}
+```
+
+Checked against the recurrence ${n \brack k} = {n-1 \brack k-1} + (n-1){n-1 \brack k}$ for all $n \le 300$. $n = 2^{18}$ takes ≈ 148 ms.
+
+---
+
+## Bostan–Mori: N-th Coefficient of P/Q
+
+Every linear recurrence $a_i = \sum_{j=1}^{d} c_j a_{i-j}$ has a rational generating function
+$$\sum_i a_i x^i = \frac{P(x)}{Q(x)}, \qquad Q(x) = 1 - c_1 x - \cdots - c_d x^d, \qquad P = (A \cdot Q) \bmod x^d .$$
+So "find $a_N$" means "find the $N$-th coefficient of $P/Q$".
+
+**The trick** (Bostan & Mori, 2021). Multiply top and bottom by $Q(-x)$:
+$$\frac{P(x)}{Q(x)} = \frac{P(x)Q(-x)}{Q(x)Q(-x)} .$$
+The denominator $Q(x)Q(-x)$ is **even**: it is unchanged by $x \to -x$, so it equals $V(x^2)$ for some $V$. Split the numerator by parity, $P(x)Q(-x) = U_0(x^2) + x\,U_1(x^2)$. Then
+$$\frac{P}{Q} = \frac{U_0(x^2)}{V(x^2)} + x\,\frac{U_1(x^2)}{V(x^2)} .$$
+The first part has only even powers and the second only odd ones. Therefore
+$$[x^N]\frac{P}{Q} = [x^{\lfloor N/2 \rfloor}]\, \frac{U_{N \bmod 2}(x)}{V(x)} .$$
+$N$ halves, and the degrees stay at most $d$. After $\log_2 N$ rounds $N = 0$, and the answer is $P(0)/Q(0)$.
+
+```cpp filename="ops.hpp"
+// [x^N] P(x)/Q(x), deg P < deg Q, Q(0) != 0. Bostan-Mori, O(M(d) log N).
+mint bostan_mori(poly P, poly Q, u64 N) {
+    while (N > 0) {
+        poly Qm = Q;                                 // Q(-x)
+        for (size_t i = 1; i < Qm.size(); i += 2) Qm[i] = -Qm[i];
+        poly U = multiply(P, Qm), V = multiply(Q, Qm);
+        P.clear(); Q.clear();
+        for (size_t i = N & 1; i < U.size(); i += 2) P.push_back(U[i]);
+        for (size_t i = 0; i < V.size(); i += 2) Q.push_back(V[i]);
+        N >>= 1;
+    }
+    return P.empty() ? mint(0) : P[0] / Q[0];
+}
+
+// N-th term (0-indexed) of a_i = sum_{j=1..d} c_j a_{i-j}, given a_0..a_{d-1}.
+mint linear_recurrence_kth(const poly& init, const poly& c, u64 N) {
+    int d = c.size();
+    poly Q(d + 1);
+    Q[0] = 1;
+    for (int j = 1; j <= d; j++) Q[j] = -c[j - 1];
+    poly P = trunc(multiply(trunc(init, d), Q), d);  // P = A*Q mod x^d
+    return bostan_mori(P, Q, N);
+}
+```
+
+| Method | Cost for $N$-th term, order $d$ |
+|---|---|
+| [Matrix exponentiation](/math/linear-algebra/matrix-exponentiation) | $O(d^3 \log N)$ |
+| [Kitamasa](/math/linear-algebra/kitamasa) ($x^N \bmod$ char. poly) | $O(d^2 \log N)$ naive; $O(d \log d \log N)$ with fast division |
+| **Bostan–Mori** | $O(d \log d \log N)$, about 2 products per round, no division |
+
+Measured with $N = 10^{18}$: $d = 1000$ takes ≈ 10 ms and $d = 2^{16}$ takes ≈ 1.46 s. The test suite checks it against direct iteration, and checks the Fibonacci identity $F_{2n} = F_n(2F_{n+1} - F_n)$ at $n = 10^{18}$.
+
+<Callout type="tip" title="Pair it with Berlekamp–Massey">
+If a problem's answer is "some linear recurrence of unknown order $d$", compute the first $2d$ terms by brute force, recover $Q$ with [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey), and jump to $N$ with Bostan–Mori.
+</Callout>
+
+---
+
+## GCD and Root Counting
+
+The Euclidean algorithm works in $F[x]$ exactly as in $\mathbb{Z}$, because $F[x]$ has division with remainder. With fast `divmod`, each step costs $O(M(n))$. A pathological input can take $\Theta(n)$ steps, so the worst case is $O(n\, M(n))$. The **half-GCD** algorithm (Knuth 1970, Schönhage 1971; see Thull–Yap 1990 for a correct presentation) brings this down to $O(M(n) \log n)$, but is rarely needed in contests.
+
+**Uses**:
+- **Square-free test**: $A$ has a repeated root iff $\gcd(A, A') \neq 1$.
+- **Common roots** of two polynomials: $\gcd(A, B)$.
+- **Counting distinct roots in $\mathbb{F}_p$**: $x^p - x = \prod_{c \in \mathbb{F}_p}(x - c)$, so the number of distinct roots of $A$ is $\deg \gcd(A,\; x^p - x)$. We never build the degree-$p$ polynomial: compute $x^p \bmod A$ by binary exponentiation, subtract $x$, then take the gcd.
+
+```cpp filename="ops.hpp"
+// Monic gcd by the Euclidean algorithm: O(n * M(n)) worst case; fine for n <= ~5000.
+poly poly_gcd(poly a, poly b) {
+    normalize(a); normalize(b);
+    while (!b.empty()) {
+        poly r = divmod(a, b).second;
+        a = b; b = r;
+    }
+    if (!a.empty()) { mint lc = a.back().inv(); for (mint& x : a) x *= lc; }
+    return a;
+}
+
+// A^e mod M by binary exponentiation (each step one multiply + one divmod).
+poly powmod(poly a, u64 e, const poly& M) {
+    poly r = {1};
+    a = divmod(a, M).second;
+    for (; e; e >>= 1) {
+        if (e & 1) r = divmod(multiply(r, a), M).second;
+        a = divmod(multiply(a, a), M).second;
+    }
+    return r;
+}
+
+// Number of distinct roots of A in F_p:  deg gcd(A, x^p - x)  (x^p - x = product of all (x - c)).
+int count_distinct_roots(poly A) {
+    normalize(A);
+    assert(!A.empty());
+    poly xp = powmod(poly{0, 1}, mint::mod, A);      // x^p mod A
+    xp.resize(max<size_t>(xp.size(), 2));
+    xp[1] -= 1;                                      // x^p - x  (mod A)
+    return (int)poly_gcd(A, xp).size() - 1;
+}
+```
+
+This is the first step of the Cantor–Zassenhaus root-finding algorithm. After it, splitting $\gcd(A, x^p - x)$ with random $\gcd(\cdot, (x+r)^{(p-1)/2} - 1)$ separates the roots (Library Checker: *Polynomial Root Finding*).
+
+---
+
+## Beyond: Composition
+
+$A(B(x)) \bmod x^n$ is the hardest of the "basic" operations. Brent–Kung (1978) gave $O((n \log n)^{3/2})$ by a baby-step/giant-step on $B^i$. In 2024 **Kinoshita and Li** gave the first $O(n \log^2 n)$ algorithm, built on the same "multiply by $Q(-x)$" trick as Bostan–Mori and applied to bivariate series. In contests, composition usually appears in a special form ($B = $ linear, or $B = e^x - 1$) that reduces to Taylor shift or to a convolution.
+
+---
+
+## Common Mistakes
+
+1. **Unnormalized divisor.** A trailing zero makes `lc(B) = 0` and `inv` fails. Always `normalize`.
+2. **`deg A < deg B` in divmod.** The quotient is $0$; handle this before reversing.
+3. **Bostan–Mori parity.** Take the **odd** coefficients of $P(x)Q(-x)$ when $N$ is odd, and the even ones otherwise. The denominator always keeps the even part.
+4. **Taylor shift with $n \ge p$.** The factorials vanish mod $p$; the method needs $n \lt p$.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "divmod (deg n by deg m)", time: "O(n log n)", space: "O(n)", note: "≈ 400 ms for 2^19 / 2^18" },
+  { operation: "Taylor shift A(x + c)", time: "O(n log n)", space: "O(n)", note: "≈ 93 ms for 2^19" },
+  { operation: "Rising factorial / Stirling 1st kind", time: "O(n log n)", space: "O(n)", note: "≈ 148 ms for 2^18" },
+  { operation: "Bostan–Mori, order d, index N", time: "O(d log d log N)", space: "O(d)" },
+  { operation: "Euclidean GCD", time: "O(n · M(n)) worst", space: "O(n)", note: "half-GCD: O(M(n) log n)" },
+  { operation: "Distinct roots in F_p", time: "O(M(n) log p + gcd)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Division of Polynomials", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/division_of_polynomials", difficulty: "—", concepts: ["reversal + inv"], tier: "warmup" },
+  { name: "Polynomial Taylor Shift", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/polynomial_taylor_shift", difficulty: "—", concepts: ["factorial weights"], tier: "warmup" },
+  { name: "Stirling Number of the First Kind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/stirling_number_of_the_first_kind", difficulty: "—", concepts: ["doubling with shift"], tier: "standard" },
+  { name: "K-th Term of Linearly Recurrent Sequence", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence", difficulty: "—", concepts: ["Bostan–Mori"], tier: "standard" },
+  { name: "Find Linear Recurrence", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/find_linear_recurrence", difficulty: "—", concepts: ["Berlekamp–Massey"], tier: "standard", why: "The natural partner of Bostan–Mori." },
+  { name: "Inv of Polynomials", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/inv_of_polynomials", difficulty: "—", concepts: ["extended Euclid in F[x]"], tier: "advanced" },
+  { name: "Polynomial Root Finding", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/polynomial_root_finding", difficulty: "—", concepts: ["gcd with x^p − x", "Cantor–Zassenhaus"], tier: "advanced" },
+  { name: "Composition of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/composition_of_formal_power_series", difficulty: "—", concepts: ["Kinoshita–Li"], tier: "legendary" },
+]} />
+
+---
+
+## Related Topics
+
+- [Formal Power Series](/math/polynomials/formal-power-series) — `inv`, used by `divmod`
+- [Multipoint Evaluation](/math/polynomials/multipoint-eval) — repeated `divmod` down a tree
+- [Kitamasa](/math/linear-algebra/kitamasa) — the $x^N \bmod Q$ view of the same problem
+- [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) — find $Q$ from terms
+- [Bell & Stirling Numbers](/math/combinatorics/bell-stirling) — combinatorics of ${n \brack k}$
+
+---
+
+## References
+
+1. A. Bostan, R. Mori — *A Simple and Fast Algorithm for Computing the N-th Term of a Linearly Recurrent Sequence*, SIAM Symposium on Simplicity in Algorithms (SOSA), 2021.
+2. Y. Kinoshita, B. Li — *Power Series Composition in Near-Linear Time*, FOCS 2024 (arXiv:2404.05177).
+3. R. P. Brent, H. T. Kung — *Fast Algorithms for Manipulating Formal Power Series*, J. ACM 25(4), 1978.
+4. K. Thull, C. Yap — *A Unified Approach to HGCD Algorithms for Polynomials and Integers*, 1990.
+5. D. G. Cantor, H. Zassenhaus — *A New Algorithm for Factoring Polynomials over Finite Fields*, Math. Comp. 36(154), 1981.
+6. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., Ch. 9 (division), Ch. 11 (fast Euclid), Ch. 14 (factoring).

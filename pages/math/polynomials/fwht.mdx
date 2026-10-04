@@ -1,0 +1,234 @@
+---
+title: Fast Walsh–Hadamard Transform
+description: The Fourier transform of the hypercube — Hadamard matrices, orthogonality, exact integer XOR convolution, the CF 662C reduction, powers and random walks, and the base-k generalization with k-th roots of unity
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Fast Walsh–Hadamard Transform
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[
+  { title: "OR / AND / XOR Convolutions", href: "/math/polynomials/or-and-xor-conv" },
+  { title: "Linear Algebra over GF(2)", href: "/math/linear-algebra/gf2" },
+  { title: "NTT", href: "/math/polynomials/ntt" }
+]} />
+
+## Why This Topic Matters
+
+The [OR/AND/XOR page](/math/polynomials/or-and-xor-conv) showed that the Walsh–Hadamard transform (WHT) turns XOR convolution into a pointwise product. This page treats the WHT as what it really is: **the Fourier transform of the group $(\mathbb{Z}/2)^n$**. It also shows how that viewpoint solves problems that do not look like convolutions at first: minimizing over all row-flip patterns, the $k$-th power of "XOR with a random element", and digit-wise addition modulo $k$ in base $k$.
+
+**Contest relevance**: Codeforces 2400–3400 problems with XOR over $n \le 20$ bits, Nim-like counting, "choose one from each group, XOR equals $x$".
+
+---
+
+## Learning Objectives
+
+- Write the Hadamard matrix explicitly and prove $H^2 = 2^n I$
+- Perform exact XOR convolution over $\mathbb{Z}$ without modular inverses
+- Recognize "$\min_R \sum_x \text{cnt}[x]\, g[x \oplus R]$" as one XOR convolution
+- Generalize to base $k$ using $k$-th roots of unity
+
+---
+
+## The Hadamard Matrix
+
+$$H_1 = \begin{pmatrix} 1 & 1 \\ 1 & -1 \end{pmatrix}, \qquad H_n = H_1^{\otimes n}, \qquad (H_n)_{S,i} = (-1)^{\lvert S \cap i\rvert} = (-1)^{\text{popcount}(S \,\&\, i)} .$$
+Row $S$ is the **character** $\chi_S(i) = (-1)^{|S \cap i|}$ of the group $(\mathbb{Z}/2)^n$. Characters are multiplicative: $\chi_S(i \oplus j) = \chi_S(i)\chi_S(j)$. That property is the whole convolution theorem.
+
+<Callout type="theorem" title="Theorem (orthogonality)">
+$H_n^2 = 2^n I$. Equivalently, $\sum_{S} \chi_S(i)\chi_S(j) = 2^n\,[i = j]$.
+</Callout>
+
+<Callout type="proof">
+$\chi_S(i)\chi_S(j) = \chi_S(i \oplus j)$. If $d = i \oplus j \neq 0$, pick a bit $b \in d$. Pairing each $S$ with $S \oplus \{b\}$ flips the sign of $\chi_S(d)$, so the sum is $0$. If $d = 0$, every term is $1$. $\square$
+</Callout>
+
+Consequences:
+
+- **Inverse = forward / $2^n$.** One routine serves both directions.
+- **Parseval**: $\sum_S \hat a_S^2 = 2^n \sum_i a_i^2$, since $H/\sqrt{2^n}$ is orthogonal.
+- **The FWHT is Cooley–Tukey for $(\mathbb{Z}/2)^n$.** It has the same butterfly as the FFT, but every twiddle factor is $\pm 1$, so there are no multiplications at all.
+
+---
+
+## Exact Integer Arithmetic
+
+Because $H^2 = N I$ with $N = 2^n$, the XOR convolution over $\mathbb{Z}$ is $c = H(Ha \cdot Hb)/N$. Every true $c_k$ is an integer, so the final division is **exact**. No modular inverse is needed, and it works even when the problem's modulus is even. The only constraint is overflow: intermediate values reach $N \cdot \max|\hat a| \cdot \max|\hat b|$.
+
+```cpp filename="fwht.hpp"
+// Unnormalized Walsh-Hadamard transform over the integers: a <- H a, with H^2 = N * I.
+void fwht(vector<ll>& a) {
+    int N = a.size();
+    for (int len = 1; len < N; len *= 2)
+        for (int i = 0; i < N; i += 2 * len)
+            for (int j = i; j < i + len; j++) {
+                ll u = a[j], v = a[j + len];
+                a[j] = u + v, a[j + len] = u - v;
+            }
+}
+
+// Exact XOR convolution over Z: c = H(Ha . Hb) / N. Values must fit: |c| * N < 2^63.
+vector<ll> xor_convolution_exact(vector<ll> a, vector<ll> b) {
+    fwht(a); fwht(b);
+    for (size_t i = 0; i < a.size(); i++) a[i] *= b[i];
+    fwht(a);
+    for (ll& x : a) x /= (ll)a.size();               // exact: the true result is an integer
+    return a;
+}
+```
+
+---
+
+## Application: Binary Table (CF 662C)
+
+**Problem.** An $n \times m$ 0/1 table ($n \le 20$, $m \le 10^5$). You may flip any rows and any columns. Minimize the number of ones.
+
+**Reduction.**
+
+1. Fix the set $R$ of flipped rows (a bitmask). Each column now acts independently: a column with bitmask $x$ has $\text{pop}(x \oplus R)$ ones, and we flip it iff that exceeds $n/2$. So its cost is $g(x \oplus R)$ with $g(y) = \min(\text{pop}(y),\, n - \text{pop}(y))$.
+2. Group columns by mask: $\text{cnt}[x]$ = the number of columns equal to $x$. Then
+$$\text{Total}(R) = \sum_x \text{cnt}[x]\; g(x \oplus R) = (\text{cnt} \circledast_{\oplus} g)[R] ,$$
+which is an XOR convolution evaluated **at every $R$ simultaneously**.
+3. The answer is $\min_R \text{Total}(R)$.
+
+The cost is $O(n 2^n + nm)$ instead of $O(2^n \cdot m)$.
+
+```cpp filename="fwht.hpp"
+// CF 662C: n <= 20 rows, m <= 1e5 columns. Flipping any rows/columns, minimize the number of 1s.
+// Fix the set R of flipped rows. A column with bitmask x then has popcount(x ^ R) ones, and
+// flipping it is optimal iff that exceeds n/2.  Total(R) = sum_x cnt[x] * g[x ^ R]
+// with g[y] = min(pop(y), n - pop(y)): an XOR convolution evaluated at every R at once.
+ll binary_table(int n, const vector<string>& rows) {
+    int m = rows[0].size(), N = 1 << n;
+    vector<ll> cnt(N), g(N);
+    for (int c = 0; c < m; c++) {
+        int x = 0;
+        for (int r = 0; r < n; r++) x |= (rows[r][c] - '0') << r;
+        cnt[x]++;
+    }
+    for (int y = 0; y < N; y++) g[y] = min(__builtin_popcount(y), n - __builtin_popcount(y));
+    vector<ll> total = xor_convolution_exact(cnt, g);  // total[R] = sum_x cnt[x] g[x ^ R]
+    return *min_element(total.begin(), total.end());
+}
+```
+
+Checked against brute force on 500 random tables and against the official sample. The maximum size ($20 \times 10^5$) runs in **67 ms**.
+
+<Callout type="tip" title="Spotting the pattern">
+Whenever an answer has the form $\min_R / \max_R / \forall R: \sum_x F(x)\, G(x \oplus R)$, it is one XOR convolution. The same holds with $\mid$ or $\&$ in place of $\oplus$, using zeta transforms instead.
+</Callout>
+
+---
+
+## Powers and Random Walks
+
+**Choose one from each of $k$ identical groups.** If $f[x]$ is the number of ways one group yields $x$, then $k$ independent groups yield XOR $x$ in $(f^{\circledast k})[x]$ ways. In the transformed domain this is $\hat f_S^{\,k}$ pointwise: $O(n 2^n + 2^n \log k)$ for any $k$, even $10^{18}$.
+
+**Random walk on the hypercube.** "Repeat $t$ times: XOR the state with a random $r \sim p$" is the linear operator $v \mapsto v \circledast p$. The WHT diagonalizes it, with eigenvalues $\hat p_S$. So the distribution after $t$ steps is $H\big((\hat p)^t \cdot \hat v\big)/N$. This is the hypercube case of the general fact that random walks on abelian groups are diagonalized by the group's characters (Diaconis, *Group Representations in Probability and Statistics*, Ch. 3).
+
+**Few distinct transformed values (CF 1119H Triple).** Here each of $n$ groups contributes $x\cdot[a_i] + y\cdot[b_i] + z\cdot[c_i]$. After XOR-shifting by $a_i$, the transform at $S$ takes only the 4 values $x \pm y \pm z$. So $\hat F_S = \prod_i(\ldots)$ only depends on **how many** groups give each sign pattern. Those 4 counts come from a few auxiliary transforms by solving a $4 \times 4$ linear system per $S$. The key insight is to count the sign patterns rather than multiply $n$ transforms.
+
+---
+
+## Generalization: Base-$k$ Digit-wise Addition
+
+Replace $(\mathbb{Z}/2)^n$ by $(\mathbb{Z}/k)^d$: indices are $d$-digit base-$k$ numbers, and $i \oplus_k j$ adds digits mod $k$ without carry. The characters become
+$$\chi_S(i) = \omega^{\langle S, i \rangle} = \omega^{\sum_t S_t i_t}, \qquad \omega = \text{a primitive } k\text{-th root of unity}.$$
+The transform applies a length-$k$ DFT along each digit (Yates' method again). The inverse uses $\omega^{-1}$ and divides by $k^d$. Over $\mathbb{F}_p$ this needs $k \mid p - 1$. For example $k = 3$ works modulo $10^9 + 9$ but **not** modulo $998244353$, since $998244352 = 2^{23} \cdot 7 \cdot 17$.
+
+```cpp filename="kary.hpp"
+// Digit-wise addition mod k ("k-ary XOR") convolution of arrays of size k^d.
+// M must be a prime field with k | (M::mod - 1).  O(k^2 d k^d) with naive length-k DFTs.
+template <class M> vector<M> kary_xor_convolution(vector<M> a, vector<M> b, int k) {
+    int N = a.size();
+    assert((M::mod - 1) % k == 0);
+    M w = M(M::g).pow((M::mod - 1) / k);
+    auto transform = [&](vector<M>& v, M root) {
+        vector<M> pw(k), tmp(k);
+        pw[0] = 1;
+        for (int i = 1; i < k; i++) pw[i] = pw[i - 1] * root;
+        for (int len = 1; len < N; len *= k)         // one base-k digit at a time
+            for (int i = 0; i < N; i += len * k)
+                for (int j = i; j < i + len; j++) {
+                    for (int s = 0; s < k; s++) {
+                        M acc = 0;
+                        for (int t = 0; t < k; t++) acc += v[j + t * len] * pw[(s * t) % k];
+                        tmp[s] = acc;
+                    }
+                    for (int s = 0; s < k; s++) v[j + s * len] = tmp[s];
+                }
+    };
+    transform(a, w); transform(b, w);
+    for (int i = 0; i < N; i++) a[i] *= b[i];
+    transform(a, w.inv());
+    M invN = M(N).inv();
+    for (M& x : a) x *= invN;
+    return a;
+}
+```
+
+Tested for $k = 3$ (mod $10^9+9$), $k = 7$ (mod $998244353$) and $k = 2$ against brute force.
+
+<Callout type="info" title="When no k-th root exists: CF 1103E Radix Sum">
+CF 1103E needs base-10 digit-wise addition **modulo $2^{58}$**. There are no 10th roots of unity and no division by 10. The trick is to compute in the ring $\mathbb{Z}[\omega]/(\Phi_{10}(\omega))$, with $\omega$ a *formal* 10th root of unity. Elements are polynomials in $\omega$ with integer coefficients, reduced by the cyclotomic relation $\Phi_{10}$. Division by $10^5 = 2^5 5^5$ is handled by computing modulo $2^{64}$, dividing out the $5^5$ via its inverse mod $2^{64}$, and shifting out the $2^5$. It is an excellent stress test of understanding *why* the transform works.
+</Callout>
+
+---
+
+## Common Mistakes
+
+1. **Overflow in exact mode.** After the forward transform, values can be up to $N \cdot \max|a|$. Products of two such values, times another $N$ in the second transform, overflow 64 bits fast. Switch to mod-$p$ arithmetic if you only need the result mod $p$.
+2. **Forgetting the $1/N$.** The forward and inverse transforms are the same loop, but the inverse needs the division.
+3. **Base-$k$ with no $k$-th root.** Check $k \mid p - 1$ before writing the code.
+4. **Mixing up correlation and convolution.** For XOR they coincide, since $x \oplus R = y \iff x \oplus y = R$. That is why 662C needs no index reversal.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "FWHT on 2ⁿ entries", time: "O(n 2ⁿ)", space: "O(2ⁿ)", note: "additions only" },
+  { operation: "XOR convolution (exact over Z)", time: "O(n 2ⁿ)", space: "O(2ⁿ)" },
+  { operation: "k-fold XOR power", time: "O(n 2ⁿ + 2ⁿ log k)", space: "O(2ⁿ)" },
+  { operation: "Base-k transform, k^d entries", time: "O(d k^{d+1})", space: "O(k^d)", note: "naive length-k DFTs" },
+  { operation: "CF 662C full solution", time: "O(n 2ⁿ + nm)", space: "O(2ⁿ)", note: "67 ms at max size" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Bitwise Xor Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bitwise_xor_convolution", difficulty: "—", concepts: ["WHT"], tier: "warmup" },
+  { name: "Xor Spanning Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1218/D", difficulty: "2400", concepts: ["product of per-cycle distributions"], tier: "standard" },
+  { name: "Binary Table", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/662/C", difficulty: "2600", concepts: ["min over R of an XOR convolution"], tier: "standard" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["XOR + AND + subset convolution"], tier: "advanced" },
+  { name: "Triple", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1119/H", difficulty: "3200", concepts: ["4 transformed values", "count sign patterns"], tier: "killer" },
+  { name: "Radix sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1103/E", difficulty: "3400", concepts: ["base-10 transform", "cyclotomic ring", "mod 2^58"], tier: "legendary" },
+]} />
+
+---
+
+## Related Topics
+
+- [OR / AND / XOR Convolutions](/math/polynomials/or-and-xor-conv) — the unified transform principle
+- [FFT](/math/polynomials/fft) — characters of $\mathbb{Z}/N$ instead of $(\mathbb{Z}/2)^n$
+- [Sprague–Grundy](/math/game-theory/sprague-grundy) — XOR of Grundy values; counting winning positions is XOR convolution
+- [XOR Basis](/math/linear-algebra/xor-basis) — the *linear-algebra* view of XOR (spans), complementary to the Fourier view (distributions)
+
+---
+
+## References
+
+1. J. L. Walsh — *A Closed Set of Normal Orthogonal Functions*, American Journal of Mathematics 45(1), 1923.
+2. J. Hadamard — *Résolution d'une question relative aux déterminants*, Bull. Sci. Math. 17, 1893.
+3. P. Diaconis — *Group Representations in Probability and Statistics*, IMS Lecture Notes 11, 1988, Ch. 3. Random walks via characters.
+4. R. O'Donnell — *Analysis of Boolean Functions*, Cambridge University Press, 2014, Ch. 1. The Fourier expansion on $\{0,1\}^n$.
+5. F. Yates — *The Design and Analysis of Factorial Experiments*, 1937.

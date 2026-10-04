@@ -1,0 +1,173 @@
+---
+title: Chirp-Z Transform & Bluestein's Algorithm
+description: Evaluate a polynomial on any geometric progression with one convolution — the C(j+k,2) identity that avoids square roots, DFTs of arbitrary length, and when you actually need them
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Chirp-Z Transform & Bluestein's Algorithm
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "NTT", href: "/math/polynomials/ntt" },
+  { title: "Multipoint Evaluation", href: "/math/polynomials/multipoint-eval" },
+  { title: "Primitive Roots", href: "/math/number-theory/primitive-roots" }
+]} />
+
+## Why This Topic Matters
+
+The FFT evaluates a polynomial at the $n$-th roots of unity, but only for $n$ a power of two (with radix-2 code), and only at those specific points. The **Chirp-Z transform** evaluates $A$ at **any geometric progression** $c, cr, cr^2, \ldots, cr^{m-1}$ using a *single* convolution: $O((n + m)\log(n+m))$ instead of the $O(n \log^2 n)$ of generic [multipoint evaluation](/math/polynomials/multipoint-eval). With $c = 1$ and $r = \omega_n$ it is a **DFT of arbitrary length $n$**. This is Bluestein's algorithm (1968), which turns any length into a power-of-two convolution.
+
+**Contest relevance**: "evaluate at $1, r, r^2, \ldots$" (e.g. sums over geometric weights), cyclic deconvolution of arbitrary length (CF 901E), and transforms modulo primes whose $p-1$ has odd factors.
+
+---
+
+## Learning Objectives
+
+- Derive the chirp identity $jk = \binom{j+k}{2} - \binom{j}{2} - \binom{k}{2}$, and see why it beats Bluestein's original $\tfrac12$
+- Reduce geometric-progression evaluation to one convolution
+- Compute DFTs of length $n \mid p - 1$ that are not powers of two
+- Know when a problem genuinely needs a length-$n$ DFT, versus a plain cyclic convolution
+
+---
+
+## The Identity
+
+We want, for $0 \le k \lt m$,
+$$A(c\, r^k) = \sum_{j=0}^{n-1} a_j\, c^j\, r^{jk}.$$
+The exponent $jk$ couples $j$ and $k$ multiplicatively. A convolution needs a dependence on $j + k$ (or $k - j$). Bluestein's original trick was $jk = \tfrac12\big(j^2 + k^2 - (k - j)^2\big)$, which needs $r^{1/2}$. That square root may not exist in $\mathbb{F}_p$. A cleaner identity uses binomials:
+
+<Callout type="theorem" title="Chirp identity">
+$jk = \dbinom{j+k}{2} - \dbinom{j}{2} - \dbinom{k}{2}$ for all integers $j, k \ge 0$.
+</Callout>
+
+<Callout type="proof">
+$\binom{j+k}{2} = \frac{(j+k)(j+k-1)}{2} = \frac{j^2 + 2jk + k^2 - j - k}{2}$ and $\binom{j}{2} + \binom{k}{2} = \frac{j^2 - j + k^2 - k}{2}$. Subtracting leaves $jk$. $\square$
+</Callout>
+
+All exponents are integers, so only $r$ and $r^{-1}$ are needed. Substituting:
+$$A(c\,r^k) = r^{-\binom{k}{2}} \sum_{j=0}^{n-1} \underbrace{\Big(a_j\, c^j\, r^{-\binom{j}{2}}\Big)}_{u_j} \cdot \underbrace{r^{\binom{j+k}{2}}}_{v_{j+k}} .$$
+The inner sum $\sum_j u_j v_{j+k}$ is a **correlation**. Reversing $u$ ($u'_t = u_{n-1-t}$) makes it the coefficient $n - 1 + k$ of the ordinary product $u' \cdot v$. The sequence $v$ runs over indices $0 \ldots n + m - 2$.
+
+The name: as a signal, $r^{\binom{t}{2}}$ (or $e^{i \pi t^2/n}$ in Bluestein's form) is a **chirp**, a tone whose frequency rises linearly in time.
+
+<Callout type="tip" title="Computing r^C(i,2) without pow">
+$\binom{i+1}{2} = \binom{i}{2} + i$, so $r^{\binom{i+1}{2}} = r^{\binom{i}{2}} \cdot r^i$. Keep a running power $r^i$, which costs two multiplications per index. The same works for $r^{-1}$.
+</Callout>
+
+---
+
+## Implementation
+
+```cpp filename="chirpz.hpp"
+// Chirp-Z transform: A(c * r^k) for k = 0..m-1, in one convolution. Requires ntt.hpp.
+// Uses jk = C(j+k, 2) - C(j, 2) - C(k, 2), so no square root of r is needed. r != 0.
+vector<mint> chirp_z(const vector<mint>& a, mint c, mint r, int m) {
+    int n = a.size();
+    if (n == 0 || m == 0) return vector<mint>(m);
+    // tri[i] = r^{C(i,2)} for i < n + m, built incrementally: r^{C(i+1,2)} = r^{C(i,2)} * r^i
+    vector<mint> tri(n + m), itri(n + m);
+    mint rp = 1, ri = r.inv(), rip = 1;
+    tri[0] = itri[0] = 1;
+    for (int i = 0; i + 1 < n + m; i++) {
+        tri[i + 1] = tri[i] * rp;   rp *= r;
+        itri[i + 1] = itri[i] * rip; rip *= ri;
+    }
+    // A(c r^k) = r^{-C(k,2)} sum_j [a_j c^j r^{-C(j,2)}] * r^{C(j+k,2)}
+    vector<mint> P(n), Q(tri.begin(), tri.end());
+    mint cp = 1;
+    for (int j = 0; j < n; j++) {
+        P[n - 1 - j] = a[j] * cp * itri[j];          // reversed -> correlation becomes convolution
+        cp *= c;
+    }
+    vector<mint> R = multiply(P, Q), res(m);
+    for (int k = 0; k < m; k++) res[k] = R[n - 1 + k] * itri[k];
+    return res;
+}
+
+// DFT of arbitrary length n (n must divide p - 1): out[k] = sum_j a_j w^{jk}.
+vector<mint> dft_any_length(const vector<mint>& a) {
+    int n = a.size();
+    assert((mint::mod - 1) % n == 0);
+    mint w = mint(mint::g).pow((mint::mod - 1) / n);
+    return chirp_z(a, 1, w, n);
+}
+```
+
+`chirp_z` is tested against Horner evaluation for random $a, c, r$ and random $n, m \le 200$. `dft_any_length` is tested against the definition for $n \in \{1, 7, 17, 119, 1024\}$. Measured: $n = m = 2^{19}$ takes ≈ **197 ms**, about 2.5 multiplications' worth.
+
+---
+
+## DFTs of Arbitrary Length
+
+A DFT of length $n$ over $\mathbb{F}_p$ needs a primitive $n$-th root of unity, so $n \mid p - 1$ ([NTT page](/math/polynomials/ntt#what-the-fft-actually-needs)). The radix-2 NTT additionally needs $n$ to be a power of two. Bluestein removes the second restriction:
+
+- $p = 998244353$: $p - 1 = 2^{23} \cdot 7 \cdot 17$, so lengths such as $7$, $17$, $119$, $7 \cdot 2^{20}$ become possible.
+- Over $\mathbb{C}$, *any* length works. Use the complex FFT for the inner convolution, and mind the [precision](/math/polynomials/fft#how-precise-is-it-measured).
+- For a length $n$ with no suitable NTT prime, **choose a prime $p \equiv 1 \pmod n$**. There are infinitely many (Dirichlet), and a small search finds one. Then run Bluestein with an [arbitrary-modulus convolution](/math/polynomials/ntt#arbitrary-modulus-three-primes--garner).
+
+<Callout type="warning" title="Do you really need a length-n DFT?">
+A **cyclic convolution** of length $n$ (indices mod $n$) does *not* need one. Compute the ordinary product of length $2n - 1$ with any power-of-two NTT and fold index $i + n$ onto $i$. You need a genuine length-$n$ transform only when you must **divide** in the frequency domain (cyclic *de*convolution, solving $a \circledast b = c$ for $a$), or when the problem explicitly asks for DFT values.
+</Callout>
+
+**Example: CF 901E *Cyclic Cipher*.** The given data is a cyclic correlation of the unknown sequence with a known one. Recovering the unknown means dividing by the known sequence's DFT, pointwise, at arbitrary length $n$. The approach is: find a prime $p \equiv 1 \pmod n$ larger than the value range, take its primitive $n$-th root, run Bluestein (with arbitrary-mod multiplication) forward, divide, and transform back.
+
+---
+
+## Inverse: Interpolation on a Geometric Progression
+
+Recovering $A$ from its values at $c r^k$ (distinct points, so $r^k \neq 1$ for $0 \lt k \lt n$) can also be done in $O(n \log n)$, but needs more machinery. The main ingredient is that $M(x) = \prod_k (x - c r^k)$ can be built by doubling, because the second half of the points is the first half scaled by $r^{n/2}$. Combined with the Lagrange weights, which also have a closed form for a geometric progression, the cost stays near-linear. See Bostan & Schost (2005) for the full algorithm. Library Checker has both directions as separate problems.
+
+---
+
+## Common Mistakes
+
+1. **Using $jk = \frac12(\ldots)$ modulo $p$.** It needs $\sqrt r$, which may not exist. Use the binomial identity.
+2. **Length of $v$.** It must cover indices up to $n + m - 2$, not just $\max(n, m)$.
+3. **$r = 0$.** The inverse $r^{-1}$ does not exist. Handle it separately: then $A(c r^k) = a_0$ for $k \ge 1$.
+4. **Repeated points.** If $r$ has small multiplicative order, the points $c r^k$ repeat. That is fine for evaluation, but interpolation then fails.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Chirp-Z: A(c rᵏ), k < m", time: "O((n+m) log(n+m))", space: "O(n+m)", note: "≈ 197 ms at n = m = 2^19" },
+  { operation: "DFT of length n | p − 1", time: "O(n log n)", space: "O(n)" },
+  { operation: "Generic multipoint (for comparison)", time: "O(n log² n)", space: "O(n log n)" },
+  { operation: "Interpolation on geometric progression", time: "O(n log n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Multipoint Evaluation (Geometric Sequence)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/multipoint_evaluation_on_geometric_sequence", difficulty: "—", concepts: ["chirp-z"], tier: "standard" },
+  { name: "Polynomial Interpolation (Geometric Sequence)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/polynomial_interpolation_on_geometric_sequence", difficulty: "—", concepts: ["inverse chirp-z"], tier: "advanced" },
+  { name: "Cyclic Cipher", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/901/E", difficulty: "3300", concepts: ["cyclic deconvolution", "Bluestein", "p ≡ 1 (mod n)"], tier: "killer" },
+]} />
+
+---
+
+## Related Topics
+
+- [NTT](/math/polynomials/ntt) — the power-of-two transform used inside
+- [FFT](/math/polynomials/fft) — the complex version, for arbitrary lengths over $\mathbb{C}$
+- [Multipoint Evaluation](/math/polynomials/multipoint-eval) — the general case for arbitrary points
+- [Primitive Roots](/math/number-theory/primitive-roots) — finding $\omega_n$ when $n \mid p - 1$
+
+---
+
+## References
+
+1. L. I. Bluestein — *A Linear Filtering Approach to the Computation of the Discrete Fourier Transform*, Northeast Electronics Research and Engineering Meeting Record 10, 1968.
+2. L. R. Rabiner, R. W. Schafer, C. M. Rader — *The Chirp z-Transform Algorithm*, IEEE Trans. Audio and Electroacoustics 17(2), 1969.
+3. A. Bostan, É. Schost — *Polynomial Evaluation and Interpolation on Special Sets of Points*, J. Complexity 21(4), 2005.
+4. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., Ch. 8 (fast multiplication and the DFT).

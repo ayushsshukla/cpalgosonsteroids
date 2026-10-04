@@ -1,0 +1,251 @@
+---
+title: Online Convolution
+description: Relaxed multiplication by divide and conquer (CDQ) — semi-relaxed and fully relaxed variants with exact-once counting proofs, exp in O(n log² n), unlabelled rooted trees, and time-DP on graphs
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Online Convolution
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "NTT", href: "/math/polynomials/ntt" },
+  { title: "Formal Power Series", href: "/math/polynomials/formal-power-series" },
+  { title: "Generating Functions", href: "/math/combinatorics/generating-functions" }
+]} />
+
+## Why This Topic Matters
+
+FFT multiplies two sequences that are **known in advance**. Many recurrences instead define $f_i$ from a convolution of *earlier* values:
+$$f_i = h\Big(i,\ \sum_{j=1}^{i} g_j\, f_{i-j}\Big) \qquad\text{or even}\qquad f_i = h\Big(i,\ \sum_{j+k=i} f_j\, f_k\Big).$$
+You cannot transform $f$ before knowing it, and computing each sum directly costs $\Theta(n^2)$. **Online (relaxed) convolution** delivers every $s_i$ just in time, at total cost $O(n \log^2 n)$, using the divide-and-conquer pattern known in Chinese CP as **CDQ** (after Chen Danqi).
+
+It is the general-purpose tool whenever the recurrence is non-linear, the transition $h$ is arbitrary (a $\min$, a division by $i$, a lookup), or Newton iteration would need an equation you cannot write down.
+
+---
+
+## Learning Objectives
+
+- Structure a CDQ recursion so each pair $(j, i)$ contributes exactly once, and prove it
+- Handle the fully relaxed case, where *both* factors are online, using aligned blocks
+- Compute $\exp$, Catalan numbers and unlabelled rooted trees online
+- Recognize time-indexed DPs on graphs (CF 553E, ABC213 Ex) as online convolutions
+
+---
+
+## Semi-Relaxed: One Factor Known
+
+Here $g$ is fully known, and $s_i = \sum_{j=1}^{i} g_j f_{i-j}$ uses only $f_0, \ldots, f_{i-1}$.
+
+**CDQ on $[l, r)$** with midpoint $m$:
+1. Solve $[l, m)$ recursively, which finalizes $f_l, \ldots, f_{m-1}$.
+2. Add the contribution of the finished $f_{[l,m)}$ to every pending $s_i$ with $i \in [m, r)$. That is the product $f_{[l,m)} \cdot g_{[1, r-l)}$, which only needs $g$ up to index $r - l$.
+3. Solve $[m, r)$ recursively.
+
+<Callout type="theorem" title="Exact-once lemma">
+Every term $g_{i-j} f_j$ with $j \lt i$ is added to $s_i$ exactly once, before $f_i$ is computed.
+</Callout>
+
+<Callout type="proof">
+The leaves $j$ and $i$ have a unique lowest common ancestor in the recursion tree, the node $[l, r)$ whose midpoint separates them, with $j \in [l, m)$ and $i \in [m, r)$. Step 2 of exactly that node adds the term; no other node has $j$ on the left and $i$ on the right. It runs after $f_j$ is final (left half solved) and before $f_i$ is computed (right half not yet solved). $\square$
+</Callout>
+
+**Cost**: a node of size $L$ multiplies sequences of length $L/2$ and $L$, so $T(n) = 2T(n/2) + O(n \log n) = O(n \log^2 n)$.
+
+```cpp filename="online.hpp"
+// Online (relaxed) convolution by divide and conquer (CDQ). Requires ntt.hpp.
+
+// Semi-relaxed: g known in advance. f_0 = f0, and for i >= 1
+//   f_i = h(i, s_i)   where s_i = sum_{j=1..i} g_j f_{i-j}.
+// h lets f_i depend on the finished convolution value (e.g. divide by i).
+template <class H> vector<mint> online_convolution(const vector<mint>& g, mint f0, int n, H h) {
+    vector<mint> f(n), s(n);
+    if (n == 0) return f;
+    f[0] = f0;
+    auto solve = [&](auto&& self, int l, int r) -> void {
+        if (r - l == 1) {
+            if (l > 0) f[l] = h(l, s[l]);
+            return;
+        }
+        int m = (l + r) / 2;
+        self(self, l, m);                            // f[l..m) is now final
+        // contribution of f[l..m) to s[m..r): uses g[1..r-l)
+        vector<mint> A(f.begin() + l, f.begin() + m);
+        vector<mint> B(min<int>(r - l, g.size()));
+        for (size_t j = 1; j < B.size(); j++) B[j] = g[j];
+        vector<mint> C = multiply(A, B);
+        for (int i = m; i < r; i++)
+            if (i - l < (int)C.size()) s[i] += C[i - l];
+        self(self, m, r);
+    };
+    solve(solve, 0, n);
+    return f;
+}
+```
+
+### Example: $\exp$ Without Newton
+
+If $F = \exp(A)$ then $F' = A' F$, i.e. $n f_n = \sum_{k=1}^{n} k a_k\, f_{n-k}$. This is semi-relaxed with $g_k = k a_k$ and $h(i, s) = s / i$. The test suite checks that it equals the Newton `exp` exactly. Measured at $n = 2^{19}$: **771 ms**, slightly *faster* than our simple Newton exp (851 ms). It is also more flexible: replacing $h$ handles variants that have no closed-form Newton step.
+
+---
+
+## Fully Relaxed: Both Factors Online
+
+Now $s_i = \sum_{j + k = i} f_j g_k$ (with $j, k \lt i$), where **both** $f$ and $g$ are produced online. A typical case is $g = f$, e.g. $f_i = \sum f_j f_{i-1-j}$. Plain CDQ breaks: at node $[l, r)$ with $l > 0$, step 2 would need $g_{[1, r-l)}$, and those values may lie *in the future*.
+
+**Fix**: recurse on $[0, N)$ with $N$ a power of two, so that every block $[l, r)$ is aligned. Its size $r - l$ divides $l$, and for $l > 0$ this gives $l \ge r - l$. At node $[l, r)$:
+- **$l = 0$**: add $f_{[0,m)} \cdot g_{[0,m)}$ to the targets $[m, r)$. These are the pairs with both indices in the left half.
+- **$l > 0$**: add $f_{[l,m)} \cdot g_{[0, r-l)}$ **and** $g_{[l,m)} \cdot f_{[0, r-l)}$. The short factors have indices below $r - l \le l$, so they are already final.
+
+<Callout type="proof" title="Why each pair is counted exactly once">
+Take a pair $(j, k)$ with $j + k = i$ and, say, $j \ge k$. Look at the node separating $j$ from $i$. **If it has $l = 0$**: $k \le j \lt m$, so the pair is in $f_{[0,m)} g_{[0,m)}$, counted once in each order, as it should be. **If $l > 0$**: $k = i - j \lt r - l \le l \le j$, so $k \ne j$ and the pair appears exactly in the term with $j \in [l, m)$. At the node separating $k$ from $i$, the partner $j$ is either outside the block's left half (when that node has $l = 0$, $j \ge m$) or not below $r - l$ (when $l > 0$), so no double count arises. $\square$
+</Callout>
+
+```cpp filename="online.hpp"
+// Fully relaxed: both f and g are revealed online. For i >= 1,
+//   s_i = sum_{j + k = i, j < i, k < i} f_j g_k ,   then (f_i, g_i) = step(i, s_i).
+// f_0, g_0 are given. Blocks are aligned to powers of two, so for a block [l, r) with l > 0
+// we have l >= r - l: the partner index k < r - l is already final.
+template <class Step> pair<vector<mint>, vector<mint>> online_product(mint f0, mint g0, int n, Step step) {
+    int N = 1;
+    while (N < n) N *= 2;
+    vector<mint> f(N), g(N), s(N);
+    f[0] = f0; g[0] = g0;
+    auto solve = [&](auto&& self, int l, int r) -> void {
+        if (r - l == 1) {
+            if (l > 0 && l < n) tie(f[l], g[l]) = step(l, s[l]);
+            return;
+        }
+        int m = (l + r) / 2;
+        self(self, l, m);
+        auto add = [&](const vector<mint>& C, int off) {   // C[t] contributes to s[t + off]
+            for (int i = m; i < r; i++)
+                if (i - off >= 0 && i - off < (int)C.size()) s[i] += C[i - off];
+        };
+        if (l == 0) {                                // both indices in [0, m)
+            add(multiply(vector<mint>(f.begin(), f.begin() + m), vector<mint>(g.begin(), g.begin() + m)), 0);
+        } else {                                     // one index in [l, m), the other in [0, r - l)
+            add(multiply(vector<mint>(f.begin() + l, f.begin() + m), vector<mint>(g.begin(), g.begin() + (r - l))), l);
+            add(multiply(vector<mint>(g.begin() + l, g.begin() + m), vector<mint>(f.begin(), f.begin() + (r - l))), l);
+        }
+        self(self, m, r);
+    };
+    solve(solve, 0, N);
+    f.resize(n); g.resize(n);
+    return {f, g};
+}
+```
+
+Each node does at most two products of size $O(r - l)$, so the cost is still $O(n \log^2 n)$, about 2× the semi-relaxed constant.
+
+### Catalan Numbers
+
+$C = 1 + x C^2$. Set $D = xC$; then $D = x + D^2$, i.e. $d_i = [i = 1] + \sum_{j+k=i} d_j d_k$ with $d_0 = 0$, so both indices are below $i$.
+
+```cpp filename="online_apps.hpp"
+// Catalan via D = x + D^2  (D = x * C):  d_i = [i == 1] + sum_{j+k=i} d_j d_k,  d_0 = 0.
+vector<mint> catalan_online(int n) {
+    auto [d, d2] = online_product(mint(0), mint(0), n + 1, [](int i, mint s) {
+        mint v = s + (i == 1 ? 1 : 0);
+        return pair{v, v};
+    });
+    return vector<mint>(d.begin() + 1, d.end());    // C_i = d_{i+1}
+}
+```
+
+### Unlabelled Rooted Trees (OEIS A000081)
+
+A rooted tree is a root plus a **multiset** of rooted subtrees. Its generating function satisfies $T(x) = x \exp\big(\sum_{k \ge 1} T(x^k)/k\big)$ (Pólya's Euler transform). Differentiating gives Cayley's recurrence
+$$(i - 1)\, a_i = \sum_{k=1}^{i-1} b_k\, a_{i-k}, \qquad b_k = \sum_{d \mid k} d\, a_d .$$
+Here $b_i$ depends on $a_i$ itself. So both sequences are online, and Newton iteration does not apply directly because of the $T(x^k)$ terms. The step function finalizes $a_i$, then pushes $i \cdot a_i$ into the divisor sums of all multiples of $i$, sieve-style ($O(n \log n)$ total).
+
+```cpp filename="online_apps.hpp"
+// Unlabelled rooted trees with i vertices (OEIS A000081), Euler transform of x * T(x):
+//   (i - 1) a_i = sum_{k=1..i-1} b_k a_{i-k},   b_k = sum_{d | k} d a_d,   a_1 = 1.
+// b_i needs a_i itself, so both sequences are online.
+vector<mint> rooted_trees(int n) {
+    vector<mint> bsum(n + 1), inv = inverses(n + 1);  // bsum[k] = sum over finished divisors d of k
+    auto [a, b] = online_product(mint(0), mint(0), n + 1, [&](int i, mint s) {
+        mint ai = i == 1 ? mint(1) : s * inv[i - 1];
+        for (int k = i; k <= n; k += i) bsum[k] += mint(i) * ai;   // sieve-style divisor sums
+        return pair{ai, bsum[i]};
+    });
+    return a;                                        // a[i] for i = 0..n
+}
+```
+
+This gives $1, 1, 2, 4, 9, 20, 48, 115, 286, 719, 1842, 4766, \ldots$, matching A000081. $n = 2^{19}$ takes ≈ 2.7 s.
+
+---
+
+## Pattern: Time-Indexed DP on a Graph (CF 553E)
+
+*Kyoya and Train*: a graph whose edges have random travel times ($p_e(t)$ for $1 \le t \le T$), with a fine for arriving after time $T$. Let $E[v][t]$ be the optimal expected cost at vertex $v$ with $t$ time already used. Then
+$$E[v][t] = \min_{e = (v,w)} \Big( c_e + \sum_{k} p_e(k)\, E[w][t + k] \Big).$$
+In the time dimension (processed from $T$ downwards) this is a **semi-relaxed convolution per edge**: $p_e$ is known in advance, and $E[w][\cdot]$ becomes final online. Run one CDQ over time. At each node, for each edge, add the contribution of the finished half to the pending half. The total is $O(m\, T \log^2 T)$. AtCoder ABC213 Ex *Stroll* is the same pattern with counting instead of expectation.
+
+---
+
+## Faster Variants
+
+- **Wider branching.** Splitting each block into $B$ parts (e.g. $B = 16$) and reusing the transforms of the finished parts lowers the constant considerably; this is common in fast library implementations.
+- **Relaxed multiplication** (van der Hoeven, 1997/2003) reaches $O(M(n) \log n)$, and with further tricks $O(M(n)\, e^{O(\sqrt{\log \log n})})$, by using unequal block sizes. In contests the plain $O(n \log^2 n)$ CDQ is almost always enough.
+
+---
+
+## Common Mistakes
+
+1. **Using unaligned blocks in the fully relaxed case.** Recurse on a power-of-two length $N$; the proof needs $l \ge r - l$ whenever $l > 0$.
+2. **Off-by-one in the "short" factor.** It must cover indices $[0, r - l)$, not $[0, m - l)$. Targets go up to $r - 1$.
+3. **Including $g_0 f_i$ in $s_i$.** In the semi-relaxed form, $g$ starts at index 1; a nonzero $g_0$ makes $f_i$ depend on itself.
+4. **Calling the step on padding indices.** Positions $\ge n$ exist only to align blocks; skip them.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Semi-relaxed convolution", time: "O(n log² n)", space: "O(n)" },
+  { operation: "Fully relaxed (both online)", time: "O(n log² n)", space: "O(n)", note: "≈ 2× the constant" },
+  { operation: "exp via online convolution", time: "O(n log² n)", space: "O(n)", note: "771 ms at n = 2^19" },
+  { operation: "Rooted trees A000081", time: "O(n log² n)", space: "O(n)", note: "2.7 s at n = 2^19" },
+  { operation: "Graph time-DP (553E)", time: "O(m T log² T)", space: "O(n T)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Exp of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/exp_of_formal_power_series", difficulty: "—", concepts: ["semi-relaxed", "n f_n = Σ k a_k f_{n−k}"], tier: "warmup" },
+  { name: "Typical Convolution Problem", platform: "AtCoder", link: "https://atcoder.jp/contests/abc315/tasks/abc315_h", difficulty: "—", concepts: ["f_n = a_n · Σ_{i+j<n} f_i f_j", "fully relaxed"], tier: "standard" },
+  { name: "Stroll", platform: "AtCoder", link: "https://atcoder.jp/contests/abc213/tasks/abc213_h", difficulty: "—", concepts: ["per-edge semi-relaxed", "time dimension"], tier: "standard" },
+  { name: "Bullion", platform: "AtCoder", link: "https://atcoder.jp/contests/abc230/tasks/abc230_h", difficulty: "—", concepts: ["F = x + x·(stuff with F)", "relaxed"], tier: "advanced" },
+  { name: "Kyoya and Train", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/553/E", difficulty: "3200", concepts: ["expected cost over time", "per-edge CDQ"], tier: "killer" },
+  { name: "The Child and Binary Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/E", difficulty: "3100", concepts: ["f = 1 + C f²", "online alternative to sqrt"], tier: "advanced" },
+]} />
+
+---
+
+## Related Topics
+
+- [Formal Power Series](/math/polynomials/formal-power-series) — Newton iteration, the alternative when an equation is available
+- [NTT](/math/polynomials/ntt) — the `multiply` used at every node
+- [Catalan Numbers](/math/combinatorics/catalan) — the classic quadratic recurrence
+- [Probability & Expected Value](/math/probability) — expectation recurrences that become convolutions in time
+
+---
+
+## References
+
+1. J. van der Hoeven — *Lazy Multiplication of Formal Power Series*, ISSAC 1997; *Relax, but Don't Be Too Lazy*, J. Symbolic Computation 34(6), 2002.
+2. A. Cayley — *On the Theory of the Analytical Forms Called Trees*, Philosophical Magazine 13, 1857. The rooted-tree recurrence.
+3. G. Pólya — *Kombinatorische Anzahlbestimmungen für Gruppen, Graphen und chemische Verbindungen*, Acta Math. 68, 1937. The Euler transform $T = x\exp(\sum T(x^k)/k)$.
+4. OEIS — [A000081](https://oeis.org/A000081), number of unlabelled rooted trees with n nodes.
+5. Codeforces Round 309 (Div. 1) — editorial of 553E for the CDQ-over-time technique.

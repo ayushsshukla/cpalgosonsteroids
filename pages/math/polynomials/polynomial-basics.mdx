@@ -1,0 +1,281 @@
+---
+title: Polynomial Basics
+description: Polynomials as algebraic objects — representation, Horner evaluation, schoolbook and Karatsuba multiplication, division with remainder, roots, Vandermonde uniqueness, formal derivatives, and the Schwartz–Zippel lemma
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Polynomial Basics
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[
+  { title: "Modular Arithmetic", href: "/math/foundations/modular-arithmetic" },
+  { title: "Modular Inverse", href: "/math/foundations/modular-inverse" },
+  { title: "Groups, Rings & Fields", href: "/math/algebra/groups-rings-fields" }
+]} />
+
+## Why This Topic Matters
+
+Every algorithm in this section (FFT, power series, multipoint evaluation) operates on polynomials. Its correctness proofs rely on a handful of facts that are easy to state and easy to get subtly wrong:
+
+- a polynomial is *not* the same thing as the function it computes;
+- a degree-$d$ polynomial has at most $d$ roots, but only over a field;
+- $n$ values determine a polynomial of degree below $n$.
+
+This page states these facts carefully and gives the $O(n^2)$ and $O(n^{1.585})$ algorithms that everything faster is measured against.
+
+**Contest relevance**: polynomial hashing (Schwartz–Zippel), "evaluate a polynomial mod p", Karatsuba for rings without an NTT (e.g. mod $2^{64}$), and the foundation for every FFT-based technique.
+
+---
+
+## Polynomials Are Formal Objects
+
+A polynomial over a ring $R$ is a finite sequence of coefficients $(a_0, a_1, \ldots, a_d)$, written $A(x) = \sum a_i x^i$. Some vocabulary:
+
+- **degree**: the largest $i$ with $a_i \neq 0$; by convention $\deg 0 = -\infty$;
+- **leading coefficient**: $a_d$;
+- **monic**: $a_d = 1$.
+
+The set $R[x]$ with the usual $+$ and $\times$ is again a ring.
+
+<Callout type="warning" title="A polynomial is not its function">
+Over $\mathbb{F}_p$, the polynomial $x^p - x$ is **nonzero** (it has degree $p$), yet it evaluates to $0$ at every $x \in \mathbb{F}_p$ by Fermat's little theorem. Two different polynomials can define the same function on a finite field. All algorithms here manipulate coefficient sequences, so they are unaffected. But "$A(x) = 0$ for all $x$, so $A = 0$" is only valid when the field has more elements than $\deg A$.
+</Callout>
+
+**Representation used throughout this section:** `vector<T>` with `a[i]` the coefficient of $x^i$ (lowest first). Trailing zeros are allowed unless a function says otherwise (`normalize` strips them).
+
+---
+
+## Evaluation: Horner's Rule
+
+$$A(x) = a_0 + x\big(a_1 + x(a_2 + \cdots + x(a_{d-1} + x\, a_d))\big)$$
+
+uses $d$ multiplications and $d$ additions. Computing powers $x^i$ separately would need $2d$ multiplications.
+
+```cpp filename="basics.hpp"
+// Polynomial basics over Z_p with plain long long arithmetic (no NTT needed).
+const ll P = 998244353;
+
+ll horner(const vector<ll>& a, ll x) {               // a_0 + a_1 x + ... in n mults
+    ll r = 0;
+    for (int i = (int)a.size() - 1; i >= 0; i--) r = (r * x + a[i]) % P;
+    return r;
+}
+
+vector<ll> mul_naive(const vector<ll>& a, const vector<ll>& b) {
+    if (a.empty() || b.empty()) return {};
+    vector<ll> c(a.size() + b.size() - 1);
+    for (size_t i = 0; i < a.size(); i++)
+        for (size_t j = 0; j < b.size(); j++) c[i + j] = (c[i + j] + a[i] * b[j]) % P;
+    return c;
+}
+```
+
+<Callout type="info" title="Horner is optimal">
+Ostrowski (1954) conjectured, and Pan (1966) proved, that evaluating a general degree-$d$ polynomial needs at least $d$ multiplications, so Horner's rule is optimal. Speed-ups come only from evaluating at *many* points at once: [multipoint evaluation](/math/polynomials/multipoint-eval) does $n$ points in $O(n \log^2 n)$ instead of $O(n^2)$.
+</Callout>
+
+**Polynomial hashing is Horner.** The rolling hash $h(s) = \sum s_i\, b^{i} \bmod p$ is the polynomial with coefficients $s_i$ evaluated at $x = b$. Its collision probability is exactly the Schwartz–Zippel bound [below](#the-schwartzzippel-lemma).
+
+---
+
+## Multiplication
+
+The product $C = AB$ has coefficients given by the **convolution**
+$$c_k = \sum_{i + j = k} a_i\, b_j, \qquad \deg C = \deg A + \deg B \ \ (\text{over an integral domain}).$$
+The schoolbook double loop costs $\Theta(|A| \cdot |B|)$.
+
+### Karatsuba's Algorithm
+
+Split each factor at $h = \lceil n/2 \rceil$: $A = A_0 + x^h A_1$ and $B = B_0 + x^h B_1$. Then
+$$AB = A_0 B_0 + x^h\big[(A_0 + A_1)(B_0 + B_1) - A_0 B_0 - A_1 B_1\big] + x^{2h} A_1 B_1 .$$
+That is **three** half-size products instead of four. The recurrence $T(n) = 3T(n/2) + O(n)$ gives $T(n) = O(n^{\log_2 3}) \approx O(n^{1.585})$.
+
+```cpp filename="basics.hpp"
+// Karatsuba: (a0 + a1 x^h)(b0 + b1 x^h) needs only 3 half-size products. O(n^1.585).
+vector<ll> karatsuba(const vector<ll>& a, const vector<ll>& b) {
+    int n = max(a.size(), b.size());
+    if (min(a.size(), b.size()) <= 32) return mul_naive(a, b);
+    int h = n / 2;
+    auto lo = [&](const vector<ll>& v) { return vector<ll>(v.begin(), v.begin() + min<size_t>(h, v.size())); };
+    auto hi = [&](const vector<ll>& v) { return v.size() > (size_t)h ? vector<ll>(v.begin() + h, v.end()) : vector<ll>{}; };
+    vector<ll> a0 = lo(a), a1 = hi(a), b0 = lo(b), b1 = hi(b);
+    auto add = [](vector<ll> x, const vector<ll>& y) {
+        if (x.size() < y.size()) x.resize(y.size());
+        for (size_t i = 0; i < y.size(); i++) x[i] = (x[i] + y[i]) % P;
+        return x;
+    };
+    vector<ll> z0 = karatsuba(a0, b0), z2 = a1.empty() || b1.empty() ? vector<ll>{} : karatsuba(a1, b1);
+    vector<ll> z1 = karatsuba(add(a0, a1), add(b0, b1));         // (a0+a1)(b0+b1)
+    for (size_t i = 0; i < z0.size(); i++) z1[i] = (z1[i] - z0[i] + P) % P;
+    for (size_t i = 0; i < z2.size(); i++) z1[i] = (z1[i] - z2[i] + P) % P;
+    vector<ll> c(a.size() + b.size() - 1);
+    for (size_t i = 0; i < z0.size(); i++) c[i] = (c[i] + z0[i]) % P;
+    for (size_t i = 0; i < z1.size() && i + h < c.size(); i++) c[i + h] = (c[i + h] + z1[i]) % P;
+    for (size_t i = 0; i < z2.size(); i++) c[i + 2 * h] = (c[i + 2 * h] + z2[i]) % P;
+    return c;
+}
+```
+
+**Measured** ($2^{16} \times 2^{16}$, mod $998244353$): schoolbook 4326 ms, Karatsuba **271 ms**, NTT about 10 ms.
+
+<Callout type="tip" title="When Karatsuba still matters">
+It uses only $+, -, \times$, with no roots of unity and no division. So it works over **any** commutative ring: modulo $2^{64}$ (where no NTT exists; see the Library Checker problem *Convolution mod 2^64*), over matrices, or over polynomials in a second variable. It is also the base case inside fast big-integer libraries such as GMP.
+</Callout>
+
+---
+
+## Division with Remainder
+
+<Callout type="theorem" title="Theorem (division algorithm)">
+Let $F$ be a field, $A, B \in F[x]$ with $B \neq 0$. There are **unique** $Q, R$ with $A = QB + R$ and $\deg R \lt \deg B$. Over a general ring, the same holds whenever $B$ is monic, or more generally has an invertible leading coefficient.
+</Callout>
+
+<Callout type="proof">
+*Existence*: while $\deg A \ge \deg B$, subtract $\frac{\text{lc}(A)}{\text{lc}(B)} x^{\deg A - \deg B} B$. This strictly lowers $\deg A$. *Uniqueness*: if $Q_1 B + R_1 = Q_2 B + R_2$ then $(Q_1 - Q_2)B = R_2 - R_1$. The right side has degree below $\deg B$, while a nonzero left side has degree at least $\deg B$. So both sides are $0$. $\square$
+</Callout>
+
+```cpp filename="basics.hpp"
+// Divide by (x - c): returns quotient, remainder = A(c)  (synthetic division).
+pair<vector<ll>, ll> div_linear(const vector<ll>& a, ll c) {
+    int n = a.size();
+    if (n == 0) return {{}, 0};
+    vector<ll> q(max(n - 1, 0));
+    ll carry = 0;
+    for (int i = n - 1; i >= 1; i--) { carry = (carry * c + a[i]) % P; q[i - 1] = carry; }
+    return {q, (carry * c + a[0]) % P};
+}
+
+// Schoolbook long division a = q*b + r, b.back() != 0.  O(n*m).
+pair<vector<ll>, vector<ll>> divmod_naive(vector<ll> a, const vector<ll>& b) {
+    auto pw = [](ll x, ll e) { ll r = 1; for (x %= P; e; e >>= 1, x = x * x % P) if (e & 1) r = r * x % P; return r; };
+    int n = a.size(), m = b.size();
+    if (n < m) return {{}, a};
+    ll ilc = pw(b.back(), P - 2);
+    vector<ll> q(n - m + 1);
+    for (int i = n - m; i >= 0; i--) {
+        q[i] = a[i + m - 1] * ilc % P;
+        for (int j = 0; j < m; j++) a[i + j] = ((a[i + j] - q[i] * b[j]) % P + P) % P;
+    }
+    a.resize(m - 1);
+    return {q, a};
+}
+```
+
+The schoolbook algorithm costs $O(|A| \cdot |B|)$. The [Newton-iteration method](/math/polynomials/polynomial-operations#fast-division-with-remainder) costs $O(n \log n)$.
+
+### Remainder Theorem and Factor Theorem
+
+- **Remainder theorem**: $A(x) \bmod (x - c) = A(c)$. Proof: $A = Q\cdot(x - c) + r$ with $r$ a constant; substitute $x = c$.
+- **Factor theorem**: $(x - c) \mid A \iff A(c) = 0$.
+
+Synthetic division (`div_linear`) is just Horner's rule that also keeps its intermediate values. Those intermediate values *are* the quotient coefficients.
+
+---
+
+## Roots
+
+<Callout type="theorem" title="Theorem">
+Over a field (more generally, an integral domain), a nonzero polynomial of degree $d$ has at most $d$ roots.
+</Callout>
+
+<Callout type="proof">
+Induct on $d$. If $c$ is a root, $A = (x - c) Q$ with $\deg Q = d - 1$. For any other root $c' \neq c$: $0 = (c' - c) Q(c')$, and since $c' - c \neq 0$ there are no zero divisors, so $Q(c') = 0$. So the other roots are roots of $Q$, of which there are at most $d - 1$. $\square$
+</Callout>
+
+<Callout type="warning" title="Fails modulo composites">
+Modulo $8$, the polynomial $x^2 - 1$ has **four** roots: $1, 3, 5, 7$. The step "$(c'-c)Q(c') = 0 \Rightarrow Q(c') = 0$" fails because $\mathbb{Z}/8$ has zero divisors. Any argument of the form "at most $d$ roots" (hashing bounds, interpolation uniqueness, Miller–Rabin's $\pm 1$ argument) needs a **prime** modulus.
+</Callout>
+
+---
+
+## Uniqueness and the Vandermonde Matrix
+
+Evaluating $A = \sum_{j \lt n} a_j x^j$ at points $x_0, \ldots, x_{n-1}$ is a linear map with matrix $V_{ij} = x_i^{\,j}$, the **Vandermonde matrix**:
+$$\det V = \prod_{0 \le i \lt j \lt n} (x_j - x_i).$$
+It is nonzero iff the points are distinct. So for distinct points the map coefficients → values is a bijection, and $n$ values determine a unique polynomial of degree below $n$. (Equivalently: if two such polynomials agree at $n$ points, their difference has $n$ roots and degree below $n$, so it is $0$.)
+
+How fast can we invert $V$?
+
+| Points | Method | Cost |
+|---|---|---|
+| roots of unity | inverse [FFT/NTT](/math/polynomials/ntt) | $O(n \log n)$ |
+| $0, 1, \ldots, n$, value at one new point | [Lagrange, prefix products](/math/polynomials/lagrange-interpolation) | $O(n)$ |
+| arbitrary | [subproduct tree](/math/polynomials/multipoint-eval) | $O(n \log^2 n)$ |
+| geometric progression $c r^i$ | [Chirp-Z](/math/polynomials/chirp-z) | $O(n \log n)$ |
+
+---
+
+## Formal Derivative
+
+$\left(\sum a_i x^i\right)' = \sum i\, a_i x^{i-1}$, defined purely algebraically, with no limits. The usual rules (linearity, product rule, chain rule) hold over any commutative ring.
+
+- $c$ is a **multiple root** of $A$ iff $A(c) = A'(c) = 0$. Equivalently, $\gcd(A, A') \neq 1$ detects repeated factors.
+- **Characteristic $p$ caveat**: $(x^p)' = p x^{p-1} = 0$ in $\mathbb{F}_p$. So $A' = 0$ does *not* imply $A$ is constant. This is also why [power-series log/exp](/math/polynomials/formal-power-series) only work up to degree $p - 1$: they divide by $1, 2, \ldots, n$.
+
+---
+
+## The Schwartz–Zippel Lemma
+
+<Callout type="theorem" title="Lemma (Schwartz 1980, Zippel 1979; DeMillo–Lipton 1978)">
+Let $P \in F[x_1, \ldots, x_k]$ be nonzero with total degree $d$, and let $S \subseteq F$ be finite. If $r_1, \ldots, r_k$ are chosen independently and uniformly from $S$, then $\Pr[P(r_1, \ldots, r_k) = 0] \le \dfrac{d}{|S|}$.
+</Callout>
+
+For one variable this is just "at most $d$ roots". The multivariate version follows by induction on $k$: write $P$ as a polynomial in $x_k$ whose coefficients are polynomials in the other variables.
+
+**Uses in contests:**
+
+- **Polynomial identity testing.** To check whether two expressions (products of matrices, determinants, big formulas) are equal, evaluate both at a random point mod a large prime. The error probability is at most $d/p$.
+- **String hashing.** Two different strings of length $n$ collide under a random base $b$ with probability at most $(n-1)/p$. With $p \approx 10^9$, $10^6$ comparisons of length-$10^6$ strings, the union bound only guarantees at most $10^{6} \cdot 10^{6}/10^{9} = 1000$ expected collisions — useless. That is why serious hashing uses $p \approx 2^{61}$ (bound $\approx 4 \cdot 10^{-7}$) or two moduli.
+- **Perfect matching existence** (Tutte matrix, Lovász 1979): the determinant of a random substitution is nonzero w.h.p. iff a perfect matching exists.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Evaluate at one point (Horner)", time: "O(n)", space: "O(1)" },
+  { operation: "Add / subtract", time: "O(n)", space: "O(n)" },
+  { operation: "Multiply — schoolbook", time: "O(nm)", space: "O(n + m)", note: "2^16 × 2^16: 4326 ms" },
+  { operation: "Multiply — Karatsuba", time: "O(n^1.585)", space: "O(n log n)", note: "2^16 × 2^16: 271 ms; any ring" },
+  { operation: "Multiply — FFT/NTT", time: "O(n log n)", space: "O(n)", note: "needs roots of unity" },
+  { operation: "Divide with remainder — schoolbook", time: "O(nm)", space: "O(n)" },
+  { operation: "Divide by (x − c)", time: "O(n)", space: "O(n)" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Polynomial Multiplication 1", platform: "Kattis", link: "https://open.kattis.com/problems/polymul1", difficulty: "—", concepts: ["schoolbook"], tier: "warmup" },
+  { name: "Polynomial Multiplication 2", platform: "Kattis", link: "https://open.kattis.com/problems/polymul2", difficulty: "—", concepts: ["FFT needed"], tier: "warmup" },
+  { name: "POLYMUL — Polynomial Multiplication", platform: "SPOJ", link: "https://www.spoj.com/problems/POLYMUL/", difficulty: "—", concepts: ["Karatsuba or FFT"], tier: "standard" },
+  { name: "Convolution (mod 2^64)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convolution_mod_2_64", difficulty: "—", concepts: ["Karatsuba", "no NTT available"], tier: "advanced", trick: "Karatsuba with unsigned 64-bit overflow is the modular arithmetic for free; or use CRT over several NTT primes." },
+  { name: "Division of Polynomials", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/division_of_polynomials", difficulty: "—", concepts: ["schoolbook first", "then Newton"], tier: "standard" },
+]} />
+
+---
+
+## Related Topics
+
+- [FFT](/math/polynomials/fft) / [NTT](/math/polynomials/ntt) — $O(n \log n)$ multiplication
+- [Lagrange Interpolation](/math/polynomials/lagrange-interpolation) — constructing the polynomial through given points
+- [Polynomial Operations](/math/polynomials/polynomial-operations) — fast division, Taylor shift, GCD
+- [Finite Fields](/math/algebra/finite-fields) — arithmetic in $\mathbb{F}_p[x]/(f)$
+
+---
+
+## References
+
+1. A. Karatsuba, Yu. Ofman — *Multiplication of Many-Digital Numbers by Automatic Computers*, Doklady Akad. Nauk SSSR 145, 1962.
+2. V. Ya. Pan — *Methods of Computing Values of Polynomials*, Russian Math. Surveys 21(1), 1966. Optimality of Horner.
+3. J. T. Schwartz — *Fast Probabilistic Algorithms for Verification of Polynomial Identities*, J. ACM 27(4), 1980; R. Zippel — *Probabilistic Algorithms for Sparse Polynomials*, EUROSAM 1979.
+4. D. E. Knuth — *The Art of Computer Programming*, Vol. 2, §4.6 (Polynomial Arithmetic).
+5. J. von zur Gathen, J. Gerhard — *Modern Computer Algebra*, 3rd ed., Ch. 2 & 8.

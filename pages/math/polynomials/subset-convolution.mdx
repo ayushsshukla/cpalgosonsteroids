@@ -1,0 +1,214 @@
+---
+title: Subset Convolution
+description: Convolution over disjoint unions in O(n² 2ⁿ) via the ranked zeta transform (Björklund–Husfeldt–Kaski–Koivisto) — proof, implementation, set power series exp, and the O(n 2ⁿ) mod-4 trick of CF 1034E
+---
+
+import { Callout } from '../../../components/Callout'
+import { ComplexityTable } from '../../../components/ComplexityTable'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Subset Convolution
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[
+  { title: "OR / AND / XOR Convolutions", href: "/math/polynomials/or-and-xor-conv" },
+  { title: "SOS DP", href: "/math/bitmask/sos-dp" },
+  { title: "Formal Power Series (exp)", href: "/math/polynomials/formal-power-series" }
+]} />
+
+## Why This Topic Matters
+
+Bitmask DPs over a ground set of $n \le 20$ elements often split a set $S$ into **two disjoint parts**:
+$$c[S] = \sum_{T \subseteq S} a[T]\; b[S \setminus T] .$$
+Enumerating all submasks of all masks costs $\sum_S 2^{|S|} = 3^n$: about $3.5 \cdot 10^9$ for $n = 20$, which is too slow. OR-convolution is $O(n 2^n)$, but it also counts **overlapping** pairs $T \cup U = S$ with $T \cap U \neq \emptyset$. The **subset convolution** of Björklund, Husfeldt, Kaski and Koivisto (2007) repairs this with one extra idea, *ranking by size*, and runs in $O(n^2 2^n)$.
+
+It is the engine behind exact algorithms for graph colouring, partitioning and covering ("Fourier meets Möbius"), and behind "count ways to partition the vertex set into connected pieces".
+
+---
+
+## Learning Objectives
+
+- Explain why OR-convolution over-counts, and how cardinality fixes it
+- Prove the ranked zeta algorithm correct
+- Implement it in $O(n^2 2^n)$, and extend it to set power series $\exp$
+- Use the $4^{|S|}$ trick to get subset convolution mod 4 in $O(n 2^n)$
+
+---
+
+## Why $3^n$?
+
+Each element of the ground set is in exactly one of three states relative to a pair $(T \subseteq S)$: outside $S$, in $T$, or in $S \setminus T$. So the number of pairs is $3^n$. This is the cost of the classic submask loop `for (T = S; T; T = (T - 1) & S)` summed over all $S$.
+
+---
+
+## The Rank Trick
+
+<Callout type="theorem" title="Key observation">
+For $T, U \subseteq [n]$: $\;T \cap U = \emptyset \iff |T| + |U| = |T \cup U|$.
+</Callout>
+
+So add a **size variable** $z$. Define the ranked arrays
+$$a_k[S] = \begin{cases} a[S] & |S| = k \\ 0 & \text{otherwise,}\end{cases}$$
+i.e. treat each set function as a polynomial in $z$ whose coefficient $z^{|S|}$ carries $a[S]$. Now OR-convolve "as polynomials in $z$":
+$$c_k = \sum_{i + j = k} a_i \circledast_{\cup} b_j .$$
+Then $c_k[S] = \sum \{ a[T] b[U] : T \cup U = S,\ |T| + |U| = k \}$. Reading $k = |S|$ keeps exactly the disjoint pairs:
+$$c[S] = c_{|S|}[S].$$
+
+**Algorithm.**
+1. OR-zeta each rank layer: $\hat a_k = \zeta(a_k)$ and $\hat b_k = \zeta(b_k)$. Cost $O(n \cdot n 2^n)$.
+2. For each $S$, multiply the rank polynomials: $\hat c_k[S] = \sum_{i=0}^{k} \hat a_i[S]\, \hat b_{k-i}[S]$. Cost $O(n^2 2^n)$.
+3. Möbius each layer and read the diagonal: $c[S] = \mu(\hat c_{|S|})[S]$. Cost $O(n^2 2^n)$.
+
+<Callout type="proof">
+Zeta and Möbius are linear and act on each rank layer separately, so step 2 computes $\zeta(c_k)$ with $c_k = \sum_{i+j=k} a_i \circledast_\cup b_j$. This is the OR-convolution theorem applied term by term. Möbius recovers $c_k$. By the observation above, a pair $(T,U)$ contributes to $c_k[S]$ with $k = |S|$ iff it is disjoint. $\square$
+</Callout>
+
+```cpp filename="subset.hpp"
+// c[S] = sum_{T subset S} a[T] b[S \ T].  O(n^2 2^n).
+vector<mint> subset_convolution(const vector<mint>& a, const vector<mint>& b) {
+    int N = a.size(), n = __builtin_ctz(N);
+    // ranked zeta: ah[k][S] = sum over T subset S with |T| = k of a[T]
+    vector<vector<mint>> ah(n + 1, vector<mint>(N)), bh = ah, ch = ah;
+    for (int S = 0; S < N; S++) {
+        ah[__builtin_popcount(S)][S] = a[S];
+        bh[__builtin_popcount(S)][S] = b[S];
+    }
+    for (int k = 0; k <= n; k++) zeta_or(ah[k], false), zeta_or(bh[k], false);
+    for (int k = 0; k <= n; k++)                    // polynomial product in the rank variable
+        for (int i = 0; i <= k; i++)
+            for (int S = 0; S < N; S++) ch[k][S] += ah[i][S] * bh[k - i][S];
+    for (int k = 0; k <= n; k++) zeta_or(ch[k], true);
+    vector<mint> c(N);
+    for (int S = 0; S < N; S++) c[S] = ch[__builtin_popcount(S)][S];
+    return c;
+}
+```
+
+Measured: ≈ 1.4 s for $n = 20$ with this straightforward layout. Two easy speed-ups: store the data as `[S][rank]` so step 2 is cache-friendly, and skip the ranks with $i \gt |S|$, which are always zero after zeta.
+
+---
+
+## Set Power Series: $\exp$ Counts Set Partitions
+
+Once a set function is ranked and zeta-transformed, each $S$ carries an ordinary **polynomial in $z$**. Any power-series operation can be applied there pointwise. The most useful one is $\exp$:
+$$(\exp f)[S] = \sum_{\{B_1, \ldots, B_r\} \text{ partition of } S} \;\prod_i f[B_i], \qquad f[\emptyset] = 0 .$$
+This is the subset analogue of "labelled structures = sets of connected components". If $f[B]$ counts connected structures on $B$, then $\exp f$ counts all structures. Conversely, $\log g$ recovers connected ones from all of them (e.g. connected spanning subgraphs of an $n \le 20$ vertex graph).
+
+```cpp filename="subset.hpp"
+// Set power series exp: g[S] = sum over partitions {B_1..B_r} of S of prod f[B_i]  (f[0] == 0).
+// Ranked zeta; at each S the rank polynomial is exponentiated in O(n^2); then Mobius.
+vector<mint> set_exp(const vector<mint>& f) {
+    int N = f.size(), n = __builtin_ctz(N);
+    assert(f[0] == 0);
+    vector<vector<mint>> fh(n + 1, vector<mint>(N));
+    for (int S = 0; S < N; S++) fh[__builtin_popcount(S)][S] = f[S];
+    for (int k = 0; k <= n; k++) zeta_or(fh[k], false);
+    vector<mint> inv = inverses(n + 1), p(n + 1), e(n + 1);
+    for (int S = 0; S < N; S++) {
+        // e = exp(p) for p = sum_k fh[k][S] z^k (p_0 = 0):  m e_m = sum_{k=1..m} k p_k e_{m-k}
+        for (int k = 0; k <= n; k++) p[k] = fh[k][S];
+        e[0] = 1;
+        for (int m = 1; m <= n; m++) {
+            mint s = 0;
+            for (int k = 1; k <= m; k++) s += mint(k) * p[k] * e[m - k];
+            e[m] = s * inv[m];
+        }
+        for (int k = 0; k <= n; k++) fh[k][S] = e[k];
+    }
+    for (int k = 0; k <= n; k++) zeta_or(fh[k], true);
+    vector<mint> g(N);
+    for (int S = 0; S < N; S++) g[S] = fh[__builtin_popcount(S)][S];
+    return g;
+}
+```
+
+Each per-$S$ exponential is the $O(n^2)$ recurrence $m\,e_m = \sum_{k} k\,p_k\, e_{m-k}$, since $n \le 20$ makes Newton pointless. The test suite checks the result against the $O(3^n)$ recursion "the block containing the lowest element of $S$" for $n \le 10$. At $n = 20$ it takes ≈ 1.2 s.
+
+---
+
+## Mod 4 in $O(n 2^n)$: The $4^{|S|}$ Trick (CF 1034E)
+
+CF 1034E asks for $c[S] \bmod 4$ with $n = 21$, where even $n^2 2^n$ is tight. Scale every input by $4^{|S|}$ and run a **plain** OR-convolution:
+$$\sum_{T \cup U = S} a_T 4^{|T|}\, b_U 4^{|U|} = 4^{|S|}\!\!\sum_{\substack{T \cup U = S\\ T \cap U = \emptyset}}\!\! a_T b_U \;+\; \big(\text{multiples of } 4^{|S|+1}\big),$$
+because overlapping pairs have $|T| + |U| \ge |S| + 1$. Dividing by $4^{|S|}$ and reducing mod $4$ deletes them. All arithmetic can wrap mod $2^{64}$: we need the value mod $4^{|S|+1} \le 2^{44}$, and wrap-around preserves residues mod every power of two up to $2^{64}$.
+
+```cpp filename="subset.hpp"
+// CF 1034E: subset convolution mod 4 in O(n 2^n), no ranks. Scale a[S] by 4^{|S|}:
+//   sum_{T | U = S} a_T 4^{|T|} b_U 4^{|U|}  =  4^{|S|} * (disjoint part)  +  multiples of 4^{|S|+1}
+// because |T| + |U| > |S| exactly when T and U overlap. Divide by 4^{|S|}, take mod 4.
+// Arithmetic mod 2^64 (unsigned wrap) is enough: we only need the value mod 4^{|S|+1} <= 2^44.
+vector<int> subset_convolution_mod4(const vector<int>& a, const vector<int>& b) {
+    int N = a.size();
+    vector<u64> A(N), B(N);
+    for (int S = 0; S < N; S++) {
+        A[S] = (u64)a[S] << (2 * __builtin_popcount(S));
+        B[S] = (u64)b[S] << (2 * __builtin_popcount(S));
+    }
+    for (int len = 1; len < N; len *= 2)          // OR-zeta on both, wrapping arithmetic
+        for (int S = 0; S < N; S++)
+            if (S & len) A[S] += A[S ^ len], B[S] += B[S ^ len];
+    for (int S = 0; S < N; S++) A[S] *= B[S];
+    for (int len = 1; len < N; len *= 2)          // Mobius
+        for (int S = 0; S < N; S++)
+            if (S & len) A[S] -= A[S ^ len];
+    vector<int> c(N);
+    for (int S = 0; S < N; S++) c[S] = (A[S] >> (2 * __builtin_popcount(S))) & 3;
+    return c;
+}
+```
+
+Measured: ≈ 104 ms for $n = 21$. The same idea works mod $p^e$ for small $p^e$ whenever $(p^e)^{n+1}$ fits in the word size.
+
+---
+
+## Common Mistakes
+
+1. **Reading the wrong rank.** The answer is $c_{|S|}[S]$, not $\sum_k c_k[S]$. The latter is just the OR-convolution.
+2. **Memory.** $(n+1) \times 2^n$ values for each of three arrays: for $n = 20$ with 4-byte values that is about 250 MB. Reuse arrays (compute $\hat c$ into $\hat a$) or use the `[S][k]` layout with in-place products.
+3. **$f[\emptyset] \neq 0$ in set exp.** The exponential of a series with nonzero constant term is not a finite sum over partitions. Factor out $e^{f[\emptyset]}$ or require $0$.
+4. **Assuming OR = disjoint.** If the problem says "split into two parts", overlapping covers must be excluded; that is precisely this page.
+
+---
+
+## Complexity Summary
+
+<ComplexityTable rows={[
+  { operation: "Naive submask enumeration", time: "O(3ⁿ)", space: "O(2ⁿ)", note: "n = 20: 3.5·10⁹" },
+  { operation: "Subset convolution (ranked zeta)", time: "O(n² 2ⁿ)", space: "O(n 2ⁿ)", note: "≈ 1.4 s at n = 20" },
+  { operation: "Set power series exp / log", time: "O(n² 2ⁿ)", space: "O(n 2ⁿ)", note: "≈ 1.2 s at n = 20" },
+  { operation: "Subset convolution mod 4", time: "O(n 2ⁿ)", space: "O(2ⁿ)", note: "≈ 104 ms at n = 21" },
+]} />
+
+---
+
+## Problems
+
+<ProblemTable problems={[
+  { name: "Subset Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/subset_convolution", difficulty: "—", concepts: ["ranked zeta"], tier: "warmup" },
+  { name: "Exp of Set Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/exp_of_set_power_series", difficulty: "—", concepts: ["exp in the rank variable"], tier: "standard" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["(a|b) with a & b = 0"], tier: "standard", trick: "The first factor is exactly a subset convolution of the count array with itself." },
+  { name: "Little C Loves 3 III", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1034/E", difficulty: "3200", concepts: ["mod 4", "4^{|S|} scaling"], tier: "advanced" },
+  { name: "Chromatic Number", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/chromatic_number", difficulty: "—", concepts: ["independent-set zeta", "inclusion–exclusion"], tier: "advanced", why: "Björklund–Husfeldt–Koivisto: k-colourable iff Σ_S (−1)^{n−|S|} i(S)^k > 0." },
+]} />
+
+---
+
+## Related Topics
+
+- [OR / AND / XOR Convolutions](/math/polynomials/or-and-xor-conv) — the unranked transforms
+- [SOS DP](/math/bitmask/sos-dp) — zeta as a DP
+- [Formal Power Series](/math/polynomials/formal-power-series) — exp/log on ordinary series; the rank variable is one
+- [Generating Functions](/math/combinatorics/generating-functions) — "connected = log(all)"
+
+---
+
+## References
+
+1. A. Björklund, T. Husfeldt, P. Kaski, M. Koivisto — *Fourier Meets Möbius: Fast Subset Convolution*, STOC 2007.
+2. A. Björklund, T. Husfeldt, M. Koivisto — *Set Partitioning via Inclusion–Exclusion*, SIAM J. Computing 39(2), 2009. Chromatic number in $O^*(2^n)$.
+3. F. V. Fomin, D. Kratsch — *Exact Exponential Algorithms*, Springer, 2010, Ch. 7 (subset convolution).
+4. Codeforces Round 511 (Div. 1) — editorial of problem 1034E for the $4^{|S|}$ trick.

@@ -1,99 +1,151 @@
 ---
 title: Polynomials & FFT
-description: Polynomial operations, FFT, NTT, and formal power series
+description: Polynomial arithmetic, FFT/NTT, formal power series, multipoint evaluation, bitwise and subset convolutions, online convolution, and Chirp-Z — with a fuzz-tested C++ library
 ---
 
 import { TopicCard, TopicGrid } from '../../../components/TopicCard'
+import { LearningPath } from '../../../components/LearningPath'
+import { Callout } from '../../../components/Callout'
 
 # Polynomials & FFT
+
+A large share of hard counting problems end with "…and this is the coefficient of $x^n$ in some product". This section turns that sentence into running code: multiplication in $O(n \log n)$, then the whole algebra of power series ($1/A$, $\log$, $\exp$, $\sqrt{\ }$), evaluation and interpolation, and the bitwise cousins of convolution.
+
+<Callout type="info" title="One library, tested end to end">
+Every C++ block in this section belongs to one small library (`ntt.hpp` → `fps.hpp` → `ops.hpp` → …). Each block was fuzz-tested against brute force under AddressSanitizer and UBSan, and checked against OEIS sequences and closed forms where available. Timings on each page were measured with g++ 14 -O2 on an Intel i5-13450HX. The code shown on the pages is extracted *from* the tested files, not retyped.
+</Callout>
+
+## Recommended Order
+
+<LearningPath steps={[
+  { title: "Polynomial Basics", href: "/math/polynomials/polynomial-basics", difficulty: "easy", time: "1h", description: "Horner, Karatsuba, division, roots, Schwartz–Zippel" },
+  { title: "FFT", href: "/math/polynomials/fft", difficulty: "hard", time: "4h", description: "Cooley–Tukey, measured precision, 2-FFT and 4-FFT tricks, wildcard matching" },
+  { title: "NTT", href: "/math/polynomials/ntt", difficulty: "hard", time: "3h", description: "Exact transforms mod p, three-prime CRT, D&C products" },
+  { title: "Lagrange Interpolation", href: "/math/polynomials/lagrange-interpolation", difficulty: "hard", time: "3h", description: "O(n) on consecutive points, 'DP is a polynomial in D', sample shifting" },
+  { title: "OR / AND / XOR Convolutions", href: "/math/polynomials/or-and-xor-conv", difficulty: "hard", time: "3h", description: "One principle, three transforms" },
+  { title: "Formal Power Series", href: "/math/polynomials/formal-power-series", difficulty: "expert", time: "6h", description: "Newton iteration: inv, log, exp, sqrt, pow" },
+  { title: "Polynomial Operations", href: "/math/polynomials/polynomial-operations", difficulty: "expert", time: "4h", description: "Fast division, Taylor shift, Bostan–Mori, GCD, root counting" },
+  { title: "Online Convolution", href: "/math/polynomials/online-convolution", difficulty: "expert", time: "4h", description: "CDQ for recurrences that feed on themselves" },
+  { title: "Fast Walsh–Hadamard Transform", href: "/math/polynomials/fwht", difficulty: "hard", time: "3h", description: "Fourier on the hypercube; base-k generalization" },
+  { title: "Subset Convolution", href: "/math/polynomials/subset-convolution", difficulty: "expert", time: "4h", description: "Disjoint unions via ranked zeta; set power series exp" },
+  { title: "Multipoint Evaluation & Interpolation", href: "/math/polynomials/multipoint-eval", difficulty: "expert", time: "5h", description: "Subproduct tree; n! mod p in O(√n log² n)" },
+  { title: "Chirp-Z & Bluestein", href: "/math/polynomials/chirp-z", difficulty: "expert", time: "2h", description: "Geometric progressions and arbitrary-length DFTs" },
+]} />
+
+## Which Tool Do I Need?
+
+| You need… | Use | Cost |
+|---|---|---|
+| $\sum_{i+j=k} a_i b_j$ mod $998244353$ | [NTT](/math/polynomials/ntt) | $O(n \log n)$ |
+| …mod $10^9+7$ / any $m$ | [three-prime NTT](/math/polynomials/ntt#arbitrary-modulus-three-primes--garner) or [4-FFT split](/math/polynomials/fft#convolution-modulo-an-arbitrary-m) | $O(n \log n)$ |
+| exact integers up to about $10^{14}$ | [FFT](/math/polynomials/fft) | $O(n \log n)$ |
+| product of many small polynomials | [D&C product](/math/polynomials/ntt#pattern-product-of-many-polynomials) | $O(N \log^2 N)$ |
+| first $n$ coefficients of $1/A$, $\log A$, $e^A$, $\sqrt A$, $A^k$ | [Formal Power Series](/math/polynomials/formal-power-series) | $O(n \log n)$ |
+| $a_N$ of a linear recurrence, $N = 10^{18}$ | [Bostan–Mori](/math/polynomials/polynomial-operations#bostanmori-n-th-coefficient-of-pq) | $O(d \log d \log N)$ |
+| answer is a polynomial in a huge parameter | [Lagrange](/math/polynomials/lagrange-interpolation) | $O(d)$ |
+| $f$ at $n$ arbitrary points / interpolate | [Subproduct tree](/math/polynomials/multipoint-eval) | $O(n \log^2 n)$ |
+| $f$ at $c, cr, cr^2, \ldots$ | [Chirp-Z](/math/polynomials/chirp-z) | $O(n \log n)$ |
+| $\sum_{i \circ j = k}$ for $\circ \in \{\mid, \&, \oplus\}$ | [Bitwise convolutions](/math/polynomials/or-and-xor-conv) | $O(n 2^n)$ |
+| $\sum_{T \subseteq S} a_T b_{S \setminus T}$ | [Subset convolution](/math/polynomials/subset-convolution) | $O(n^2 2^n)$ |
+| $f_i$ defined by a convolution of earlier $f$ | [Online convolution](/math/polynomials/online-convolution) | $O(n \log^2 n)$ |
+
+## All Topics
 
 <TopicGrid>
   <TopicCard
     title="Polynomial Basics"
     href="/math/polynomials/polynomial-basics"
-    description="Representation, evaluation, arithmetic. Coefficient vs value form."
+    description="Formal polynomials, Horner, Karatsuba, division with remainder, roots, Vandermonde, Schwartz–Zippel."
     difficulty="easy"
     time="1h"
-    tags={["polynomial", "evaluation", "roots"]}
+    tags={["Horner", "Karatsuba", "roots", "Schwartz–Zippel"]}
   />
   <TopicCard
     title="FFT — Fast Fourier Transform"
     href="/math/polynomials/fft"
-    description="Polynomial multiplication in O(n log n). Cooley-Tukey algorithm."
+    description="Cooley–Tukey, accurate roots, measured precision, real 2-FFT trick, arbitrary-mod 4-FFT, wildcard matching."
     difficulty="hard"
-    time="5h"
-    tags={["FFT", "DFT", "convolution", "complex"]}
+    time="4h"
+    tags={["FFT", "precision", "string matching"]}
   />
   <TopicCard
     title="NTT — Number Theoretic Transform"
     href="/math/polynomials/ntt"
-    description="Exact FFT over integer moduli. NTT-friendly primes."
+    description="Exact convolution in F_p, roots of unity iff n | p−1, three-prime Garner, product of many polynomials."
     difficulty="hard"
     time="3h"
-    tags={["NTT", "998244353", "modular FFT"]}
+    tags={["NTT", "998244353", "Garner", "D&C product"]}
   />
   <TopicCard
     title="Formal Power Series"
     href="/math/polynomials/formal-power-series"
-    description="Polynomial inverse, log, exp, sqrt. All O(n log n)."
+    description="Newton iteration with proof; inverse, log, exp, sqrt, pow; connected graphs, Catalan, partitions."
     difficulty="expert"
-    time="8h"
-    tags={["FPS", "poly inv", "poly log", "poly exp"]}
+    time="6h"
+    tags={["Newton", "inv", "log", "exp", "sqrt"]}
   />
   <TopicCard
     title="Polynomial Operations"
     href="/math/polynomials/polynomial-operations"
-    description="Division, GCD, power, composition using FPS primitives."
+    description="Fast divmod, Taylor shift, Stirling numbers, Bostan–Mori, GCD, counting roots in F_p."
     difficulty="expert"
     time="4h"
-    tags={["poly div", "poly GCD", "composition"]}
+    tags={["divmod", "Taylor shift", "Bostan–Mori", "gcd"]}
   />
   <TopicCard
     title="Multipoint Evaluation & Interpolation"
     href="/math/polynomials/multipoint-eval"
-    description="Evaluate degree-n poly at n points in O(n log² n)."
+    description="Subproduct and remainder trees, interpolation via M'(x_i), n! mod p for n up to 10⁹."
     difficulty="expert"
     time="5h"
-    tags={["multipoint eval", "interpolation", "subproduct tree"]}
+    tags={["subproduct tree", "interpolation", "factorial mod p"]}
   />
   <TopicCard
     title="Lagrange Interpolation"
     href="/math/polynomials/lagrange-interpolation"
-    description="Recover polynomial from n+1 points. O(n²) naive, O(n log n) FPS."
+    description="O(n²) general, O(n) on 0..n, sums of powers, DP-is-a-polynomial, shifting sample points."
     difficulty="hard"
     time="3h"
-    tags={["Lagrange", "interpolation", "reconstructing polynomial"]}
+    tags={["Lagrange", "Σ i^k", "sample shift"]}
   />
   <TopicCard
-    title="Subset Sum Convolution"
+    title="Subset Convolution"
     href="/math/polynomials/subset-convolution"
-    description="Sum over subsets with cardinality constraint. O(n² 2^n)."
+    description="Disjoint-union convolution in O(n² 2ⁿ), set power series exp, the 4^|S| mod-4 trick."
     difficulty="expert"
     time="4h"
-    tags={["subset sum conv", "ranked zeta", "OR conv"]}
+    tags={["ranked zeta", "set exp", "O(n² 2ⁿ)"]}
   />
   <TopicCard
     title="OR / AND / XOR Convolutions"
     href="/math/polynomials/or-and-xor-conv"
-    description="Zeta, Möbius transforms for OR/AND. Walsh-Hadamard for XOR."
+    description="Characters make convolutions pointwise: zeta, Möbius, Walsh–Hadamard; algebra requirements."
     difficulty="hard"
     time="3h"
-    tags={["OR conv", "AND conv", "XOR conv", "FWHT"]}
+    tags={["zeta", "Möbius", "WHT", "SOS"]}
+  />
+  <TopicCard
+    title="Fast Walsh–Hadamard Transform"
+    href="/math/polynomials/fwht"
+    description="Hadamard matrices, exact integer XOR convolution, CF 662C, powers, base-k transforms."
+    difficulty="hard"
+    time="3h"
+    tags={["FWHT", "XOR", "hypercube", "base k"]}
   />
   <TopicCard
     title="Online Convolution"
     href="/math/polynomials/online-convolution"
-    description="Compute convolution where each term depends on previous results."
+    description="CDQ relaxed multiplication: semi- and fully relaxed, exp, rooted trees, time-DP on graphs."
     difficulty="expert"
     time="4h"
-    tags={["online conv", "CDQ", "divide-conquer"]}
+    tags={["CDQ", "relaxed", "O(n log² n)"]}
   />
   <TopicCard
-    title="Chirp-Z & Bluestein FFT"
+    title="Chirp-Z & Bluestein"
     href="/math/polynomials/chirp-z"
-    description="FFT on non-power-of-2 sizes. Evaluate poly at geometric progression."
+    description="Evaluate on geometric progressions with one convolution; DFTs of any length n | p−1."
     difficulty="expert"
-    time="3h"
-    tags={["Bluestein", "chirp-Z", "arbitrary n FFT"]}
+    time="2h"
+    tags={["Bluestein", "chirp-z", "arbitrary-length DFT"]}
   />
 </TopicGrid>

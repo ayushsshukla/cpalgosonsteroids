@@ -1,0 +1,106 @@
+---
+title: "Line Container"
+description: "Keep a set of lines in a std::multiset, add lines in any order, and ask for the highest one at x"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Line Container
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Convex Hull Trick", href: "/math/optimization/convex-hull-trick" }, { title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+**The problem.** Lines $y = kx + m$ are added in any order. Report the largest value at a given $x$.
+
+A [Li Chao tree](/ds/segment-tree/lichao-tree) solves this. The **line container** is the other standard tool. It has no fixed range of $x$, and it stores exactly the lines that matter.
+
+## What the maximum looks like
+
+Draw several lines and follow the highest one from left to right. You get a chain that bends upwards. The slopes along it increase. Each line on it is the best in one interval of $x$, and lines below the chain are never needed.
+
+So store the lines of the chain **sorted by slope**. With each line, store the last integer $x$ at which it is still at least as good as the next one; call it `until`. Then:
+
+- **Query $x$:** the best line is the first one with `until` $\ge x$. Binary search.
+- **Insert:** put the line at its place by slope. Then remove neighbours it makes useless, or remove the new line itself.
+
+A line is useless if its successor takes over no later than its predecessor hands over to it: its interval is empty.
+
+## Two orders in one set
+
+We insert by slope, but search by `until`. Since both increase along the chain, one `multiset` can serve both. With `less<>` as comparison type, `lower_bound` accepts a plain number.
+
+```cpp filename="line_container.hpp"
+// Maximum of lines k*x + m. Insert in any order, amortized O(log n); query O(log n). Integer x.
+struct LineContainer {
+    struct Line {
+        ll k, m;
+        mutable ll until;                         // last x at which this line is the best; changes inside the set
+        bool operator<(const Line& o) const { return k < o.k; }
+        bool operator<(ll x) const { return until < x; }
+    };
+    multiset<Line, less<>> s;
+    using It = multiset<Line, less<>>::iterator;
+    static ll floor_div(ll a, ll b) { return a / b - ((a ^ b) < 0 && a % b); }
+    bool covers(It x, It y) {                     // sets x->until; true if y has no interval left
+        if (y == s.end()) { x->until = LLONG_MAX; return false; }
+        if (x->k == y->k) x->until = x->m > y->m ? LLONG_MAX : LLONG_MIN;
+        else x->until = floor_div(y->m - x->m, x->k - y->k);
+        return x->until >= y->until;
+    }
+    void add(ll k, ll m) {
+        auto z = s.insert({k, m, 0}), y = z++, x = y;
+        while (covers(y, z)) z = s.erase(z);      // remove lines to the right
+        if (x != s.begin() && covers(--x, y)) covers(x, y = s.erase(y));
+        while ((y = x) != s.begin() && (--x)->until >= y->until) covers(x, s.erase(y));          // and to the left
+    }
+    ll query(ll x) const {                        // the container must not be empty
+        auto& l = *s.lower_bound(x);
+        return l.k * x + l.m;
+    }
+};
+```
+
+This compact form is well known from the KTH competition library (KACTL). For the **minimum**, insert $(-k, -m)$ and negate the result.
+
+## Amortized cost
+
+Each line is inserted once and removed at most once. Every step of the loops removes a line. So $n$ insertions cost $O(n \log n)$ in total.
+
+## Which tool for lines?
+
+| Situation | Tool |
+|--|--|
+| slopes sorted, queries sorted | [deque](/math/optimization/convex-hull-trick), $O(1)$ amortized |
+| slopes sorted, queries not | vector with binary search |
+| any order | **line container** or Li Chao tree |
+| line segments, or undo, or persistence | [Li Chao tree](/ds/segment-tree/lichao-tree) |
+| very large $x$, unknown range | line container |
+| lines are removed, offline | Li Chao tree inside a [segment tree over time](/ds/dsu/offline-connectivity) |
+| best line among lines $l$ to $r$ | a segment tree with a hull in every node |
+
+## Common mistakes
+
+1. **Overflow** in `k * x + m`. Estimate it first.
+2. **`until` with real numbers.** For real $x$, store the exact crossing, and do not round down.
+3. **Maximum and minimum mixed up.** This class returns the maximum.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Line Add Get Min", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/line_add_get_min", difficulty: "—", concepts: [], why: "Negate, then use the class.", tier: "warmup" },
+  { name: "Monster Game II", platform: "CSES", link: "https://cses.fi/problemset/task/2085", difficulty: "—", concepts: [], why: "Slopes in any order.", tier: "standard" },
+  { name: "The Fair Nut and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Sorted slopes. Use either tool.", tier: "standard" },
+  { name: "Product Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/631/E", difficulty: "2600", concepts: ["data structures", "dp"], why: "Best single move.", tier: "standard" },
+  { name: "Bear and Bowling 4", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/660/F", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Queries against lines of a prefix.", tier: "advanced" },
+  { name: "Fedor Runs for President", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1179/D", difficulty: "2700", concepts: ["data structures", "dp"], why: "A tree DP whose transitions are lines.", tier: "advanced" },
+  { name: "Escape Through Leaf", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/932/F", difficulty: "2700", concepts: ["data structures", "dp"], why: "Merge containers, small into large.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Dynamic Convex Hull](/ds/geometry-structures/dynamic-convex-hull) deals with the same picture, but for points.
+
+**Further reading:** [cp-algorithms: Convex hull trick and Li Chao tree](https://cp-algorithms.com/geometry/convex_hull_trick.html) · [KACTL: KTH Algorithm Competition Template Library](https://github.com/kth-competitive-programming/kactl)

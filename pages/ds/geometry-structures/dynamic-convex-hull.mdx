@@ -1,0 +1,100 @@
+---
+title: "Dynamic Convex Hull"
+description: "Keep the convex hull while points are added, with two sorted maps. Test points, and find the furthest point in a direction"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Dynamic Convex Hull
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Convex Hull", href: "/math/geometry/convex-hull" }, { title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+**The problem.** Points are added one by one. After each, report whether a given point lies inside the [convex hull](/math/geometry/convex-hull) of all points so far.
+
+Rebuilding the hull each time costs $O(n \log n)$ per point. But usually very little changes.
+
+## Two halves
+
+Split the hull into its upper and lower half. Each half goes from left to right, so it can be stored in a `map` from $x$ to $y$.
+
+**Inside the upper half?** Find the two hull points left and right of $x$, and check that the point is not above the line between them.
+
+**Adding a point to the upper half:**
+
+1. If it is already below or on the hull, nothing changes.
+2. Otherwise insert it. Its neighbours may now be dented inwards. Remove the right neighbour for as long as it does not lie strictly above the line from the new point to the one after it. Do the same on the left.
+
+Each point is added once and removed at most once. So this is $O(\log n)$ amortized.
+
+For the lower half, flip the sign of all $y$-values and use the same code.
+
+```cpp filename="dynamic_hull.hpp"
+// Convex hull under insertions. Amortized O(log n). Coordinates up to about 10^9.
+struct UpperHull {
+    map<ll, ll> p;                                // x -> y
+    using It = map<ll, ll>::iterator;
+    static ll cross(pair<ll, ll> a, pair<ll, ll> b, pair<ll, ll> c) {
+        return (b.first - a.first) * (c.second - a.second) - (b.second - a.second) * (c.first - a.first);
+    }
+    bool under(ll x, ll y) const {                // on or below the hull
+        auto r = p.lower_bound(x);
+        if (r == p.end()) return false;
+        if (r->first == x) return y <= r->second;
+        if (r == p.begin()) return false;
+        return cross(*prev(r), *r, {x, y}) <= 0;
+    }
+    bool useless(It it) const {                   // not a strict corner between its neighbours
+        return it != p.begin() && next(it) != p.end() && cross(*prev(it), *it, *next(it)) >= 0;
+    }
+    void add(ll x, ll y) {
+        if (under(x, y)) return;
+        auto it = p.insert_or_assign(x, y).first;
+        while (next(it) != p.end() && useless(next(it))) p.erase(next(it));
+        while (it != p.begin() && useless(prev(it))) p.erase(prev(it));
+    }
+};
+struct DynamicHull {
+    UpperHull up, down;
+    void add(ll x, ll y) { up.add(x, y); down.add(x, -y); }
+    bool contains(ll x, ll y) const { return up.under(x, y) && down.under(x, -y); }              // border counts
+};
+```
+
+## The furthest point in a direction
+
+"Maximise $ax + by$ over all points" asks for the hull point that is furthest in direction $(a, b)$. If $b \gt 0$, this is
+
+$$b \cdot \max_i \left( x_i \cdot \tfrac{a}{b} + y_i \right)$$
+
+Each point $(x_i, y_i)$ has become a **line** with slope $x_i$ and intercept $y_i$, evaluated at $a/b$. So a [line container](/ds/geometry-structures/convex-hull-trick-ds) answers this question. The upper hull of points and the upper envelope of lines are the same thing seen from two sides. This is called **duality**.
+
+## Area and length
+
+To keep the area or the perimeter up to date, subtract the contribution of an edge when it disappears and add those of new edges. Each insertion changes only edges that are added or removed.
+
+## With deletions
+
+Deletions are far more difficult, since points that were hidden may reappear.
+
+- **Offline:** every point lives during a time interval. Put it into a [segment tree over time](/ds/dsu/offline-connectivity), and undo insertions when leaving a node. For the undo, record which points were removed.
+- **Only deletions, offline:** go backwards in time. Deletions become insertions.
+- **Online:** Overmars and van Leeuwen keep a balanced tree in which every node knows how the hulls of its two halves are joined. This costs $O(\log^2 n)$ per operation and is rarely needed.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Convex Hull", platform: "CSES", link: "https://cses.fi/problemset/task/2195", difficulty: "—", concepts: [], why: "The static version.", tier: "warmup" },
+  { name: "Professor's task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/70/D", difficulty: "2700", concepts: ["data structures", "geometry"], why: "The program above.", tier: "standard" },
+  { name: "U2", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1142/C", difficulty: "2400", concepts: ["geometry"], why: "Parabolas turn into points by a change of coordinates.", tier: "standard" },
+  { name: "Lena and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/678/F", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Maximise ax + y with deletions, offline.", tier: "advanced" }
+]} />
+## Where to go next
+
+That completes this section. [Sweep Line Structures](/ds/geometry-structures/sweep-line) is worth reading again now.
+
+**Further reading:** M. Overmars and J. van Leeuwen, *Maintenance of Configurations in the Plane*, 1981 · [cp-algorithms: Convex Hull construction](https://cp-algorithms.com/geometry/convex-hull.html)

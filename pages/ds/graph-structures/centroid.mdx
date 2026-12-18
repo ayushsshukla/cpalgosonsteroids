@@ -1,0 +1,170 @@
+---
+title: "Centroid Decomposition"
+description: "Divide and conquer on trees. Count paths by length, and find the nearest marked node, in O(n log n)"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Centroid Decomposition
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Trees", href: "/graphs/trees" }, { title: "Small-to-Large", href: "/ds/dsu/dsu-on-trees" }]} />
+
+**The problem.** Count the pairs of nodes in a tree whose distance is exactly $k$.
+
+On an array we would divide and conquer: cut in the middle, count the pairs that cross the cut, and solve both halves. What is the "middle" of a tree?
+
+## The centroid
+
+A **centroid** is a node whose removal leaves only parts of size at most $n/2$. Every tree has one.
+
+To find it, start anywhere. If some neighbouring part has more than $n/2$ nodes, step into it. You never step back, because the part behind you then has fewer than $n/2$ nodes. So the walk ends, and where it ends is a centroid.
+
+## The plan
+
+1. Find the centroid $c$.
+2. Deal with all paths **through $c$**.
+3. Remove $c$ and repeat in each remaining part.
+
+Every path is handled exactly once: at the first centroid that lies on it. Sizes at least halve in each round, so each node takes part in at most $\log_2 n + 1$ rounds. If step 2 is linear in the part's size, the total is $O(n \log n)$.
+
+## Counting pairs at distance k
+
+For the centroid $c$, every node has a depth $d$ (its distance to $c$). A path through $c$ has length $d_1 + d_2$, with the two ends in *different* branches. So go through the branches one at a time. First count matches with all earlier branches, and only then add this branch to the table.
+
+```cpp filename="centroid_paths.hpp"
+// Number of unordered pairs at distance exactly k (k >= 1). O(n log n).
+struct FixedLengthPaths {
+    const vector<vector<int>>& g;
+    int k;
+    vector<int> size, cnt;
+    vector<char> gone;
+    ll total = 0;
+    FixedLengthPaths(const vector<vector<int>>& g, int k)
+        : g(g), k(k), size(g.size()), cnt(g.size() + 1), gone(g.size()) { solve(0); }
+
+    int measure(int v, int p) {
+        size[v] = 1;
+        for (int u : g[v]) if (u != p && !gone[u]) size[v] += measure(u, v);
+        return size[v];
+    }
+    int centroid(int v, int p, int all) {
+        for (int u : g[v]) if (u != p && !gone[u] && size[u] > all / 2) return centroid(u, v, all);
+        return v;
+    }
+    void collect(int v, int p, int d, vector<int>& out) {
+        if (d > k) return;
+        out.push_back(d);
+        for (int u : g[v]) if (u != p && !gone[u]) collect(u, v, d + 1, out);
+    }
+    void solve(int v) {
+        int c = centroid(v, -1, measure(v, -1)), deepest = 0;
+        cnt[0] = 1;                               // the centroid itself
+        for (int u : g[c]) {
+            if (gone[u]) continue;
+            vector<int> ds;
+            collect(u, c, 1, ds);
+            for (int d : ds) if (k - d < (int)cnt.size()) total += cnt[k - d];
+            for (int d : ds) { cnt[d]++; deepest = max(deepest, d); }
+        }
+        fill(cnt.begin(), cnt.begin() + deepest + 1, 0);          // clear only what was used
+        gone[c] = 1;
+        for (int u : g[c]) if (!gone[u]) solve(u);
+    }
+};
+```
+
+Clearing the whole table in each round would cost $O(n)$ for each of $n$ centroids. Clear only the used part.
+
+## The centroid tree
+
+Connect each centroid with the centroids found in the next round below it. This gives a new tree with two useful properties:
+
+- its depth is at most $\log_2 n$
+- for any two nodes $u$ and $v$, their lowest common ancestor **in the centroid tree** lies on the real path between $u$ and $v$
+
+So the distance splits: $dist(u, v) = dist(u, c) + dist(c, v)$ for some common centroid ancestor $c$. There are only $O(\log n)$ candidates.
+
+**Example.** Mark nodes one after another, and ask for the distance to the nearest marked node.
+
+Each centroid $c$ stores `best[c]`, the smallest distance from $c$ to a marked node in its part. To mark $v$, update all centroid ancestors of $v$. To query $u$, take the minimum of $dist(u, c) + best[c]$ over all centroid ancestors of $u$.
+
+```cpp filename="centroid_tree.hpp"
+// Mark nodes, find the distance to the nearest marked node. Build O(n log n), operations O(log n).
+struct NearestMarked {
+    const vector<vector<int>>& g;
+    vector<int> size, up, level, best;            // up[c]: parent in the centroid tree
+    vector<vector<int>> dist;                     // dist[l][v]: distance from v to its ancestor of level l
+    vector<char> gone;
+    NearestMarked(const vector<vector<int>>& g)
+        : g(g), size(g.size()), up(g.size(), -1), level(g.size()), best(g.size(), INT_MAX / 2), gone(g.size()) { build(0, -1, 0); }
+
+    int measure(int v, int p) {
+        size[v] = 1;
+        for (int u : g[v]) if (u != p && !gone[u]) size[v] += measure(u, v);
+        return size[v];
+    }
+    void distances(int v, int p, int d, int l) {
+        dist[l][v] = d;
+        for (int u : g[v]) if (u != p && !gone[u]) distances(u, v, d + 1, l);
+    }
+    void build(int v, int parent, int l) {
+        int all = measure(v, -1), p = -1;
+        for (bool moved = true; moved;) {         // walk to the centroid
+            moved = false;
+            for (int u : g[v]) if (u != p && !gone[u] && size[u] > all / 2) { p = v; v = u; moved = true; break; }
+        }
+        if ((int)dist.size() <= l) dist.emplace_back(g.size());
+        distances(v, -1, 0, l);
+        up[v] = parent; level[v] = l; gone[v] = 1;
+        for (int u : g[v]) if (!gone[u]) build(u, v, l + 1);
+    }
+    void mark(int v) { for (int c = v; c != -1; c = up[c]) best[c] = min(best[c], dist[level[c]][v]); }
+    int query(int v) const {
+        int res = INT_MAX / 2;
+        for (int c = v; c != -1; c = up[c]) res = min(res, best[c] + dist[level[c]][v]);
+        return res;
+    }
+};
+```
+
+For sums or counts instead of a minimum, a node would be counted twice: in $c$ and in the child part it came from. Store a second table per centroid, "my part as seen from my parent centroid", and subtract it.
+
+## Which decomposition?
+
+| Question | Use |
+|--|--|
+| values along **one** path | [HLD](/ds/graph-structures/hld) |
+| count or optimise over **all** paths | centroid decomposition |
+| nodes within distance $d$ of $v$, with changes | centroid tree |
+| information per subtree | [small-to-large](/ds/dsu/dsu-on-trees) |
+
+## Common mistakes
+
+1. **Forgetting to recompute sizes** after a removal.
+2. **Counting pairs from the same branch.** They do not pass through the centroid.
+3. **Clearing too much** per round.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Finding a Centroid", platform: "CSES", link: "https://cses.fi/problemset/task/2079", difficulty: "—", concepts: [], why: "Only the first step.", tier: "warmup" },
+  { name: "Ciel the Commander", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/321/C", difficulty: "2100", concepts: ["constructive algorithms", "dfs and similar"], why: "Label each node with its level.", tier: "warmup" },
+  { name: "Fixed-Length Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/2080", difficulty: "—", concepts: [], why: "The first program.", tier: "standard" },
+  { name: "Fixed-Length Paths II", platform: "CSES", link: "https://cses.fi/problemset/task/2081", difficulty: "—", concepts: [], why: "Lengths in an interval.", tier: "standard" },
+  { name: "Distance in Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/161/D", difficulty: "1800", concepts: ["dfs and similar", "dp"], why: "Small k: a tree DP works too.", tier: "standard" },
+  { name: "Xenia and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/342/E", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "The second program.", tier: "standard" },
+  { name: "Close Vertices", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/293/E", difficulty: "2700", concepts: ["data structures", "divide and conquer"], why: "Two limits at once: sort and use a Fenwick tree.", tier: "advanced" },
+  { name: "Digit Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/715/C", difficulty: "2700", concepts: ["dfs and similar", "divide and conquer"], why: "Paths that read as multiples of M.", tier: "advanced" },
+  { name: "Palindromes in a Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/E", difficulty: "2400", concepts: ["bitmasks", "data structures"], why: "Palindromic paths, with bitmasks.", tier: "advanced" },
+  { name: "Can Bash Save the Day?", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/757/G", difficulty: "3400", concepts: ["data structures", "divide and conquer"], why: "A persistent centroid tree.", tier: "killer" }
+]} />
+## Where to go next
+
+[Virtual Trees](/ds/graph-structures/virtual-trees) shrink a tree to the nodes that matter.
+
+**Further reading:** [cp-algorithms: Centroid decomposition](https://cp-algorithms.com/graph/centroid_decomposition.html) · [USACO Guide: Centroid Decomposition](https://usaco.guide/plat/centroid)

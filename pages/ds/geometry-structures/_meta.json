@@ -1,10 +1,13 @@
 {
   "index": "Overview",
-  "kd-tree": "KD Tree",
+  "sweep-line": "Sweep Line Structures",
   "range-tree": "Range Tree",
   "interval-tree": "Interval Tree",
-  "sweep-line": "Sweep Line Structures",
-  "convex-hull-trick-ds": "Convex Hull Trick (DS View)",
+  "kd-tree": "KD Tree",
+  "convex-hull-trick-ds": "Line Container",
   "dynamic-convex-hull": "Dynamic Convex Hull",
-  "lichao-ds": "Li Chao Tree (DS View)"
+  "lichao-ds": {
+    "title": "Li Chao Tree →",
+    "href": "/ds/segment-tree/lichao-tree"
+  }
 }

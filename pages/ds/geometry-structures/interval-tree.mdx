@@ -1,0 +1,150 @@
+---
+title: "Interval Tree"
+description: "Store intervals and find one that overlaps a given interval, by remembering the furthest right end in each subtree"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Interval Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }, { title: "Treap", href: "/ds/balanced-bst/treap" }]} />
+
+**The problem.** Meetings are added and cancelled. Given a new time slot, is there a meeting that overlaps it? Which one?
+
+Two intervals $[a, b]$ and $[l, r]$ overlap exactly when $a \le r$ and $l \le b$.
+
+## Easy case first: stored intervals never overlap each other
+
+Then keep them in a `set` ordered by start. Only the last interval that starts at or before $r$ can overlap $[l, r]$, as all earlier ones end even earlier. One look at a neighbour answers the question.
+
+This case is very common: calendars, painted segments, free memory blocks. Always check for it before building anything bigger.
+
+## General case: one more number per node
+
+Store the intervals in a balanced search tree, ordered by **start**. In each node, also store the **largest end** in its subtree.
+
+To find an overlap with $[l, r]$, start at the root:
+
+- If the largest end in the left subtree is at least $l$, go **left**.
+- Otherwise nothing on the left can overlap, as it all ends before $l$. Check this node, then go right.
+
+<Callout type="proof" title="Why going left is safe">
+Suppose the left subtree contains an interval $[a, b]$ with $b \ge l$, but nothing there overlaps. Then $a \gt r$. Everything in the right subtree starts even later than $a$, so it starts after $r$ as well and cannot overlap either. So if the left fails, the right would have failed too.
+</Callout>
+
+```cpp filename="interval_tree.hpp"
+// Intervals with insert, erase, "any overlap" and "all overlaps". Expected O(log n), or O(k log n) for k results.
+struct IntervalTree {
+    struct Node { int lo, hi, id; uint32_t pri; int far; int l = 0, r = 0; };
+    vector<Node> t{Node{0, 0, 0, 0, INT_MIN}};
+    int root = 0;
+    mt19937 rng{4242};
+
+    void pull(int v) { t[v].far = max({t[v].hi, t[t[v].l].far, t[t[v].r].far}); }
+    bool before(int v, int lo, int id) const { return make_pair(t[v].lo, t[v].id) < make_pair(lo, id); }
+    void split(int v, int lo, int id, int& a, int& b) {
+        if (!v) { a = b = 0; return; }
+        int rest;
+        if (before(v, lo, id)) { split(t[v].r, lo, id, rest, b); t[v].r = rest; a = v; }
+        else { split(t[v].l, lo, id, a, rest); t[v].l = rest; b = v; }
+        pull(v);
+    }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        if (t[a].pri > t[b].pri) { int c = merge(t[a].r, b); t[a].r = c; pull(a); return a; }
+        int c = merge(a, t[b].l);
+        t[b].l = c;
+        pull(b);
+        return b;
+    }
+    void insert(int lo, int hi, int id) {         // ids must be distinct
+        int a, b;
+        split(root, lo, id, a, b);
+        t.push_back({lo, hi, id, (uint32_t)rng(), hi});
+        root = merge(merge(a, t.size() - 1), b);
+    }
+    void erase(int lo, int id) {
+        int a, m, b;
+        split(root, lo, id, a, b);
+        split(b, lo, id + 1, m, b);               // m holds this single interval, or nothing
+        root = merge(a, b);
+    }
+    int any_overlap(int l, int r) const {         // id of some interval that meets [l, r], or -1
+        int v = root;
+        while (v) {
+            if (t[v].l && t[t[v].l].far >= l) { v = t[v].l; continue; }
+            if (t[v].lo <= r && l <= t[v].hi) return t[v].id;
+            v = t[v].lo <= r ? t[v].r : 0;
+        }
+        return -1;
+    }
+    void all_overlaps(int v, int l, int r, vector<int>& out) const {
+        if (!v || t[v].far < l) return;           // everything here ends too early
+        all_overlaps(t[v].l, l, r, out);
+        if (t[v].lo > r) return;                  // this and everything to the right start too late
+        if (l <= t[v].hi) out.push_back(t[v].id);
+        all_overlaps(t[v].r, l, r, out);
+    }
+};
+```
+
+## Just counting is easier
+
+How many intervals overlap $[l, r]$? All of them, except those that end before $l$ and those that start after $r$. No interval can do both. So
+
+$$\text{overlaps} = n - \#(\text{end} \lt l) - \#(\text{start} \gt r)$$
+
+Two [Fenwick trees](/ds/fenwick/classic-bit) suffice. No interval tree is needed.
+
+## Three relatives
+
+| Question | Tool |
+|--|--|
+| how many intervals overlap | two Fenwick trees |
+| how many intervals contain the **point** $x$ | [range add, point query](/ds/fenwick/range-update) |
+| how many intervals lie **inside** $[l, r]$ | points $(a, b)$ in a rectangle: [sweep](/ds/geometry-structures/sweep-line) |
+| largest weight of an interval containing $x$ | [lazy segment tree](/ds/segment-tree/lazy-propagation) |
+| list or find the overlapping ones, with changes | **interval tree** |
+
+## Interval sets that merge
+
+"Set all positions from $l$ to $r$ to colour $c$." Keep the maximal blocks of one colour in a map from start to colour. To assign, cut blocks at $l$ and at $r + 1$, delete everything in between, and insert one new block. Every operation adds at most three blocks, and each block is deleted once. So this is $O(\log n)$ amortized.
+
+```cpp filename="colour_map.hpp"
+// Piecewise constant function on the integers: assign a value to [l, r]. Amortized O(log n).
+struct ColourMap {
+    map<ll, int> start;                           // each block runs until the next key
+    ColourMap(int initial) { start[LLONG_MIN] = initial; }
+    int get(ll x) const { return prev(start.upper_bound(x))->second; }
+    void cut(ll x) { int c = get(x); start[x] = c; }
+    void assign(ll l, ll r, int c) {
+        cut(r + 1);
+        cut(l);
+        start.erase(start.find(l), start.find(r + 1));
+        start[l] = c;
+    }
+};
+```
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Movie Festival", platform: "CSES", link: "https://cses.fi/problemset/task/1629", difficulty: "—", concepts: [], why: "Sorting by the end is enough.", tier: "warmup" },
+  { name: "Room Allocation", platform: "CSES", link: "https://cses.fi/problemset/task/1164", difficulty: "—", concepts: [], why: "Intervals and a heap.", tier: "warmup" },
+  { name: "Nested Ranges Count", platform: "CSES", link: "https://cses.fi/problemset/task/2169", difficulty: "—", concepts: [], why: "Inside and outside, with a Fenwick tree.", tier: "standard" },
+  { name: "Physical Education Lessons", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/915/E", difficulty: "2300", concepts: ["data structures", "implementation"], why: "A map of blocks, as above.", tier: "standard" },
+  { name: "Covered Points Count", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/C", difficulty: "1700", concepts: ["data structures", "implementation"], why: "How many points are covered k times.", tier: "standard" },
+  { name: "MEX Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/817/F", difficulty: "2300", concepts: ["binary search", "data structures"], why: "The smallest missing number, with range operations.", tier: "standard" },
+  { name: "Willem, Chtholly and Seniorious", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/896/C", difficulty: "2600", concepts: ["data structures", "probabilities"], why: "Blocks and random assignments.", tier: "advanced" }
+]} />
+## Where to go next
+
+[KD Tree](/ds/geometry-structures/kd-tree), for distances.
+
+**Further reading:** CLRS, chapter 14 (*Augmenting Data Structures*)

@@ -1,10 +1,8 @@
 ---
-title: Persistent Segment Tree
-description: Version-based segment tree — query historical versions, kth number in range
+title: "Persistent Segment Tree"
+description: "One segment tree per prefix of the array in O(n log n) memory. Answers k-th smallest in a range, online"
 ---
 
-import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -14,253 +12,127 @@ import { ProblemTable } from '../../../components/ProblemTable'
   <span className="badge badge-hard">Hard</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Basic Segment Tree", href: "/ds/segment-tree/basic" },
-  { title: "Coordinate Compression", href: "/ds/foundations/coordinate-compression" }
-]} />
+<Prerequisites items={[{ title: "Dynamic Segment Tree", href: "/ds/segment-tree/dynamic" }]} />
 
-## Why This Topic Matters
+**The problem.** Find the $k$-th smallest element among positions $l$ to $r$. The array is fixed, but the queries must be answered immediately.
 
-Persistent segment tree stores all historical versions of a segment tree, with each version sharing structure with previous versions via **path copying**.
+## An idea that needs too much memory
 
-The killer application: **kth smallest element in a range $[l, r]$** in $O(\log n)$.
+For each prefix of the array, take a tree over **values** that stores how often each value occurs. Call the tree of the first $i$ elements $T_i$.
 
-**Contest relevance**: Codeforces Div.1 C/D, any offline query needing "answer for historical state".
+How often does a value occur in $l..r$? As often as in $T_{r+1}$ minus $T_l$ (with positions from 0). This is the same trick as [prefix sums](/ds/basic/prefix-difference), and it works for *every node* of the tree. So we can walk down both trees at once. If the left children differ by at least $k$, the answer lies to the left. Otherwise subtract and go right.
 
----
+Only, $n$ complete trees need $O(n^2)$ memory.
 
-## Key Idea
+## Share what did not change
 
-When updating a segment tree, only $O(\log n)$ nodes change. Instead of modifying them in-place, **create new nodes** and link them.
+$T_{i+1}$ differs from $T_i$ by **one** insertion. It affects only the nodes from the root to one leaf: about $\log_2 n$ of them. So copy just those, and let them point to the old nodes for everything else.
 
-Each version has its own **root**. Versions share unchanged subtrees.
+Each update creates about 18 nodes for $n = 10^5$. All versions together have less than two million nodes.
 
-**Space**: $O(n \log n)$ total for $n$ versions.
+```cpp filename="persistent_segtree.hpp"
+// Versions of a count/sum tree over positions 0..size-1. Node 0 is the empty tree. O(log size) each.
+struct PersistentSegTree {
+    struct Node { ll sum = 0; int l = 0, r = 0; };
+    int size;
+    vector<Node> t{Node{}};
+    PersistentSegTree(int size) : size(size) {}
 
----
-
-## Implementation
-
-```cpp
-struct Node {
-    int l, r;   // child indices (not pointers, for array-based impl)
-    int val;
-};
-
-const int MAXNODES = 20 * 200005;  // n * log(n) * 2
-Node tree[MAXNODES];
-int cnt = 0;
-
-int new_node() { tree[cnt] = {0, 0, 0}; return cnt++; }
-
-// Build initial version
-int build(int l, int r) {
-    int v = new_node();
-    if (l == r) return v;
-    int mid = (l + r) / 2;
-    tree[v].l = build(l, mid);
-    tree[v].r = build(mid + 1, r);
-    return v;
-}
-
-// Update: create new version with a[pos] += val
-int update(int prev, int l, int r, int pos, int val) {
-    int v = new_node();
-    tree[v] = tree[prev];  // copy from previous version
-    if (l == r) {
-        tree[v].val += val;
+    int add(int old, int i, ll x) { return add(old, 0, size - 1, i, x); }       // returns the new root
+    int add(int old, int lo, int hi, int i, ll x) {
+        int v = t.size();
+        t.push_back(t[old]);                      // copy, then change the copy
+        t[v].sum += x;
+        if (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (i <= mid) { int c = add(t[old].l, lo, mid, i, x); t[v].l = c; }
+            else { int c = add(t[old].r, mid + 1, hi, i, x); t[v].r = c; }
+        }
         return v;
     }
-    int mid = (l + r) / 2;
-    if (pos <= mid) tree[v].l = update(tree[prev].l, l, mid, pos, val);
-    else            tree[v].r = update(tree[prev].r, mid + 1, r, pos, val);
-    tree[v].val = tree[tree[v].l].val + tree[tree[v].r].val;
-    return v;
-}
-
-// Query sum [ql, qr] in version v
-int query(int v, int l, int r, int ql, int qr) {
-    if (!v || ql > r || qr < l) return 0;
-    if (ql <= l && r <= qr) return tree[v].val;
-    int mid = (l + r) / 2;
-    return query(tree[v].l, l, mid, ql, qr) +
-           query(tree[v].r, mid + 1, r, ql, qr);
-}
-```
-
----
-
-## Kth Smallest in Range [l, r]
-
-**Build**: for each position $i$ from left to right, create a new segment tree version by inserting $a[i]$ into the frequency tree.
-
-Version $i$ represents the frequency array of $a[1..i]$ over coordinate-compressed values.
-
-**Query kth in $[l, r]$**: walk versions $l-1$ and $r$ simultaneously. At each node, the difference in values gives count in left subtree.
-
-```cpp
-// roots[i] = root after inserting a[1..i]
-vector<int> roots;
-
-// Build
-int N; // coordinate-compressed range size
-roots.push_back(build(1, N));
-for (int i = 0; i < n; i++) {
-    roots.push_back(update(roots.back(), 1, N, a[i], 1));
-}
-
-// Kth smallest in a[l..r] (1-indexed, coordinate-compressed values)
-int kth_smallest(int vl, int vr, int l, int r, int k) {
-    if (l == r) return l;  // leaf: this is the answer (coordinate)
-    int mid = (l + r) / 2;
-    int left_count = tree[tree[vr].l].val - tree[tree[vl].l].val;
-    if (left_count >= k)
-        return kth_smallest(tree[vl].l, tree[vr].l, l, mid, k);
-    else
-        return kth_smallest(tree[vl].r, tree[vr].r, mid + 1, r, k - left_count);
-}
-
-// Call: kth_smallest(roots[l-1], roots[r], 1, N, k)
-// Returns coordinate-compressed value; map back to original
-```
-
----
-
-## Complete Example: K-th Order Statistics
-
-```cpp
-#include <bits/stdc++.h>
-using namespace std;
-
-const int MAXN = 2e5 + 5;
-const int LOG = 18;
-
-struct Node { int l, r, val; } tree[MAXN * LOG * 2];
-int cnt_nodes = 0, roots[MAXN], n, q;
-
-int new_node(int l = 0, int r = 0, int v = 0) {
-    tree[cnt_nodes] = {l, r, v};
-    return cnt_nodes++;
-}
-
-int build(int l, int r) {
-    int v = new_node();
-    if (l == r) return v;
-    int m = (l + r) / 2;
-    tree[v].l = build(l, m);
-    tree[v].r = build(m + 1, r);
-    return v;
-}
-
-int update(int prev, int l, int r, int pos) {
-    int v = new_node(tree[prev].l, tree[prev].r, tree[prev].val + 1);
-    if (l == r) return v;
-    int m = (l + r) / 2;
-    if (pos <= m) tree[v].l = update(tree[prev].l, l, m, pos);
-    else          tree[v].r = update(tree[prev].r, m + 1, r, pos);
-    return v;
-}
-
-int kth(int vl, int vr, int l, int r, int k) {
-    if (l == r) return l;
-    int m = (l + r) / 2;
-    int cnt = tree[tree[vr].l].val - tree[tree[vl].l].val;
-    if (cnt >= k) return kth(tree[vl].l, tree[vr].l, l, m, k);
-    return kth(tree[vl].r, tree[vr].r, m + 1, r, k - cnt);
-}
-
-int main() {
-    cin >> n >> q;
-    vector<int> a(n);
-    for (auto& x : a) cin >> x;
-
-    // Coordinate compress
-    vector<int> vals(a);
-    sort(vals.begin(), vals.end());
-    vals.erase(unique(vals.begin(), vals.end()), vals.end());
-    int N = vals.size();
-    auto compress = [&](int x) {
-        return lower_bound(vals.begin(), vals.end(), x) - vals.begin() + 1;
-    };
-
-    roots[0] = build(1, N);
-    for (int i = 0; i < n; i++)
-        roots[i + 1] = update(roots[i], 1, N, compress(a[i]));
-
-    while (q--) {
-        int l, r, k; cin >> l >> r >> k;
-        int ans_idx = kth(roots[l - 1], roots[r], 1, N, k);
-        cout << vals[ans_idx - 1] << "\n";
+    ll sum(int v, int l, int r) const { return sum(v, 0, size - 1, l, r); }
+    ll sum(int v, int lo, int hi, int l, int r) const {
+        if (!v || r < lo || hi < l) return 0;
+        if (l <= lo && hi <= r) return t[v].sum;
+        int mid = (lo + hi) / 2;
+        return sum(t[v].l, lo, mid, l, r) + sum(t[v].r, mid + 1, hi, l, r);
     }
-}
+    // k-th position (from 1) in the difference "version b minus version a"
+    int kth(int a, int b, ll k) const {
+        int lo = 0, hi = size - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            ll left = t[t[b].l].sum - t[t[a].l].sum;
+            if (k <= left) { a = t[a].l; b = t[b].l; hi = mid; }
+            else { k -= left; a = t[a].r; b = t[b].r; lo = mid + 1; }
+        }
+        return lo;
+    }
+};
 ```
 
----
+Node 0 is its own left and right child, so an empty tree of any size comes for free.
 
-## Complexity Analysis
+## The k-th smallest in a range
 
-<ComplexityTable rows={[
-  { operation: "Build initial version", time: "O(n)", space: "O(n) nodes" },
-  { operation: "Insert one element (new version)", time: "O(log n)", space: "O(log n) new nodes" },
-  { operation: "Query on version", time: "O(log n)", space: "O(1)" },
-  { operation: "Kth smallest in range", time: "O(log n)", space: "O(1)" },
-  { operation: "Total space (n versions)", time: "—", space: "O(n log n)" },
-]} />
+```cpp filename="range_kth.hpp"
+// k-th smallest in a[l..r], online. Build O(n log n), query O(log n).
+struct RangeKth {
+    vector<int> values, root;
+    PersistentSegTree st;
+    RangeKth(const vector<int>& a) : values(a), root{0}, st(0) {
+        sort(values.begin(), values.end());
+        values.erase(unique(values.begin(), values.end()), values.end());
+        st.size = values.size();
+        for (int x : a) root.push_back(st.add(root.back(), lower_bound(values.begin(), values.end(), x) - values.begin(), 1));
+    }
+    int kth(int l, int r, int k) const { return values[st.kth(root[l], root[r + 1], k)]; }     // k from 1
+};
+```
 
----
+## What else it answers
 
-## Common Mistakes
+Think of the versions as the *time* axis, and of the tree as a second axis. A persistent tree answers questions about **points in a rectangle**: "between version $l$ and version $r$, how many with a value from $x$ to $y$?".
 
-1. **Array size too small**: need at least $n \cdot \log_2(n) \cdot 2$ nodes. Use $n \cdot 20$ as safe bound.
-2. **Not sharing unchanged nodes**: must copy `tree[v] = tree[prev]` and only update the path.
-3. **Off-by-one in roots**: `roots[0]` = empty version. Query range $[l, r]$: use `roots[l-1]` and `roots[r]`.
-4. **Coordinate compression off-by-one**: compressed values should be 1-indexed for tree range $[1, N]$.
+| Question | Versions | Tree over |
+|--|--|--|
+| count of values $\le x$ in a range | prefixes of the array | values |
+| distinct values in $l..r$, online | prefixes, only the latest copy of each value counts | positions |
+| points in a rectangle | sorted by $x$ | $y$ |
+| $k$-th smallest on a tree path | version of a node = version of its parent + 1 value | values |
+| smallest value within depth $d$ of a subtree | depth | DFS position |
 
----
+The row about tree paths uses $T_u + T_v - T_{lca} - T_{parent(lca)}$, walking down four trees at once.
 
-## Problems
+## Range updates
+
+Pushing notes down would modify shared nodes. Either copy the children whenever you push, which uses more memory, or leave the notes where they are and add them up during the query, as in the [second lazy version](/ds/segment-tree/lazy-propagation).
+
+## Common mistakes
+
+1. **Memory.** Count the nodes: updates × (levels + 1). Reserve this much. If memory is tight, use 4-byte sums.
+2. **Writing to an old node.** Every function that changes something must return a *new* node.
+3. **Holding a reference while the vector grows.** Store the result in a variable first, as above.
+
+## Alternatives
+
+Offline, use [parallel binary search](/ds/range-queries/kth-statistics) or a sorted sweep with a [Fenwick tree](/ds/fenwick/bit-applications). Online on a fixed array, a [wavelet matrix](/ds/strings/wavelet-strings) is faster and smaller.
+
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "K-th Number",
-    platform: "POI",
-    link: "https://szkopul.edu.pl/problemset/problem/",
-    difficulty: "2000",
-    concepts: ["persistent segment tree"],
-    tier: "standard"
-  },
-  {
-    name: "Persistent Segment Tree for Inversions",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/786C",
-    difficulty: "2300",
-    concepts: ["persistent segment tree", "offline"],
-    tier: "advanced"
-  },
-  {
-    name: "Salary Queries (Offline)",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1144",
-    difficulty: "1600",
-    concepts: ["BIT or PST", "offline queries"],
-    tier: "standard"
-  },
-  {
-    name: "Distinct Colors",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/600E",
-    difficulty: "2400",
-    concepts: ["persistent segment tree", "small-to-large", "subtree queries"],
-    tier: "killer"
-  },
-  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: ["persistent segment tree", "judge your template"], tier: "standard" },
-  { name: "Sign on Fence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/484/E", difficulty: "2500", concepts: ["binary search", "constructive algorithms", "data structures"], tier: "killer" }
+  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: [], why: "The program above.", tier: "warmup" },
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "Copy a whole array in an instant.", tier: "standard" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "Solve it online.", tier: "standard" },
+  { name: "Army Creation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Look k occurrences back, online.", tier: "standard" },
+  { name: "Subtree Minimum Query", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/893/F", difficulty: "2300", concepts: ["data structures", "trees"], why: "Versions by depth.", tier: "standard" },
+  { name: "Sign on Fence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/484/E", difficulty: "2500", concepts: ["binary search", "constructive algorithms"], why: "Versions by height, and runs of ones in the node.", tier: "advanced" },
+  { name: "Till I Collapse", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/786/C", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Jump through the array for every k.", tier: "advanced" },
+  { name: "Destiny", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/840/D", difficulty: "2500", concepts: ["data structures", "probabilities"], why: "Walk down only where enough elements are.", tier: "advanced" },
+  { name: "The Classic Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/464/E", difficulty: "3000", concepts: ["data structures", "graphs"], why: "Compare huge binary numbers through hashes in the nodes.", tier: "killer" }
 ]} />
+## Where to go next
 
----
+[Persistent Arrays](/ds/persistence/persistent-arrays).
 
-## References
-
-1. cp-algorithms — [Persistent Data Structures](https://cp-algorithms.com/data_structures/persistent-segment-tree.html)
-2. Codeforces EDU — Segment Tree Step 4 (Persistent)
-3. OI Wiki — 可持久化线段树
+**Further reading:** [cp-algorithms: Preserving the history of its values](https://cp-algorithms.com/data_structures/segment_tree.html) · [USACO Guide: Persistent Data Structures](https://usaco.guide/adv/persistent)

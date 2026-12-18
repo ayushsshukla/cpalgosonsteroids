@@ -1,0 +1,105 @@
+---
+title: "Persistent Treap"
+description: "Copy a range of an array and paste it over another, in O(log n), however long it is"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent Treap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Implicit Treap", href: "/ds/balanced-bst/implicit-treap" }, { title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree" }]} />
+
+**The problem.** Copy positions $l..r$ of an array and insert the copy somewhere else. The copy may be half of the array, and there are 100000 such operations. The array may grow to a length of billions.
+
+An [implicit treap](/ds/balanced-bst/implicit-treap) can *move* a range. To *duplicate* it, the same nodes would have to be in two places. This is safe if nodes never change. So make the treap persistent.
+
+## Two changes
+
+**1. Copy before writing.** `split` and `merge` modify only nodes along one path. Copy each of those first. Old roots stay valid.
+
+**2. No stored priorities.** After copying, the same node occurs many times with the same priority. Equal priorities destroy the random shape, and the tree may get deep. Instead, decide at random during each `merge`: the root of `a` stays on top with probability
+
+$$\frac{\text{size}(a)}{\text{size}(a) + \text{size}(b)}$$
+
+This is exactly the probability in a random treap, because the highest of all priorities is equally likely to be at any element.
+
+```cpp filename="persistent_treap.hpp"
+// Sequences as values: all operations return new roots, old ones stay valid. Expected O(log n).
+struct PersistentTreap {
+    struct Node { int val; int l, r; ll size, sum; };
+    vector<Node> t{Node{0, 0, 0, 0, 0}};
+    mt19937_64 rng{987654321};
+
+    int make(int x) { t.push_back({x, 0, 0, 1, x}); return t.size() - 1; }
+    int with_children(int v, int l, int r) {      // a copy of v with new children
+        t.push_back({t[v].val, l, r, t[l].size + t[r].size + 1, t[l].sum + t[r].sum + t[v].val});
+        return t.size() - 1;
+    }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        if ((ll)(rng() % (t[a].size + t[b].size)) < t[a].size) { int c = merge(t[a].r, b); return with_children(a, t[a].l, c); }
+        int c = merge(a, t[b].l);
+        return with_children(b, c, t[b].r);
+    }
+    pair<int, int> split(int v, ll k) {           // the first k elements, and the rest
+        if (!v) return {0, 0};
+        ll left = t[t[v].l].size;
+        if (k <= left) { auto [a, b] = split(t[v].l, k); return {a, with_children(v, b, t[v].r)}; }
+        auto [a, b] = split(t[v].r, k - left - 1);
+        return {with_children(v, t[v].l, a), b};
+    }
+    int build(const vector<int>& a, int lo, int hi) {                 // balanced, [lo, hi)
+        if (lo >= hi) return 0;
+        int mid = (lo + hi) / 2, l = build(a, lo, mid), r = build(a, mid + 1, hi);
+        return with_children(make(a[mid]), l, r);
+    }
+    int range(int root, ll l, ll r) { return split(split(root, r + 1).first, l).second; }        // a[l..r] as a new sequence
+    int insert(int root, ll i, int piece) {       // insert a whole sequence before index i
+        auto [a, b] = split(root, i);
+        return merge(merge(a, piece), b);
+    }
+};
+```
+
+Copy and paste is now one line: `root = T.insert(root, to, T.range(root, l, r));`
+
+## Memory
+
+Each operation creates a few times $\log_2 n$ nodes, perhaps 100 to 200. With $10^5$ operations that is up to 20 million nodes. Two remedies:
+
+- **Rebuild now and then.** If only the latest version matters, then whenever the node pool is nearly full, write the sequence into an array, clear the pool, and build a fresh treap.
+- **Reference counts.** Free a node once nobody points to it. This costs time, but works for several living versions.
+
+Rebuilding is possible only if the sequence itself has a reasonable length.
+
+## Lazy notes
+
+Range updates work as usual, but `push` writes to the children, so it must **copy both children first**. This doubles the number of new nodes.
+
+## Simpler alternatives
+
+| Operation | Simpler tool |
+|--|--|
+| move, no copying | [implicit treap](/ds/balanced-bst/implicit-treap) |
+| copy between equal positions ("set $a[l..r]$ to what it was in version $v$") | [persistent segment tree](/ds/persistence/persistent-segment-tree): share whole nodes |
+| text editing with copies, GCC | [`__gnu_cxx::rope`](/ds/balanced-bst/rope) |
+
+The second row is worth remembering. If copied ranges stay at the **same** positions, a segment tree can adopt the nodes of the other version directly.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Persistent Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/persistent_range_affine_range_sum", difficulty: "—", concepts: [], why: "Copy ranges between versions at equal positions. A segment tree is enough.", tier: "standard" },
+  { name: "Cut and Paste", platform: "CSES", link: "https://cses.fi/problemset/task/2072", difficulty: "—", concepts: [], why: "Try the persistent version and watch its memory.", tier: "standard" },
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "The simple tool suffices.", tier: "standard" }
+]} />
+## Where to go next
+
+[Partial vs Full Persistence](/ds/persistence/partial-persistence).
+
+**Further reading:** [OI Wiki: Persistent balanced trees](https://oi-wiki.org/ds/persistent-balanced/) · J. Driscoll, N. Sarnak, D. Sleator, R. Tarjan, *Making Data Structures Persistent*, 1989

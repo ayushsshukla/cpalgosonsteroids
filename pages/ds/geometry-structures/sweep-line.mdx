@@ -1,0 +1,112 @@
+---
+title: "Sweep Line Structures"
+description: "Let a line move over the plane, so that a 2D problem becomes a 1D problem that changes over time"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Sweep Line Structures
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Fenwick Tree", href: "/ds/fenwick/classic-bit" }, { title: "Sorting & Compression", href: "/ds/foundations/coordinate-compression" }]} />
+
+Imagine a copier. Its light bar moves across the page from left to right. At each moment it sees only one thin vertical line. Still, at the end it knows the whole page.
+
+A **sweep line** does the same. Sort everything by $x$, and move from left to right. Keep only what matters *on the current vertical line* in a data structure. One dimension has turned into time.
+
+Every sweep has three parts:
+
+1. **Events:** at which $x$ does something happen?
+2. **State:** what do I have to know about the current line?
+3. **Order of ties:** what comes first when events share the same $x$?
+
+## Counting points in rectangles
+
+**State:** for each $y$, the number of points passed so far, in a Fenwick tree.
+
+The points in a rectangle $[x_1, x_2] \times [y_1, y_2]$ are those passed up to $x_2$, minus those passed before $x_1$, with $y$ in the range. So every rectangle leads to two events.
+
+```cpp filename="count_rectangles.hpp"
+struct Pt { int x, y; };
+struct Box { int x1, y1, x2, y2; };               // inclusive borders
+
+// Number of points in each box. O((n + q) log n).
+vector<int> count_points(vector<Pt> ps, const vector<Box>& boxes) {
+    vector<int> ys;
+    for (auto& p : ps) ys.push_back(p.y);
+    sort(ys.begin(), ys.end());
+    ys.erase(unique(ys.begin(), ys.end()), ys.end());
+    sort(ps.begin(), ps.end(), [](const Pt& a, const Pt& b) { return a.x < b.x; });
+
+    struct Event { int x, box, sign; };           // all points with p.x <= x have been added before it is handled
+    vector<Event> ev;
+    for (int i = 0; i < (int)boxes.size(); i++) {
+        ev.push_back({boxes[i].x2, i, +1});
+        ev.push_back({boxes[i].x1 - 1, i, -1});
+    }
+    sort(ev.begin(), ev.end(), [](const Event& a, const Event& b) { return a.x < b.x; });
+
+    vector<int> bit(ys.size() + 1), ans(boxes.size());
+    auto prefix = [&](int k) { int s = 0; for (; k > 0; k -= k & -k) s += bit[k]; return s; };
+    int done = 0;
+    for (auto [x, i, sign] : ev) {
+        while (done < (int)ps.size() && ps[done].x <= x)
+            for (int k = lower_bound(ys.begin(), ys.end(), ps[done++].y) - ys.begin() + 1; k < (int)bit.size(); k += k & -k) bit[k]++;
+        int hi = upper_bound(ys.begin(), ys.end(), boxes[i].y2) - ys.begin();
+        int lo = lower_bound(ys.begin(), ys.end(), boxes[i].y1) - ys.begin();
+        ans[i] += sign * (prefix(hi) - prefix(lo));
+    }
+    return ans;
+}
+```
+
+## Crossing horizontal and vertical segments
+
+**Events:** a horizontal segment *begins* at $x_1$ and *ends* after $x_2$. A vertical segment asks: how many active horizontal segments lie between my two $y$-values?
+
+At equal $x$ the order is: begin, ask, end. Then touching counts as crossing.
+
+## Which segment is directly above?
+
+Here the **state** is the list of segments that cross the current line, ordered from bottom to top, in a `std::set`. This works because the order of two segments that do not cross never changes while both are active. The comparison function evaluates both segments at a common $x$. This idea finds [intersections](/math/geometry/segment-intersection), and it locates points in a map of polygons.
+
+## Finding the state
+
+| Problem | State |
+|--|--|
+| covered area | how often each piece of $y$ is covered: [segment tree](/ds/segment-tree/applications) |
+| [closest pair of points](/math/geometry/closest-pair) | points within distance $d$ to the left, sorted by $y$: `set` |
+| largest number of overlapping intervals | one counter |
+| visible skyline | heights of the active buildings: [`multiset`](/ds/associative/sets) |
+| best rectangle for many points | best block: [segment tree with custom nodes](/ds/segment-tree/applications) |
+
+## Not only left to right
+
+You can sweep over anything that can be sorted: over weights, over the right end of intervals, or over angles. Many "offline" solutions in this handbook, such as [distinct values in a range](/ds/fenwick/bit-applications), are sweeps.
+
+## Common mistakes
+
+1. **Ties in the wrong order.** Decide whether touching counts, then order the events accordingly.
+2. **Off by one.** A box covers $x_2 - x_1$ of *length*, but $x_2 - x_1 + 1$ *integer points*.
+3. **Changing a `set`'s order while it is in use.** If two segments can cross, they have to be swapped explicitly.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Restaurant Customers", platform: "CSES", link: "https://cses.fi/problemset/task/1619", difficulty: "—", concepts: [], why: "One counter.", tier: "warmup" },
+  { name: "Intersection Points", platform: "CSES", link: "https://cses.fi/problemset/task/1740", difficulty: "—", concepts: [], why: "Horizontal and vertical segments.", tier: "warmup" },
+  { name: "Area of Rectangles", platform: "CSES", link: "https://cses.fi/problemset/task/1741", difficulty: "—", concepts: [], why: "With a segment tree.", tier: "standard" },
+  { name: "Forest Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1739", difficulty: "—", concepts: [], why: "Solve the static version with a sweep.", tier: "standard" },
+  { name: "Divide Square", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1401/E", difficulty: "2400", concepts: ["data structures", "geometry"], why: "Count the regions: crossings again.", tier: "standard" },
+  { name: "Vika and Segments", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/610/D", difficulty: "2300", concepts: ["constructive algorithms", "data structures"], why: "Union of segments, then crossings.", tier: "standard" },
+  { name: "Arkady and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/983/D", difficulty: "3300", concepts: ["data structures"], why: "Which rectangles stay visible? Sweep and sets.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Range Tree](/ds/geometry-structures/range-tree): the same questions, online.
+
+**Further reading:** [cp-algorithms: Search for a pair of intersecting segments](https://cp-algorithms.com/geometry/intersecting_segments.html) · [USACO Guide: Sweep Line](https://usaco.guide/plat/sweep-line)

@@ -1,0 +1,108 @@
+---
+title: "Virtual Trees"
+description: "When a query concerns only k special nodes, build a small tree with fewer than 2k nodes and solve the problem there"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Virtual Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Heavy-Light Decomposition", href: "/ds/graph-structures/hld" }]} />
+
+**The problem.** A tree has $n$ nodes. There are many queries. Each lists $k$ special nodes and asks something about them, such as "the smallest number of other nodes to remove so that no two special ones are connected". The sum of all $k$ is at most $10^5$.
+
+A tree DP answers one query in $O(n)$. With $10^5$ queries that is far too slow. But if $k$ is 3, almost the whole tree is irrelevant.
+
+## Keep only where something happens
+
+Think of a map of railway lines. If only a few stations matter to you, draw those, plus the **junctions** where the routes between them meet. Everything else is just track between two dots.
+
+The junctions are the lowest common ancestors of the special nodes. There are few of them:
+
+<Callout type="proof" title="Fewer than 2k nodes">
+Sort the special nodes in DFS order: $v_1, \dots, v_k$. The LCA of any two of them equals the LCA of some *neighbouring* pair in this order. So the $k-1$ LCAs of neighbours are all the junctions there are.
+</Callout>
+
+## Building it
+
+1. Sort the special nodes by DFS position.
+2. Add the LCA of each neighbouring pair.
+3. Sort again, and remove duplicates.
+4. The parent of the $i$-th node in this list is the LCA of nodes $i-1$ and $i$.
+
+Step 4 looks like magic. In DFS order, the previous node $a$ is either an ancestor of $b$ (then the LCA is $a$ itself), or it is in an earlier branch. In that case both branches hang from their LCA, which is in the list, and no listed node can lie between it and $b$: that node would have come after $a$ in the order.
+
+```cpp filename="virtual_tree.hpp"
+// The virtual tree of a set of nodes, using the HLD class for positions and LCA. O(k log n).
+struct VirtualTree {
+    vector<int> node, parent;                     // in DFS order; parent[i] is an index into node, -1 for the root
+    VirtualTree(const HLD& h, vector<int> s) {
+        auto by_pos = [&](int a, int b) { return h.pos[a] < h.pos[b]; };
+        sort(s.begin(), s.end(), by_pos);
+        for (int i = (int)s.size() - 1; i > 0; i--) s.push_back(h.lca(s[i - 1], s[i]));
+        sort(s.begin(), s.end(), by_pos);
+        s.erase(unique(s.begin(), s.end()), s.end());
+        node = s;
+        parent.assign(s.size(), -1);
+        for (int i = 1; i < (int)s.size(); i++)
+            parent[i] = lower_bound(s.begin(), s.end(), h.lca(s[i - 1], s[i]), by_pos) - s.begin();
+    }
+};
+```
+
+The nodes are listed in DFS order, so **every parent comes before its children**. Loop backwards for a DP from the leaves to the root, and forwards for the other direction. No recursion is needed.
+
+## Example: sum of all distances
+
+Find the sum of the distances between all pairs of special nodes. An edge of the virtual tree stands for `depth[child] - depth[parent]` real edges. If there are $x$ special nodes below it, it is used by $x (k - x)$ pairs.
+
+```cpp filename="sum_of_distances.hpp"
+// Sum of distances over all pairs of distinct nodes in s. O(k log n).
+ll pair_distances(const HLD& h, const vector<int>& s) {
+    VirtualTree vt(h, s);
+    int m = vt.node.size(), k = s.size();
+    vector<int> below(m);
+    for (int v : s) {
+        auto it = lower_bound(vt.node.begin(), vt.node.end(), v, [&](int a, int b) { return h.pos[a] < h.pos[b]; });
+        below[it - vt.node.begin()]++;
+    }
+    ll total = 0;
+    for (int i = m - 1; i > 0; i--) {             // children before parents
+        int p = vt.parent[i];
+        total += (ll)(h.depth[vt.node[i]] - h.depth[vt.node[p]]) * below[i] * (k - below[i]);
+        below[p] += below[i];
+    }
+    return total;
+}
+```
+
+## What to put on the edges
+
+An edge of the virtual tree replaces a whole path. Decide what your DP needs to know about it: its length, the smallest weight, or the number of nodes on it. Often a precomputed value from the root is enough, as with the depth above.
+
+## Common mistakes
+
+1. **Resetting arrays of size $n$ for each query.** Index your arrays by position in the virtual tree.
+2. **Treating junctions like special nodes.** Mark which nodes were really in the query.
+3. **Forgetting the hidden nodes on the edges.** Between a special node and its special virtual parent there may or may not be a removable node.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Passable Paths (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1702/G2", difficulty: "2000", concepts: ["data structures", "dfs and similar"], why: "Do the special nodes lie on one path?", tier: "warmup" },
+  { name: "Kingdom and its Cities", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/613/D", difficulty: "2800", concepts: ["dfs and similar", "divide and conquer"], why: "The example at the top of this page.", tier: "standard" },
+  { name: "Archaeology", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/176/E", difficulty: "3100", concepts: ["data structures", "dfs and similar"], why: "Size of the smallest connecting subtree, while nodes come and go.", tier: "standard" },
+  { name: "Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1111/E", difficulty: "2500", concepts: ["data structures", "dfs and similar"], why: "Groupings with a different root each time.", tier: "standard" },
+  { name: "Treeland and Viruses", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1320/E", difficulty: "3000", concepts: ["data structures", "dfs and similar"], why: "Viruses spread at different speeds: two passes.", tier: "advanced" }
+]} />
+## Where to go next
+
+Next come trees whose edges change: [Link-Cut Tree](/ds/graph-structures/link-cut-tree) and [Euler Tour Tree](/ds/graph-structures/euler-tour-tree).
+
+**Further reading:** [OI Wiki: Virtual tree](https://oi-wiki.org/graph/virtual-tree/)

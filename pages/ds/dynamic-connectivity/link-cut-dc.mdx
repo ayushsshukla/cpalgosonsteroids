@@ -1,0 +1,145 @@
+---
+title: "Link-Cut Tree for Connectivity"
+description: "Keep the edges that will survive longest in a spanning forest, and every removal becomes trivial"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Link-Cut Tree for Connectivity
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Link-Cut Tree", href: "/ds/graph-structures/link-cut-tree" }, { title: "Offline Dynamic Connectivity", href: "/ds/dsu/offline-connectivity" }]} />
+
+[Divide and conquer over time](/ds/dsu/offline-connectivity) solves offline dynamic connectivity in $O(\log^2 n)$ per operation. Here is another way, which takes the operations in their natural order and needs just $O(\log n)$.
+
+## Which edges to keep
+
+Keep a **spanning forest** of the current graph: enough edges to connect everything that is connected, and no cycles. Connectivity in the graph is then connectivity in the forest.
+
+When an edge of the forest is removed, we would have to search for a replacement. Can we avoid this situation altogether?
+
+Suppose that for each edge we know **when it will be removed**. If a new edge closes a cycle, one edge of the cycle has to go. Throw out the one that will be **removed first**.
+
+<Callout type="proof" title="No replacement is ever needed">
+Suppose a forest edge $e$ is removed at its time $t$, although another living edge $f$ could connect the two sides. Then $f$ is not in the forest, so at some moment it lost against a cycle whose other edges all live longer than $f$ itself. By following replacements, $f$'s two ends are connected in the forest by edges that live at least as long as $f$, which is longer than $t$. So $e$ is not among them, and the two sides are still connected without $e$. That contradicts the assumption that $e$ was separating them.
+</Callout>
+
+In other words, we keep a **maximum spanning forest**, where the weight of an edge is its removal time.
+
+## What we need from the tree
+
+On a [link-cut tree](/ds/graph-structures/link-cut-tree), find the edge with the smallest removal time on the path $u$–$v$. Edges become nodes of their own, so that they can carry a value. Each splay node stores the node with the smallest value in its subtree.
+
+```cpp filename="lct_connectivity.hpp"
+// Link-cut tree that finds the node with the smallest value on a path.
+struct MinPathLCT {
+    struct Node { int val = INT_MAX, best = 0; int ch[2] = {0, 0}, p = 0; bool flip = false; };
+    vector<Node> t;                               // nodes 1..n; node 0 is empty
+    MinPathLCT(int n) : t(n + 1) { for (int i = 0; i <= n; i++) t[i].best = i; }
+    bool is_top(int x) const { int p = t[x].p; return !p || (t[p].ch[0] != x && t[p].ch[1] != x); }
+    void pull(int x) {
+        t[x].best = x;
+        for (int c : t[x].ch) if (c && t[t[c].best].val < t[t[x].best].val) t[x].best = t[c].best;
+    }
+    void push(int x) {
+        if (!t[x].flip) return;
+        swap(t[x].ch[0], t[x].ch[1]);
+        for (int c : t[x].ch) if (c) t[c].flip ^= 1;
+        t[x].flip = false;
+    }
+    void rotate(int x) {
+        int p = t[x].p, g = t[p].p, s = t[p].ch[1] == x, b = t[x].ch[1 - s];
+        if (!is_top(p)) t[g].ch[t[g].ch[1] == p] = x;
+        t[p].ch[s] = b; if (b) t[b].p = p;
+        t[x].ch[1 - s] = p; t[p].p = x; t[x].p = g;
+        pull(p); pull(x);
+    }
+    void splay(int x) {
+        vector<int> path{x};
+        for (int y = x; !is_top(y); y = t[y].p) path.push_back(t[y].p);
+        for (int i = (int)path.size() - 1; i >= 0; i--) push(path[i]);
+        for (; !is_top(x); rotate(x)) {
+            int p = t[x].p, g = t[p].p;
+            if (!is_top(p)) rotate((t[p].ch[1] == x) == (t[g].ch[1] == p) ? p : x);
+        }
+    }
+    void access(int v) {
+        for (int x = v, last = 0; x; last = x, x = t[x].p) { splay(x); t[x].ch[1] = last; pull(x); }
+        splay(v);
+    }
+    void make_root(int v) { access(v); t[v].flip ^= 1; push(v); }
+    bool connected(int u, int v) { if (u == v) return true; make_root(u); access(v); return t[u].p; }
+    void link(int u, int v) { make_root(u); t[u].p = v; }                        // must be in different trees
+    void cut(int u, int v) { make_root(u); access(v); t[v].ch[0] = t[u].p = 0; pull(v); }        // must be adjacent
+    int path_min(int u, int v) { make_root(u); access(v); return t[v].best; }
+    void set_value(int v, int x) { access(v); t[v].val = x; pull(v); }
+};
+
+// Connectivity when each edge's removal time is known at insertion. Vertices 0..n-1, edge ids 0..m-1.
+struct SpanningForest {
+    int n, components;
+    MinPathLCT t;
+    vector<pair<int, int>> ends;
+    vector<char> used;
+    SpanningForest(int n, int m) : n(n), components(n), t(n + m), ends(m), used(m) {}
+    void insert(int id, int u, int v, int removal_time) {
+        if (u == v) return;
+        u++; v++;
+        int e = n + 1 + id;
+        if (t.connected(u, v)) {
+            int old = t.path_min(u, v);           // always an edge: vertices have value INT_MAX
+            if (old > n && t.t[old].val < removal_time) detach(old - n - 1);
+            else return;                          // the new edge itself would go first
+        }
+        ends[id] = {u, v};
+        used[id] = 1;
+        components--;
+        t.set_value(e, removal_time);
+        t.link(u, e);
+        t.link(e, v);
+    }
+    void detach(int id) {
+        int e = n + 1 + id;
+        t.cut(ends[id].first, e);
+        t.cut(e, ends[id].second);
+        used[id] = 0;
+        components++;
+    }
+    void remove(int id) { if (used[id]) detach(id); }                // edges outside the forest need no work
+    bool connected(int u, int v) { return t.connected(u + 1, v + 1); }
+};
+```
+
+For edges that are never removed, use a removal time larger than all others.
+
+## A special case: queries on a range of edges
+
+"If we use only edges number $l$ to $r$, how many components are there?" Go through $r$ from left to right and keep the maximum spanning forest by edge **index**. An edge with index at least $l$ in this forest reduces the number of components by one. So the answer is $n$ minus the number of forest edges with index $\ge l$, which a [Fenwick tree](/ds/fenwick/classic-bit) counts.
+
+## Which method?
+
+| | Divide and conquer over time | Link-cut tree |
+|--|--|--|
+| Cost | $O(\log^2 n)$ | $O(\log n)$, larger constant |
+| Order of operations | all in advance | removal time known on insertion |
+| Bipartite check and similar extras | easy, via [DSU variants](/ds/dsu/bipartite-dsu) | harder |
+| Length of code | short | long |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Connectivity", platform: "CSES", link: "https://cses.fi/problemset/task/2133", difficulty: "—", concepts: [], why: "Number of components after each event.", tier: "standard" },
+  { name: "Bipartite Checking", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/F", difficulty: "2500", concepts: ["data structures", "dsu"], why: "Is the graph bipartite after each change?", tier: "standard" },
+  { name: "Forced Online Queries Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1217/F", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Edges flip depending on earlier answers.", tier: "advanced" },
+  { name: "Pastoral Oddities", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/603/E", difficulty: "3000", concepts: ["data structures", "divide and conquer"], why: "Keep the forest small by the largest edge.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Dynamic MST](/ds/dynamic-connectivity/dynamic-mst) uses the same exchange step, with real weights.
+
+**Further reading:** [USACO Guide: Offline Deletion](https://usaco.guide/adv/offline-del) · [cp-algorithms: Deleting from a data structure in O(T(n) log n)](https://cp-algorithms.com/data_structures/deleting_in_log_n.html)

@@ -1,0 +1,106 @@
+---
+title: "Persistent DSU"
+description: "Were these two nodes connected back then? A two-line change if history is one line, a persistent array if it branches"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent DSU
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }, { title: "Persistent Arrays", href: "/ds/persistence/persistent-arrays" }]} />
+
+A [DSU](/ds/dsu/classic) answers "are $a$ and $b$ connected *now*?". We want to ask about an earlier moment.
+
+## Case 1: one timeline
+
+Unions happen one after another, and queries ask about a time $t$. This is easy:
+
+- Use union by size, but **no path compression**. Then every node gets a parent exactly once and keeps it forever.
+- Write down *when* it got its parent.
+
+To find the root at time $t$, climb only along links that existed at that time.
+
+```cpp filename="timed_dsu.hpp"
+// Union at increasing times; query any past moment. O(log n) each.
+struct TimedDSU {
+    vector<int> par, size, since;                 // since[v]: when v got its parent
+    TimedDSU(int n) : par(n), size(n, 1), since(n, INT_MAX) { iota(par.begin(), par.end(), 0); }
+    int find(int v, int time) const { while (since[v] <= time) v = par[v]; return v; }
+    bool unite(int a, int b, int time) {          // times must not decrease
+        a = find(a, time); b = find(b, time);
+        if (a == b) return false;
+        if (size[a] < size[b]) swap(a, b);
+        par[b] = a;
+        since[b] = time;
+        size[a] += size[b];
+        return true;
+    }
+    bool connected(int a, int b, int time) const { return find(a, time) == find(b, time); }
+    int when_connected(int a, int b) const {      // earliest time, or INT_MAX if never
+        int t = 0;
+        while (a != b) {
+            if (since[a] > since[b]) swap(a, b);  // the link that appeared earlier must be used first
+            if (since[a] == INT_MAX) return INT_MAX;
+            t = since[a];
+            a = par[a];
+        }
+        return t;
+    }
+};
+```
+
+`when_connected` relies on the fact that times **increase** on the way up: a node can only receive a parent while it is a root, so its link was made before any link above it.
+
+**A strong application.** Add the edges of a graph sorted by weight, using the weight's rank as time. Then "when were $a$ and $b$ connected?" is the smallest possible *largest edge* on a path from $a$ to $b$.
+
+## Case 2: branching versions
+
+Now a union may be applied to *any* earlier version. Store parents and sizes in a [persistent array](/ds/persistence/persistent-arrays). Path compression is harmful here, since it would write in every `find`, and its amortized bound does not survive branching. Union by size alone gives depth at most $\log_2 n$.
+
+```cpp filename="persistent_dsu.hpp"
+// Every unite returns a new version. O(log^2 n) per operation. Version "start" has no unions.
+struct PersistentDSU {
+    PersistentArray a;                            // a root stores -size, other nodes store their parent
+    int start;
+    PersistentDSU(int n) : a(n), start(a.build(vector<int>(n, -1))) {}
+    pair<int, int> find(int version, int v) const {                   // {root, its size}
+        while (true) {
+            int x = a.get(version, v);
+            if (x < 0) return {v, -x};
+            v = x;
+        }
+    }
+    int unite(int version, int u, int v) {
+        auto [x, sx] = find(version, u);
+        auto [y, sy] = find(version, v);
+        if (x == y) return version;
+        if (sx < sy) swap(x, y);
+        version = a.set(version, y, x);
+        return a.set(version, x, -(sx + sy));
+    }
+    bool connected(int version, int u, int v) const { return find(version, u).first == find(version, v).first; }
+};
+```
+
+## Case 3: everything known in advance
+
+Walk the [version tree](/ds/persistence/persistent-arrays) with a [rollback DSU](/ds/dsu/rollback-dsu). This is the shortest and fastest solution, $O(\log n)$ per operation.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Cheap Robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1253/F", difficulty: "2500", concepts: ["binary search", "dsu"], why: "Smallest battery that gets a robot from a to b: case 1.", tier: "warmup" },
+  { name: "Persistent Unionfind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/persistent_unionfind", difficulty: "—", concepts: [], why: "Cases 2 and 3.", tier: "standard" },
+  { name: "Team-Building", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1444/C", difficulty: "2500", concepts: ["data structures", "dfs and similar"], why: "Test many unions, each time from the same base state.", tier: "standard" },
+  { name: "Envy", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/891/C", difficulty: "2300", concepts: ["data structures", "dsu"], why: "Group queries by weight and undo them.", tier: "standard" }
+]} />
+## Where to go next
+
+[Persistent Treap](/ds/persistence/persistent-treap).
+
+**Further reading:** [USACO Guide: Persistent Data Structures](https://usaco.guide/adv/persistent)

@@ -1,0 +1,22 @@
+---
+title: "Geometry Structures"
+description: "Points in rectangles, nearest neighbours, intervals and lines. Which structure answers which question"
+---
+
+
+# Geometry Structures
+
+Here the data are not positions in an array, but **points, intervals and lines**. Very often the best solution is to turn geometry back into a range query. So this page starts with that.
+
+## Choose
+
+| Question | All queries known in advance | Online |
+|--|--|--|
+| how many points in a rectangle | [sweep + Fenwick tree](/ds/geometry-structures/sweep-line) | [range tree](/ds/geometry-structures/range-tree), [wavelet matrix](/ds/strings/wavelet-strings) |
+| nearest point | [KD tree](/ds/geometry-structures/kd-tree) | [KD tree](/ds/geometry-structures/kd-tree) |
+| which intervals contain $x$, or overlap $[l, r]$ | sweep | [interval tree](/ds/geometry-structures/interval-tree) |
+| area or length covered | [sweep + segment tree](/ds/segment-tree/applications) | – |
+| lowest line at $x$ | [convex hull trick](/math/optimization/convex-hull-trick) | [Li Chao tree](/ds/segment-tree/lichao-tree), [line container](/ds/geometry-structures/convex-hull-trick-ds) |
+| convex hull while points are added | – | [dynamic convex hull](/ds/geometry-structures/dynamic-convex-hull) |
+
+The geometry itself (cross products, hulls, intersections) is explained in [Computational Geometry](/math/geometry).

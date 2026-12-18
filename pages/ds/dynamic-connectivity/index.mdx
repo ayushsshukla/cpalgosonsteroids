@@ -1,0 +1,34 @@
+---
+title: "Dynamic Connectivity"
+description: "Edges appear and disappear. Are these two nodes still connected? Three levels of difficulty, and how to land on the easiest"
+---
+
+
+# Dynamic Connectivity
+
+**The problem.** A graph changes: edges are added and removed. In between you are asked whether two nodes are connected, or how many components there are.
+
+How hard this is depends on what exactly happens. Go down this list and stop at the first line that matches:
+
+| Situation | Solution | Cost per operation |
+|--|--|--|
+| edges are only added | [DSU](/ds/dsu/classic) | nearly $O(1)$ |
+| edges are only removed, all known in advance | go through time **backwards** and add them with a DSU | nearly $O(1)$ |
+| only the *latest* edge is ever removed | [DSU with rollback](/ds/dsu/rollback-dsu) | $O(\log n)$ |
+| added and removed, all known in advance | [divide and conquer over time](/ds/dsu/offline-connectivity) | $O(\log^2 n)$ |
+| the graph never has a cycle | [link-cut tree](/ds/graph-structures/link-cut-tree) or [Euler tour tree](/ds/graph-structures/euler-tour-tree) | $O(\log n)$ |
+| removal order is known when an edge is added | [link-cut tree with a spanning forest](/ds/dynamic-connectivity/link-cut-dc) | $O(\log n)$ |
+| added and removed, answers needed at once | [the structure of Holm, de Lichtenberg and Thorup](/ds/dynamic-connectivity/holm-structure) | $O(\log^2 n)$ amortized |
+
+In contests, nearly every problem falls into one of the first four lines.
+
+## Why removing is so much harder
+
+When an edge is added, two components may merge. This is easy to record. When an edge is removed, a component *may* fall apart, or there may be another way around. Finding out whether such a replacement exists is the heart of every method in this section.
+
+## Pages
+
+1. [Offline Dynamic Connectivity](/ds/dsu/offline-connectivity): learn this one.
+2. [Link-Cut Tree for Connectivity](/ds/dynamic-connectivity/link-cut-dc): an elegant alternative.
+3. [Dynamic MST](/ds/dynamic-connectivity/dynamic-mst): the same question with weights.
+4. [Holm–de Lichtenberg–Thorup](/ds/dynamic-connectivity/holm-structure): fully online.

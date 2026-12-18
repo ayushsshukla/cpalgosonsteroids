@@ -1,78 +1,33 @@
 ---
-title: Graph-Oriented Structures
-description: Tree decomposition techniques — HLD, centroid, LCT, and beyond
+title: "Structures on Trees"
+description: "Turn questions about trees into questions about arrays. Which technique fits paths, subtrees, distances and changing edges"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
-# Graph-Oriented Structures
+# Structures on Trees
 
-<TopicGrid>
-  <TopicCard
-    title="Heavy-Light Decomposition"
-    href="/ds/graph-structures/hld"
-    description="Reduce path queries on trees to array range queries. O(log² n)."
-    difficulty="hard"
-    time="5h"
-    tags={["HLD", "path queries", "O(log² n)"]}
-  />
-  <TopicCard
-    title="Centroid Decomposition"
-    href="/ds/graph-structures/centroid"
-    description="Divide & conquer on trees. Count paths through centroids."
-    difficulty="hard"
-    time="5h"
-    tags={["centroid", "path counting", "divide and conquer"]}
-  />
-  <TopicCard
-    title="Virtual Trees"
-    href="/ds/graph-structures/virtual-trees"
-    description="Compress a tree to only key nodes and their LCAs."
-    difficulty="expert"
-    time="4h"
-    tags={["virtual tree", "key nodes", "LCA"]}
-  />
-  <TopicCard
-    title="Euler Tour Trees"
-    href="/ds/graph-structures/euler-tour-tree"
-    description="Represent forests as sequences. Support link/cut/root operations."
-    difficulty="expert"
-    time="6h"
-    tags={["ETT", "link-cut", "forest"]}
-  />
-  <TopicCard
-    title="Link-Cut Trees"
-    href="/ds/graph-structures/link-cut-tree"
-    description="Dynamic trees: link, cut, path queries in O(log n) amortized."
-    difficulty="legendary"
-    time="8h"
-    tags={["LCT", "splay", "dynamic tree"]}
-  />
-  <TopicCard
-    title="Top Trees"
-    href="/ds/graph-structures/top-trees"
-    description="Generalization of HLD and LCT for path and subtree info."
-    difficulty="legendary"
-    time="10h"
-    tags={["top tree", "path", "subtree"]}
-  />
-  <TopicCard
-    title="Dynamic Trees"
-    href="/ds/graph-structures/dynamic-trees"
-    description="Overview of dynamic tree structures and when to use each."
-    difficulty="expert"
-    tags={["comparison", "overview"]}
-  />
-</TopicGrid>
+Most tree problems become easy once you find a good way to lay the tree out **in an array**, or to cut it into **few pieces**. This section collects the ways to do that.
 
----
+## What does the problem ask about?
 
-## When to Use Which
+| The question is about | Use |
+|--|--|
+| a whole **subtree** | number the nodes in DFS order: a subtree is a range. Then a [Fenwick](/ds/fenwick/classic-bit) or [segment tree](/ds/segment-tree/basic) |
+| the **path** between two nodes | [Heavy-Light Decomposition](/ds/graph-structures/hld) |
+| **all pairs** of nodes, or distances | [Centroid Decomposition](/ds/graph-structures/centroid) |
+| a small **set of special nodes** per query | [Virtual Trees](/ds/graph-structures/virtual-trees) |
+| counts within every subtree, nothing changes | [Small-to-large](/ds/dsu/dsu-on-trees) |
+| edges that are **added and removed** | one of the dynamic trees below |
 
-| Need | Structure |
-|------|-----------|
-| Static path queries | HLD |
-| Count paths with property | Centroid Decomposition |
-| Sparse key-node queries | Virtual Trees |
-| Dynamic link/cut + path queries | Link-Cut Tree |
-| Dynamic subtree info | Euler Tour Trees |
+## When the tree itself changes
+
+| You need | Use |
+|--|--|
+| path queries | [Link-Cut Tree](/ds/graph-structures/link-cut-tree) |
+| subtree or whole-component queries | [Euler Tour Tree](/ds/graph-structures/euler-tour-tree) |
+| a DP over the tree, with changing values | [Top Trees](/ds/graph-structures/top-trees) |
+| cutting and linking, but all requests known in advance | often avoidable: see [Dynamic Connectivity](/ds/dynamic-connectivity) |
+
+## Reading order
+
+Start with the DFS order idea in the first row. Then read HLD and centroid decomposition, which cover most contest problems. Virtual trees are short and rewarding. The dynamic trees are for later.

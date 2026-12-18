@@ -1,0 +1,112 @@
+---
+title: "Retroactive Data Structures"
+description: "Insert an operation into the past and see how the present changes. Solvable more often than you would think"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Retroactive Data Structures
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Partial vs Full Persistence", href: "/ds/persistence/partial-persistence" }, { title: "Applications of Segment Trees", href: "/ds/segment-tree/applications" }]} />
+
+You keep accounts, and notice today that a payment from last March is missing. You insert it *in March*, and every balance since then changes.
+
+That is **retroactivity**: operations are added to or removed from the past, and everything after them takes place again.
+
+Do not confuse this with persistence:
+
+| | Persistence | Retroactivity |
+|--|--|--|
+| Changing the past | creates a *new branch*, the old future stays | changes the **one and only** future |
+| Question | "what was it like in version 5?" | "what would it be like now, if …?" |
+
+A structure is **partially** retroactive if you can only ask about the present, and **fully** retroactive if you can ask about any moment.
+
+## Easy: when order does not matter
+
+Counters, sums, or sets with insertions only: the present is simply the total of all operations. For the state at time $t$, put the operations in a [Fenwick tree](/ds/fenwick/classic-bit) indexed by time, and ask for a prefix sum. That is already fully retroactive.
+
+## A queue
+
+The operations `push x` and `pop` lie on a timeline. What is at the front at time $t$?
+
+If there were $p$ pops up to time $t$, then the front is the $(p+1)$-th pushed element in order of time. So you need: count the pops before $t$, then find the $k$-th push. Two [ordered sets](/ds/associative/policy-based) or Fenwick trees over time are enough.
+
+## A stack
+
+For a stack, the answer is less obvious. Write $+1$ for each push and $-1$ for each pop on the timeline.
+
+The element at the top at time $t$ was pushed at the **latest** moment $i$ such that everything after $i$ was balanced away: the sum from $i$ to $t$ is $1$. For all later moments, the sum up to $t$ is at most 0. So $i$ is the *last position from which the sum up to $t$ is positive*.
+
+Build a segment tree over time. Each node stores the sum, and the largest suffix sum. Walk from $t$ to the left until a suffix turns positive.
+
+```cpp filename="retroactive_stack.hpp"
+// Put push / pop / nothing at any moment 0..n-1, in any order. Ask for the top after moment t. O(log n).
+struct RetroactiveStack {
+    int n = 1;
+    vector<int> sum, best, value;                 // best: largest sum of a non-empty suffix
+    RetroactiveStack(int moments) {
+        while (n < moments) n *= 2;
+        sum.assign(2 * n, 0);
+        best.assign(2 * n, 0);
+        value.assign(n, 0);
+    }
+    void put(int time, int delta) {
+        int v = time + n;
+        sum[v] = best[v] = delta;
+        for (v /= 2; v; v /= 2) {
+            sum[v] = sum[2 * v] + sum[2 * v + 1];
+            best[v] = max(best[2 * v + 1], sum[2 * v + 1] + best[2 * v]);
+        }
+    }
+    void push_at(int time, int x) { value[time] = x; put(time, +1); }
+    void pop_at(int time) { put(time, -1); }      // popping an empty stack is not allowed
+    void erase_at(int time) { put(time, 0); }
+    optional<int> top(int time) const {
+        int v = time + n, after = 0;              // after: sum of everything between v's block and "time"
+        while (true) {
+            if (best[v] + after > 0) break;       // the last positive suffix starts in this block
+            after += sum[v];
+            while (v > 1 && v % 2 == 0) v /= 2;   // climb until there is something on the left
+            if (v == 1) return nullopt;
+            v--;
+        }
+        while (v < n) {
+            if (best[2 * v + 1] + after > 0) v = 2 * v + 1;
+            else { after += sum[2 * v + 1]; v = 2 * v; }
+        }
+        return value[v - n];
+    }
+};
+```
+
+## A priority queue
+
+Inserting into the past of a [heap](/ds/heap/binary-heap) triggers a chain reaction. The new element may be taken out in place of another one, which is then taken out later, and so on. It may affect every later operation.
+
+Demaine, Iacono and Langerman found that the *present* changes by only **one element**, which can be located with a segment tree over time in $O(\log n)$. The key is a *bridge*: a moment at which the heap contains only elements that still exist at the present. Inserting $x$ at time $t$ adds the largest element that was inserted after the last bridge before $t$ and is no longer present (or $x$ itself).
+
+## From present to any moment
+
+There is a general way to get from partial to full retroactivity: cut the timeline into $\sqrt m$ blocks, and keep one partially retroactive structure for each block boundary. This costs a factor of about $\sqrt m$. If all operations are known in advance, [divide and conquer over time](/ds/dsu/offline-connectivity) is nearly always better.
+
+## In contests
+
+The word "retroactive" hardly ever appears. The situation does: "in step $i$, the operation at moment $p_i$ is inserted. What is the state afterwards?" Look for a way to describe the present as a **formula over the timeline**, such as a sum, a last positive suffix, or a $k$-th element. Then a segment tree over time solves it.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Nikita and stack", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/756/C", difficulty: "2200", concepts: ["data structures"], why: "Exactly the stack above.", tier: "standard" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Warm-up: a structure in which order does not matter.", tier: "standard" }
+]} />
+## Where to go next
+
+Now use time as a dimension for graphs: [Dynamic Connectivity](/ds/dynamic-connectivity).
+
+**Further reading:** E. Demaine, J. Iacono, S. Langerman, *Retroactive Data Structures*, 2007 · [MIT 6.851 Advanced Data Structures](https://courses.csail.mit.edu/6.851/)

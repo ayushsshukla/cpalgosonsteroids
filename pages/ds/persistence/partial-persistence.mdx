@@ -1,0 +1,93 @@
+---
+title: "Partial vs Full Persistence"
+description: "Do you only read the past, or also change it? The answer decides how cheap persistence can be"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Partial vs Full Persistence
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Persistent Arrays", href: "/ds/persistence/persistent-arrays" }]} />
+
+"Persistent" can mean different things. Before you choose a method, find out which one your problem needs.
+
+| Kind | Old versions can be | History looks like |
+|--|--|--|
+| **Partial** | read | a line |
+| **Full** | read and changed | a tree |
+| **Confluent** | also *merged* with each other | a graph |
+
+A document with "view history" is partially persistent. Version control with branches is fully persistent, and merging branches makes it confluent.
+
+## Partial persistence is cheap
+
+If history is a line, each cell can keep its own diary: a list of pairs (time, new value). To read a cell at time $t$, find the last entry not later than $t$ with a binary search. These are called **fat nodes**.
+
+```cpp filename="history_array.hpp"
+// Writes at non-decreasing times, reads at any time. set amortized O(1), get O(log changes of that cell).
+struct HistoryArray {
+    vector<vector<pair<int, int>>> log;           // log[i]: {time, value}
+    HistoryArray(const vector<int>& a) : log(a.size()) {
+        for (int i = 0; i < (int)a.size(); i++) log[i] = {{INT_MIN, a[i]}};
+    }
+    void set(int i, int x, int time) { log[i].push_back({time, x}); }
+    int get(int i, int time) const { return prev(upper_bound(log[i].begin(), log[i].end(), make_pair(time, INT_MAX)))->second; }
+};
+```
+
+Memory is proportional to the number of changes, with no logarithm. Compare this with a [persistent array](/ds/persistence/persistent-arrays), which needs $\log_2 n$ new nodes for every write.
+
+The same trick gives the [timed DSU](/ds/persistence/persistent-dsu) and the [partially persistent Fenwick tree](/ds/fenwick/persistent-bit).
+
+## Full persistence
+
+With branching versions, "the last entry before $t$" makes no sense, because versions have no single order. Options:
+
+1. **Path copying.** Works for every tree. Costs $O(\log n)$ memory per change. This is what you should use.
+2. **Offline version tree.** If queries are known in advance, [DFS with undo](/ds/persistence/persistent-arrays) costs nothing extra.
+3. **Node splitting.** Driscoll, Sarnak, Sleator and Tarjan showed how to make any pointer structure with bounded in-degree fully persistent with only $O(1)$ amortized extra time and memory per change. This is of great theoretical value, and almost never worth implementing.
+
+Their idea for the partial case is easy to state. Give each node a little spare room for a few diary entries. If the room is full, make a new copy of the node with only the latest values, and tell the nodes that point to it. A potential argument shows that this copying is $O(1)$ amortized.
+
+## Confluent persistence
+
+Merging two versions is dangerous. If you join a list with itself 60 times, its length is $2^{60}$ although only 60 operations took place. Balanced trees that share nodes can still handle this, as their depth is only about 60. The [persistent treap](/ds/persistence/persistent-treap) is an example.
+
+## A classic use: point location
+
+Where in a map of polygons is the point $(x, y)$? Sweep a vertical line from left to right, and keep the edges it crosses in a search tree from bottom to top. At each vertex, a few edges enter or leave. Save *all versions* of this tree.
+
+To answer a query, pick the version for $x$, then search for $y$ in it. Each takes $O(\log n)$. A two-dimensional question has become "one dimension is time".
+
+<Callout type="tip" title="The general pattern">
+Persistence turns one dimension of a problem into time. Whenever you would sweep and the queries must be answered online, ask whether you can save all the states of the sweep.
+</Callout>
+
+## Summary
+
+| Need | Extra cost | Method |
+|--|--|--|
+| read the past | $O(1)$ memory per write, binary search per read | fat nodes |
+| change the past, offline | none | version tree |
+| change the past, online | $O(\log n)$ | path copying |
+| merge versions | $O(\log n)$ expected | persistent treap |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Persistent Bookcase ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/707/D", difficulty: "2200", concepts: ["bitmasks", "data structures"], why: "Full persistence, offline.", tier: "standard" },
+  { name: "Cheap Robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1253/F", difficulty: "2500", concepts: ["binary search", "dsu"], why: "Partial persistence of a DSU.", tier: "standard" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "A sweep whose states you save, so that it runs online.", tier: "standard" },
+  { name: "Boring Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1422/F", difficulty: "2700", concepts: ["data structures", "math"], why: "Online, with prime factors.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Retroactive Data Structures](/ds/persistence/retroactive) go one step further.
+
+**Further reading:** J. Driscoll, N. Sarnak, D. Sleator, R. Tarjan, *Making Data Structures Persistent*, 1989 · [MIT 6.851 Advanced Data Structures](https://courses.csail.mit.edu/6.851/)

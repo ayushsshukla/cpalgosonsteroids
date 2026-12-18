@@ -1,380 +1,148 @@
 ---
-title: Heavy-Light Decomposition
-description: Path queries on trees in O(log² n) — the universal tree query tool
+title: "Heavy-Light Decomposition"
+description: "Cut a tree into chains so that every path crosses only a few of them, then use an ordinary segment tree"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
-# Heavy-Light Decomposition (HLD)
+# Heavy-Light Decomposition
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-hard">Hard</span>
-  <span className="badge badge-hard">Tree DS</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Basic Segment Tree", href: "/ds/segment-tree/basic" },
-  { title: "Lazy Propagation", href: "/ds/segment-tree/lazy-propagation" },
-  { title: "DFS & Tree Basics", href: "/ds/graph-structures" }
-]} />
+<Prerequisites items={[{ title: "Segment Tree", href: "/ds/segment-tree/basic" }, { title: "Trees", href: "/graphs/trees" }]} />
 
-## Why This Topic Matters
+**The problem.** Each node of a tree has a value. Values change, and you are asked for the maximum on the path between two nodes.
 
-HLD reduces **path queries on trees** to **range queries on arrays**. Combined with a segment tree, it answers any path query in $O(\log^2 n)$.
+If the tree were one long chain, this would be a segment tree on an array. The idea is to cut *any* tree into chains, such that every path uses only a few of them.
 
-Without HLD, path queries are $O(n)$ per query. With HLD: $O(\log^2 n)$.
+## Heavy children
 
-**Contest relevance**: Appears in Codeforces Div.1 C/D, IOI, ICPC. Any problem with "update/query on path in tree" needs HLD or LCT.
+At each node, look at the sizes of the subtrees of its children. Call the child with the largest subtree the **heavy** child. The others are *light*.
 
----
+Follow heavy children downwards for as long as possible and you get a **chain**. Every node belongs to exactly one chain.
 
-## Learning Objectives
-
-- Understand heavy and light edges
-- Implement HLD decomposition with DFS
-- Map tree paths to array segments
-- Combine HLD with segment tree for path queries
-- Handle vertex weights vs edge weights
-
----
-
-## Intuition
-
-**Key observation**: any root-to-leaf path has at most $O(\log n)$ **light edges** (edges where the child is the "light" child).
-
-**Heavy child**: the child with the largest subtree size.
-
-**Heavy path**: chain formed by following heavy children.
-
-If we flatten each heavy path into a contiguous array segment, then any path from $u$ to $v$ crosses at most $O(\log n)$ heavy chains. Each chain intersection is a contiguous range → handled by a segment tree in $O(\log n)$.
-
-Total: $O(\log n)$ chains × $O(\log n)$ segment tree query = $O(\log^2 n)$.
-
----
-
-## Algorithm
-
-### Step 1: Compute Subtree Sizes
-
-```cpp
-int n;
-vector<int> adj[MAXN];
-int parent[MAXN], depth[MAXN], sz[MAXN], heavy[MAXN];
-int head[MAXN], pos[MAXN];  // HLD arrays
-int timer = 0;
-
-int dfs_sz(int v, int p, int d) {
-    parent[v] = p;
-    depth[v] = d;
-    sz[v] = 1;
-    int max_sz = 0;
-    heavy[v] = -1;
-    for (int u : adj[v]) {
-        if (u == p) continue;
-        sz[v] += dfs_sz(u, v, d + 1);
-        if (sz[u] > max_sz) {
-            max_sz = sz[u];
-            heavy[v] = u;  // heavy child
-        }
-    }
-    return sz[v];
-}
-```
-
-### Step 2: Decompose into Chains
-
-```cpp
-void dfs_hld(int v, int h) {
-    head[v] = h;           // chain head
-    pos[v] = timer++;      // position in flat array
-    if (heavy[v] != -1)
-        dfs_hld(heavy[v], h);   // continue same chain
-    for (int u : adj[v]) {
-        if (u == parent[v] || u == heavy[v]) continue;
-        dfs_hld(u, u);     // start new chain
-    }
-}
-
-void build_hld() {
-    dfs_sz(0, -1, 0);
-    dfs_hld(0, 0);
-}
-```
-
-### Step 3: Path Query
-
-```cpp
-// Query sum on path from u to v
-long long query_path(int u, int v, SegTree& seg) {
-    long long result = 0;
-    while (head[u] != head[v]) {
-        if (depth[head[u]] < depth[head[v]]) swap(u, v);
-        // u's chain head is deeper → query u's chain
-        result += seg.query(pos[head[u]], pos[u]);
-        u = parent[head[u]];  // jump to parent of chain head
-    }
-    // Now u and v are on the same chain
-    if (depth[u] > depth[v]) swap(u, v);
-    result += seg.query(pos[u], pos[v]);
-    return result;
-}
-
-// Update path u to v (add val)
-void update_path(int u, int v, long long val, LazySegTree& seg) {
-    while (head[u] != head[v]) {
-        if (depth[head[u]] < depth[head[v]]) swap(u, v);
-        seg.update(pos[head[u]], pos[u], val);
-        u = parent[head[u]];
-    }
-    if (depth[u] > depth[v]) swap(u, v);
-    seg.update(pos[u], pos[v], val);
-}
-```
-
----
-
-## Complete HLD + Segment Tree Implementation
-
-```cpp
-#include <bits/stdc++.h>
-using namespace std;
-
-const int MAXN = 2e5 + 5;
-const long long MOD = 1e9 + 7;
-
-int n;
-vector<int> adj[MAXN];
-int par[MAXN], dep[MAXN], sz[MAXN], heavy[MAXN];
-int head_[MAXN], pos_[MAXN], node_at[MAXN];
-int timer_hld = 0;
-
-// Segment tree (customize for your problem)
-struct SegTree {
-    vector<long long> tree;
-    int n;
-    SegTree(int n) : n(n), tree(4*n, 0) {}
-    void update(int v, int l, int r, int ql, int qr, long long val) {
-        if (ql > r || qr < l) return;
-        if (ql <= l && r <= qr) { tree[v] += val; return; }
-        int mid = (l+r)/2;
-        update(2*v, l, mid, ql, qr, val);
-        update(2*v+1, mid+1, r, ql, qr, val);
-        tree[v] = tree[2*v] + tree[2*v+1];
-    }
-    long long query(int v, int l, int r, int ql, int qr) {
-        if (ql > r || qr < l) return 0;
-        if (ql <= l && r <= qr) return tree[v];
-        int mid = (l+r)/2;
-        return query(2*v, l, mid, ql, qr) + query(2*v+1, mid+1, r, ql, qr);
-    }
-    void update(int l, int r, long long val) { update(1, 0, n-1, l, r, val); }
-    long long query(int l, int r) { return query(1, 0, n-1, l, r); }
-} *seg;
-
-void dfs_sz(int v, int p, int d) {
-    par[v] = p; dep[v] = d; sz[v] = 1; heavy[v] = -1;
-    int mx = 0;
-    for (int u : adj[v]) {
-        if (u == p) continue;
-        dfs_sz(u, v, d+1);
-        sz[v] += sz[u];
-        if (sz[u] > mx) { mx = sz[u]; heavy[v] = u; }
-    }
-}
-
-void dfs_hld(int v, int h) {
-    head_[v] = h;
-    pos_[v] = timer_hld;
-    node_at[timer_hld++] = v;
-    if (heavy[v] != -1) dfs_hld(heavy[v], h);
-    for (int u : adj[v])
-        if (u != par[v] && u != heavy[v])
-            dfs_hld(u, u);
-}
-
-long long path_query(int u, int v) {
-    long long res = 0;
-    while (head_[u] != head_[v]) {
-        if (dep[head_[u]] < dep[head_[v]]) swap(u, v);
-        res += seg->query(pos_[head_[u]], pos_[u]);
-        u = par[head_[u]];
-    }
-    if (dep[u] > dep[v]) swap(u, v);
-    res += seg->query(pos_[u], pos_[v]);
-    return res;
-}
-
-void path_update(int u, int v, long long val) {
-    while (head_[u] != head_[v]) {
-        if (dep[head_[u]] < dep[head_[v]]) swap(u, v);
-        seg->update(pos_[head_[u]], pos_[u], val);
-        u = par[head_[u]];
-    }
-    if (dep[u] > dep[v]) swap(u, v);
-    seg->update(pos_[u], pos_[v], val);
-}
-
-long long subtree_query(int v) {
-    return seg->query(pos_[v], pos_[v] + sz[v] - 1);
-}
-
-void subtree_update(int v, long long val) {
-    seg->update(pos_[v], pos_[v] + sz[v] - 1, val);
-}
-```
-
----
-
-## Vertex Weights vs Edge Weights
-
-**Vertex weights** (weight stored at node): the above code works directly.
-
-**Edge weights** (weight on edge between parent and child): map edge weight to the **child node**. When querying path $(u, v)$, exclude the LCA (or handle separately):
-
-```cpp
-long long edge_path_query(int u, int v) {
-    long long res = 0;
-    while (head_[u] != head_[v]) {
-        if (dep[head_[u]] < dep[head_[v]]) swap(u, v);
-        res += seg->query(pos_[head_[u]], pos_[u]);
-        u = par[head_[u]];
-    }
-    if (u == v) return res;  // same node, no edge between them
-    if (dep[u] > dep[v]) swap(u, v);
-    // Exclude LCA (u), include up to v
-    res += seg->query(pos_[u] + 1, pos_[v]);
-    return res;
-}
-```
-
----
-
-## HLD for LCA
-
-HLD naturally gives $O(\log n)$ LCA:
-
-```cpp
-int lca(int u, int v) {
-    while (head_[u] != head_[v]) {
-        if (dep[head_[u]] < dep[head_[v]]) swap(u, v);
-        u = par[head_[u]];
-    }
-    return dep[u] < dep[v] ? u : v;
-}
-```
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Build (DFS × 2)", time: "O(n)", space: "O(n)" },
-  { operation: "Path query/update", time: "O(log² n)", space: "O(log n) stack" },
-  { operation: "Subtree query/update", time: "O(log n)", space: "O(1)" },
-  { operation: "LCA", time: "O(log n)", space: "O(1)" },
-  { operation: "# chains on any path", time: "O(log n)", note: "Key property of HLD" },
-]} />
-
-<Callout type="proof" title="O(log n) chains bound">
-Each time a path crosses a light edge, it enters a subtree of size ≤ n/2. So the path can cross at most log₂(n) light edges → at most log₂(n) + 1 chains.
+<Callout type="proof" title="A path crosses few chains">
+Walk upwards from any node. Each time you leave a chain, you go from a light child $c$ to its parent $p$. Since $c$ is light, there is a sibling whose subtree is at least as large. So the subtree of $p$ is more than twice as large as that of $c$. A size can double at most $\log_2 n$ times before it exceeds $n$. So you change chains at most $\log_2 n$ times.
 </Callout>
 
----
+## Laying the chains into an array
 
-## Common Mistakes
+Give every node a position. A node's heavy child comes directly after it, and the other children follow. Then:
 
-1. **Wrong DFS order**: heavy child must be visited first to get contiguous positions.
-2. **0-indexed vs 1-indexed confusion**: be consistent with node numbering.
-3. **Forgetting to handle `head_[u] == head_[v]` final step**.
-4. **Edge weights mapped to wrong node**: must map to child, not parent.
-5. **LCA not handled in path queries**: when `head_[u] == head_[v]`, the LCA is the shallower of the two.
+- each chain occupies **consecutive** positions
+- each subtree also occupies consecutive positions, `pos[v]` to `pos[v] + size[v] - 1`
 
----
+So one array supports path queries *and* subtree queries.
 
-## Problems
+## Walking along a path
+
+To handle the path from $u$ to $v$, repeat:
+
+1. If both are in the same chain, the rest of the path is one range. Done.
+2. Otherwise take the node whose chain **starts deeper**. Process the range from its chain's top down to it, then jump to the parent of the top.
+
+```cpp filename="hld.hpp"
+// Chains and positions for a rooted tree. No recursion. Build O(n).
+struct HLD {
+    int n;
+    vector<int> par, depth, size, heavy, top, pos;
+    HLD(const vector<vector<int>>& g, int root = 0)
+        : n(g.size()), par(n, -1), depth(n), size(n, 1), heavy(n, -1), top(n), pos(n) {
+        vector<int> order{root};                  // parents before children
+        for (int i = 0; i < (int)order.size(); i++)
+            for (int v = order[i]; int u : g[v])
+                if (u != par[v]) { par[u] = v; depth[u] = depth[v] + 1; order.push_back(u); }
+        for (int i = n - 1; i > 0; i--) {
+            int v = order[i], p = par[v];
+            size[p] += size[v];
+            if (heavy[p] == -1 || size[v] > size[heavy[p]]) heavy[p] = v;
+        }
+        top[root] = root;
+        for (int v : order) {
+            int next = pos[v] + 1;
+            if (heavy[v] != -1) { top[heavy[v]] = top[v]; pos[heavy[v]] = next; next += size[heavy[v]]; }
+            for (int u : g[v])
+                if (u != par[v] && u != heavy[v]) { top[u] = u; pos[u] = next; next += size[u]; }
+        }
+    }
+    // Calls f(l, r) for O(log n) position ranges that cover the path u-v.
+    template <class F> void path(int u, int v, F f, bool edges = false) const {
+        while (top[u] != top[v]) {
+            if (depth[top[u]] < depth[top[v]]) swap(u, v);
+            f(pos[top[u]], pos[u]);
+            u = par[top[u]];
+        }
+        if (depth[u] > depth[v]) swap(u, v);      // u is now the lowest common ancestor
+        int l = pos[u] + edges;
+        if (l <= pos[v]) f(l, pos[v]);
+    }
+    int lca(int u, int v) const {
+        while (top[u] != top[v]) {
+            if (depth[top[u]] < depth[top[v]]) swap(u, v);
+            u = par[top[u]];
+        }
+        return depth[u] < depth[v] ? u : v;
+    }
+};
+```
+
+Using it with the [segment tree](/ds/segment-tree/basic):
+
+```cpp
+HLD h(g);
+vector<int> a(n);
+for (int v = 0; v < n; v++) a[h.pos[v]] = value[v];
+auto mx = [](int x, int y) { return max(x, y); };
+SegTree<int, decltype(mx)> st(a, INT_MIN, mx);
+
+st.set(h.pos[v], 7);                              // change a node
+int best = INT_MIN;
+h.path(u, v, [&](int l, int r) { best = max(best, st.query(l, r)); });
+```
+
+There are $O(\log n)$ ranges with $O(\log n)$ each, so a path query costs $O(\log^2 n)$. In practice it is very fast, because most paths cross only a few chains.
+
+## Values on edges
+
+Store the value of an edge at its **lower** node. On a path, the lowest common ancestor must then be left out, as its edge leads out of the path. Passing `edges = true` does that.
+
+## When the order matters
+
+If the operation is not commutative (such as composing functions or hashing), the direction counts. From $u$ up to the top you walk *against* the array order, and from there down to $v$ along with it. Keep two results, one for each side. For the upward side, use a segment tree that also stores the combination in reverse order.
+
+## When you do not need it
+
+- **Only LCA:** the `lca` function above is enough. No segment tree is needed.
+- **Values never change, sums only:** use the sum from the root: `s[u] + s[v] - s[lca] - s[parent of lca]`.
+- **Changing nodes, path sums only:** a subtree update on the DFS order and two point queries: $O(\log n)$.
+- **Maximum edge on a path, nothing changes:** jump by powers of two.
+
+## Common mistakes
+
+1. **Comparing the depths of $u$ and $v$.** You must compare the depths of the *chain tops*.
+2. **Writing to `a[v]` instead of `a[pos[v]]`.**
+3. **Counting the LCA for edge values.**
+
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Path Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1138",
-    difficulty: "1700",
-    concepts: ["HLD", "path sum"],
-    why: "Direct HLD application",
-    tier: "warmup"
-  },
-  {
-    name: "Path Queries II",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/2134",
-    difficulty: "1900",
-    concepts: ["HLD", "lazy propagation", "path update + max query"],
-    tier: "standard"
-  },
-  {
-    name: "Company Queries II",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1688",
-    difficulty: "1700",
-    concepts: ["HLD", "LCA"],
-    tier: "standard"
-  },
-  {
-    name: "Flight Routes Check",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1682",
-    difficulty: "1800",
-    concepts: ["HLD", "segment tree", "complex merge"],
-    tier: "standard"
-  },
-  {
-    name: "New Year Tree",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/620/problem/E",
-    difficulty: "2100",
-    concepts: ["HLD", "segment tree", "bitset", "subtree queries"],
-    trick: "Each node stores a bitmask of colors in subtree; lazy assigns a color",
-    tier: "advanced"
-  },
-  {
-    name: "Cowpatibility",
-    platform: "USACO",
-    link: "https://usaco.org/index.php?page=viewproblem2&cpid=862",
-    difficulty: "2000",
-    concepts: ["HLD", "subtree update"],
-    tier: "advanced"
-  },
-  {
-    name: "Propagating tree",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/383/C",
-    difficulty: "2000",
-    concepts: ["HLD", "Euler tour", "parity of depth"],
-    trick: "Subtree of a node at odd/even depth; use two BITs",
-    tier: "killer"
-  },
-  { name: "Water Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/343/D", difficulty: "2100", concepts: ["data structures", "dfs and similar", "graphs"], tier: "advanced" },
-  { name: "Vertex Add Path Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/vertex_add_path_sum", difficulty: "—", concepts: ["heavy-light decomposition", "judge your template"], tier: "standard" },
-  { name: "The Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1017/G", difficulty: "3200", concepts: ["data structures"], tier: "killer" }
+  { name: "Path Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1138", difficulty: "—", concepts: [], why: "Path to the root only. Solve it with the DFS order first.", tier: "warmup" },
+  { name: "Vertex Add Path Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/vertex_add_path_sum", difficulty: "—", concepts: [], why: "The basic combination.", tier: "warmup" },
+  { name: "Path Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/2134", difficulty: "—", concepts: [], why: "Maximum on a path with changes.", tier: "standard" },
+  { name: "Water Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/343/D", difficulty: "2100", concepts: ["data structures", "dfs and similar"], why: "Fill a subtree, empty a path.", tier: "standard" },
+  { name: "Beard Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/165/D", difficulty: "2100", concepts: ["data structures", "dsu"], why: "Black and white edges: values on edges.", tier: "standard" },
+  { name: "Happy Tree Party", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/593/D", difficulty: "2400", concepts: ["data structures", "dfs and similar"], why: "Divide by everything on the path, until nothing is left.", tier: "standard" },
+  { name: "Jamie and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/916/E", difficulty: "2400", concepts: ["data structures", "trees"], why: "The root changes between queries.", tier: "advanced" },
+  { name: "Vertex Set Path Composite", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/vertex_set_path_composite", difficulty: "—", concepts: [], why: "The order matters.", tier: "advanced" },
+  { name: "Tree Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1254/D", difficulty: "2700", concepts: ["data structures", "probabilities"], why: "Light children are handled on demand.", tier: "advanced" },
+  { name: "Tourists", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/487/E", difficulty: "3200", concepts: ["data structures", "dfs and similar"], why: "Paths in a general graph, by way of its blocks.", tier: "killer" }
 ]} />
+## Where to go next
 
----
+[Centroid Decomposition](/ds/graph-structures/centroid) cuts trees in a different way, for questions about distances.
 
-## Related Topics
-
-- [Centroid Decomposition](/ds/graph-structures/centroid) — for path counting problems
-- [Link-Cut Tree](/ds/graph-structures/link-cut-tree) — dynamic trees, same capability but dynamic
-- [Euler Tour](/ds/graph-structures) — for subtree queries
-- [Virtual Trees](/ds/graph-structures/virtual-trees) — for sparse key-node queries
-
----
-
-## References
-
-1. cp-algorithms — [Heavy-Light Decomposition](https://cp-algorithms.com/graph/hld.html)
-2. USACO Guide — [HLD](https://usaco.guide/plat/hld)
-3. Codeforces Blog — *HLD Tutorial* by Anudeep Nekkanti
-4. OI Wiki — 树链剖分
+**Further reading:** [cp-algorithms: Heavy-light decomposition](https://cp-algorithms.com/graph/hld.html) · [USACO Guide: Heavy-Light Decomposition](https://usaco.guide/plat/hld)

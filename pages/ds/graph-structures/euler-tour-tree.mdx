@@ -1,0 +1,151 @@
+---
+title: "Euler Tour Tree"
+description: "Add and remove edges of a forest while asking for sums over whole components or subtrees"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Euler Tour Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Implicit Treap", href: "/ds/balanced-bst/implicit-treap" }]} />
+
+**The problem.** A forest changes: edges are added and removed, and there is never a cycle. In between you are asked: are $u$ and $v$ connected? What is the sum of all values in the component of $v$?
+
+A [DSU](/ds/dsu/classic) can add edges but not remove them.
+
+## A tree as a closed walk
+
+Walk around a tree, along its outline. You pass every edge twice, once in each direction. Write down a symbol for each node (once) and for each directed edge, in the order you meet them:
+
+```
+    1
+   / \        1  (1→2) 2 (2→1)  (1→3) 3 (3→1)
+  2   3
+```
+
+The list is **circular**: you can start at any node. Now look at what changing the tree does to the list:
+
+- **Change the root to $v$:** rotate the list so that it begins at $v$.
+- **Add an edge $u$–$v$:** rotate both lists to start at $u$ and at $v$. The new list is: `list(u)  (u→v)  list(v)  (v→u)`.
+- **Remove an edge $u$–$v$:** the part strictly between $(u \to v)$ and $(v \to u)$ is the component that breaks off. What remains on both sides is joined.
+
+Everything is cutting and pasting a sequence, which is exactly what an [implicit treap](/ds/balanced-bst/implicit-treap) does in $O(\log n)$.
+
+## What has to be added to the treap
+
+We start from a *node* ("where is the symbol of $u$?"), not from a position. So each treap node also stores its **parent**. Climbing to the root tells you which tree you are in. Counting what lies to the left on the way gives the position.
+
+```cpp filename="euler_tour_tree.hpp"
+// Forest with link, cut, connectivity and component / subtree sums. Expected O(log n) each.
+struct EulerTourForest {
+    struct Node { ll val = 0, sum = 0; uint32_t pri = 0; int l = 0, r = 0, p = 0, size = 0; };
+    vector<Node> t{Node{}};                       // 0 is empty; vertex v is node v + 1
+    map<pair<int, int>, int> edge;                // directed edge -> node
+    vector<int> unused;
+    mt19937 rng{20231};
+    EulerTourForest(const vector<ll>& a) { for (ll x : a) make(x); }
+
+    int make(ll x) {
+        int v;
+        if (unused.empty()) { v = t.size(); t.emplace_back(); }
+        else { v = unused.back(); unused.pop_back(); }
+        t[v] = {x, x, (uint32_t)rng(), 0, 0, 0, 1};
+        return v;
+    }
+    void pull(int v) {
+        t[v].size = 1 + t[t[v].l].size + t[t[v].r].size;
+        t[v].sum = t[v].val + t[t[v].l].sum + t[t[v].r].sum;
+        t[t[v].l].p = t[t[v].r].p = v;
+        t[0].p = 0;
+    }
+    int root(int v) const { while (t[v].p) v = t[v].p; return v; }
+    int index(int v) const {                      // how many symbols come before v
+        int res = t[t[v].l].size;
+        for (; t[v].p; v = t[v].p) if (t[t[v].p].r == v) res += t[t[t[v].p].l].size + 1;
+        return res;
+    }
+    void split(int v, int k, int& a, int& b) {    // a gets the first k symbols
+        if (!v) { a = b = 0; return; }
+        t[v].p = 0;
+        int left = t[t[v].l].size, rest;
+        if (left < k) { split(t[v].r, k - left - 1, rest, b); t[v].r = rest; a = v; }
+        else { split(t[v].l, k, a, rest); t[v].l = rest; b = v; }
+        pull(v);
+    }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        if (t[a].pri > t[b].pri) { int c = merge(t[a].r, b); t[a].r = c; pull(a); return a; }
+        int c = merge(a, t[b].l);
+        t[b].l = c;
+        pull(b);
+        return b;
+    }
+    int reroot(int v) {                           // rotate v's tour so that it starts at v; returns the treap root
+        int a, b, k = index(v + 1);
+        split(root(v + 1), k, a, b);
+        return merge(b, a);
+    }
+    bool connected(int u, int v) const { return root(u + 1) == root(v + 1); }
+    void link(int u, int v) {                     // u and v must be in different trees
+        int a = reroot(u), b = reroot(v);
+        int x = edge[{u, v}] = make(0), y = edge[{v, u}] = make(0);
+        merge(merge(a, x), merge(b, y));
+    }
+    // Splits the tour around edge u-v into: outside, and the inside part, which contains v's side or u's side.
+    void cut(int u, int v) {
+        int x = edge[{u, v}], y = edge[{v, u}], i = index(x), j = index(y);
+        if (i > j) { swap(i, j); swap(x, y); }
+        int a, b, c, m, junk = root(x);
+        split(junk, j + 1, b, c);
+        split(b, j, b, m);                        // m is the single symbol y
+        split(b, i + 1, a, b);                    // b is the tour of the part that breaks off
+        split(a, i, a, m);                        // m is the single symbol x
+        merge(a, c);
+        edge.erase({u, v}); edge.erase({v, u});
+        unused.push_back(x); unused.push_back(y);
+    }
+    void set(int v, ll x) {
+        v++;
+        t[v].val = x;
+        for (; v; v = t[v].p) t[v].sum = t[v].val + t[t[v].l].sum + t[t[v].r].sum;
+    }
+    ll component_sum(int v) const { return t[root(v + 1)].sum; }
+    ll subtree_sum(int v, int parent) {           // sum on v's side of the edge v-parent
+        cut(v, parent);
+        ll res = component_sum(v);
+        link(v, parent);
+        return res;
+    }
+};
+```
+
+## What it can and cannot do
+
+| | Euler tour tree | [Link-cut tree](/ds/graph-structures/link-cut-tree) |
+|--|--|--|
+| connected? | yes | yes |
+| sum or minimum over a component or subtree | **natural** | possible for sums, with extra work |
+| add to a whole subtree | **natural** (lazy notes) | hard |
+| sum along a path | no | **natural** |
+
+Adding up a path fails, because the symbols between $u$ and $v$ include all the side branches in between.
+
+Euler tour trees are the base of [fully dynamic connectivity](/ds/dynamic-connectivity/holm-structure), where the graph may have cycles.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Tree Vertex Add Subtree Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_tree_vertex_add_subtree_sum", difficulty: "—", concepts: [], why: "The class above.", tier: "standard" },
+  { name: "Dynamic Tree Subtree Add Subtree Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_tree_subtree_add_subtree_sum", difficulty: "—", concepts: [], why: "Add lazy notes.", tier: "advanced" },
+  { name: "Dynamic Graph Vertex Add Component Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_graph_vertex_add_component_sum", difficulty: "—", concepts: [], why: "Cycles are allowed. Needs the structure by Holm et al.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Link-Cut Tree](/ds/graph-structures/link-cut-tree), the counterpart for paths.
+
+**Further reading:** M. Henzinger and V. King, *Randomized Fully Dynamic Graph Algorithms with Polylogarithmic Time per Operation*, 1999 · [OI Wiki: Euler Tour Tree](https://oi-wiki.org/ds/ett/)

@@ -1,0 +1,163 @@
+---
+title: "Link-Cut Tree"
+description: "Path queries in a forest whose edges come and go. One operation, access, does nearly all the work"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Link-Cut Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Splay Tree", href: "/ds/balanced-bst/splay" }, { title: "Heavy-Light Decomposition", href: "/ds/graph-structures/hld" }]} />
+
+[Heavy-light decomposition](/ds/graph-structures/hld) cuts a fixed tree into chains. If edges change, subtree sizes change, and the chains would have to be rebuilt.
+
+A link-cut tree also uses chains, but does not care about sizes. It simply makes a chain out of **whatever path you used last**.
+
+## Two layers
+
+Each node has at most one *preferred* child. Following preferred children gives chains.
+
+- Each chain is stored in its own [splay tree](/ds/balanced-bst/splay), ordered by depth.
+- The root of each splay tree remembers the real parent of the chain's top node. This link goes **only upwards**: the parent does not know about it. That is how the code tells the two layers apart: "my parent does not list me as a child" means "I am the root of a splay tree".
+
+## The one operation: access(v)
+
+`access(v)` makes the path from the real root to $v$ into a single chain that ends at $v$.
+
+Start at $v$ and work upwards. Bring the current node to the root of its splay tree. Cut off whatever is deeper, and attach the chain you came from in its place. Then go on to the real parent.
+
+Afterwards, the splay tree that contains $v$ holds **exactly the path from the root to $v$**, so its stored sum is the path sum.
+
+## Everything else follows
+
+| Operation | How |
+|--|--|
+| make $v$ the root | access($v$), then reverse the chain with a lazy flip |
+| path $u$–$v$ | make $u$ the root, access($v$), read the sum |
+| link $u$ and $v$ | make $u$ the root, set its parent to $v$ |
+| cut $u$–$v$ | make $u$ the root, access($v$): the chain is now exactly $u, v$. Separate the two |
+| connected? | make $u$ the root, access($v$), see whether $u$ received a parent |
+
+```cpp filename="link_cut_tree.hpp"
+// Forest with link, cut, path sum and point change. Amortized O(log n). Vertices 0..n-1.
+struct LinkCutTree {
+    struct Node { ll val = 0, sum = 0; int ch[2] = {0, 0}, p = 0; bool flip = false; };
+    vector<Node> t;                               // vertex v is node v + 1
+    LinkCutTree(const vector<ll>& a) : t(a.size() + 1) {
+        for (int i = 0; i < (int)a.size(); i++) t[i + 1].val = t[i + 1].sum = a[i];
+    }
+    bool is_top(int x) const { int p = t[x].p; return !p || (t[p].ch[0] != x && t[p].ch[1] != x); }
+    void pull(int x) { t[x].sum = t[x].val + t[t[x].ch[0]].sum + t[t[x].ch[1]].sum; }
+    void push(int x) {
+        if (!t[x].flip) return;
+        swap(t[x].ch[0], t[x].ch[1]);
+        for (int c : t[x].ch) if (c) t[c].flip ^= 1;
+        t[x].flip = false;
+    }
+    void rotate(int x) {
+        int p = t[x].p, g = t[p].p, s = t[p].ch[1] == x, b = t[x].ch[1 - s];
+        if (!is_top(p)) t[g].ch[t[g].ch[1] == p] = x;
+        t[p].ch[s] = b;
+        if (b) t[b].p = p;
+        t[x].ch[1 - s] = p;
+        t[p].p = x;
+        t[x].p = g;
+        pull(p);
+        pull(x);
+    }
+    void splay(int x) {
+        vector<int> path{x};                      // flips must be passed down from above first
+        for (int y = x; !is_top(y); y = t[y].p) path.push_back(t[y].p);
+        for (int i = (int)path.size() - 1; i >= 0; i--) push(path[i]);
+        while (!is_top(x)) {
+            int p = t[x].p, g = t[p].p;
+            if (!is_top(p)) rotate((t[p].ch[1] == x) == (t[g].ch[1] == p) ? p : x);
+            rotate(x);
+        }
+    }
+    void access(int v) {
+        for (int x = v, last = 0; x; last = x, x = t[x].p) {
+            splay(x);
+            t[x].ch[1] = last;                    // what was deeper leaves, the chain from below joins
+            pull(x);
+        }
+        splay(v);
+    }
+    void make_root(int v) { access(v); t[v].flip ^= 1; push(v); }
+
+    bool connected(int u, int v) {
+        if (u == v) return true;
+        u++; v++;
+        make_root(u);
+        access(v);
+        return t[u].p != 0;
+    }
+    bool link(int u, int v) {                     // false if already connected
+        if (connected(u, v)) return false;
+        make_root(u + 1);
+        t[u + 1].p = v + 1;
+        return true;
+    }
+    bool cut(int u, int v) {                      // false if there is no such edge
+        u++; v++;
+        make_root(u);
+        access(v);
+        push(v);
+        int l = t[v].ch[0];
+        if (l) push(l);
+        if (l != u || t[u].ch[0] || t[u].ch[1]) return false;
+        t[v].ch[0] = t[u].p = 0;
+        pull(v);
+        return true;
+    }
+    void set(int v, ll x) { v++; access(v); t[v].val = x; pull(v); }
+    ll path_sum(int u, int v) { make_root(u + 1); access(v + 1); return t[v + 1].sum; }
+};
+```
+
+Replace the sum with a maximum, or store which node has it. For a non-commutative operation, store the result in both directions and swap them when flipping.
+
+<Callout type="info" title="Why it is fast">
+Compare with the heavy chains that the tree *would* have. Each time `access` turns an edge into a preferred one, the edge is either light (at most $\log_2 n$ of those per access) or heavy. Every heavy edge that becomes preferred must first have lost that status to a light edge. So on average only $O(\log n)$ changes happen per access. A finer analysis of the splay trees shows that the total time per access is also $O(\log n)$ amortized.
+</Callout>
+
+## Values on edges
+
+Make a **node for each edge**: to link $u$–$v$ with weight $w$, create a node $e$ with value $w$, link $u$–$e$, and link $e$–$v$. This is how you maintain a minimum spanning tree while edges are added. Find the largest edge on the path $u$–$v$, and replace it if the new one is smaller. See [Dynamic MST](/ds/dynamic-connectivity/dynamic-mst).
+
+## Subtree sums
+
+In each node, keep a second sum over the children that are attached only by an upward link. It changes in just two places: in `access`, when a chain leaves and another joins, and in `link`. This works for sums. For a minimum you would need a [multiset](/ds/associative/sets) per node.
+
+## Do you really need one?
+
+| Situation | Simpler choice |
+|--|--|
+| the tree is fixed | HLD |
+| edges are only added | build the final tree first, or use a [DSU](/ds/dsu/classic) |
+| all operations known in advance | [offline techniques](/ds/dsu/offline-connectivity) |
+| pointers to the right with few changes | [blocks](/ds/sqrt/sqrt-decomposition) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Tree Vertex Add Path Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_tree_vertex_add_path_sum", difficulty: "—", concepts: [], why: "The class above.", tier: "warmup" },
+  { name: "Dynamic Tree Vertex Set Path Composite", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_tree_vertex_set_path_composite", difficulty: "—", concepts: [], why: "Order matters, so store both directions.", tier: "standard" },
+  { name: "Holes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/13/E", difficulty: "2700", concepts: ["data structures", "dsu"], why: "Jumping balls. Solve it with blocks and with this tree.", tier: "standard" },
+  { name: "Tree or not Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/117/E", difficulty: "2900", concepts: ["data structures", "divide and conquer"], why: "A tree plus one extra edge.", tier: "standard" },
+  { name: "Train Tracks", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1344/E", difficulty: "3100", concepts: ["data structures", "trees"], why: "Count how often access changes a chain.", tier: "advanced" },
+  { name: "Nauuo and ODT", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1172/E", difficulty: "3300", concepts: ["data structures"], why: "One forest per colour, with subtree information.", tier: "advanced" },
+  { name: "Pastoral Oddities", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/603/E", difficulty: "3000", concepts: ["data structures", "divide and conquer"], why: "Offline, replacing the largest edge.", tier: "advanced" },
+  { name: "Sasha and Algorithm of Silence's Sounds", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1109/F", difficulty: "3200", concepts: ["data structures", "trees"], why: "Sliding window of edges without a cycle.", tier: "killer" }
+]} />
+## Where to go next
+
+[Top Trees](/ds/graph-structures/top-trees) handle paths and subtrees in one framework.
+
+**Further reading:** D. D. Sleator and R. E. Tarjan, *A Data Structure for Dynamic Trees*, 1983 · [OI Wiki: Link Cut Tree](https://oi-wiki.org/ds/lct/)

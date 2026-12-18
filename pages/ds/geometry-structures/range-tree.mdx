@@ -1,0 +1,142 @@
+---
+title: "Range Tree"
+description: "Count or sum points in a rectangle online, with a tree over x whose nodes store their points sorted by y"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Merge Sort Tree", href: "/ds/segment-tree/merge-sort-tree" }]} />
+
+**The problem.** $n$ fixed points in the plane. How many lie in the rectangle $[x_1, x_2] \times [y_1, y_2]$? Answers are needed at once, so a [sweep](/ds/geometry-structures/sweep-line) is not possible.
+
+## It is a merge sort tree
+
+Sort the points by $x$. Now a range of $x$-values is a range of **positions**, which a segment tree splits into $O(\log n)$ nodes. In each of them, we need the number of points with $y$ in $[y_1, y_2]$. If the node holds its $y$-values in sorted order, two binary searches give the answer.
+
+That is precisely the [merge sort tree](/ds/segment-tree/merge-sort-tree), applied to the $y$-values in order of $x$. Cost: $O(\log^2 n)$ per query, with $O(n \log n)$ memory.
+
+## Saving the binary searches
+
+We search for the same two values $y_1$ and $y_2$ in many lists. One search at the root is enough if each list remembers where its elements went.
+
+In a node with a sorted list, let `left[i]` be the number of the first $i$ elements that belong to the *left* child. Suppose that $i$ elements of this node are smaller than $y_1$. Then exactly `left[i]` elements of the left child are smaller than $y_1$, and `i - left[i]` of the right child. No further search is required. This is a simple form of **fractional cascading**, and the query now takes $O(\log n)$.
+
+```cpp filename="range_tree.hpp"
+// Static points, number of points in a rectangle (inclusive). Build O(n log n), query O(log n).
+struct RangeTree {
+    int n;
+    vector<int> xs, ys;                           // sorted
+    vector<vector<int>> left;                     // left[v][i]: how many of v's first i points (by y) are in its left child
+    RangeTree(vector<pair<int, int>> p) : n(p.size()), left(4 * max(1, n)) {
+        sort(p.begin(), p.end());
+        vector<pair<int, int>> order;             // (y, index by x)
+        for (int i = 0; i < n; i++) { xs.push_back(p[i].first); order.push_back({p[i].second, i}); }
+        sort(order.begin(), order.end());
+        vector<int> idx;
+        for (auto [y, i] : order) { ys.push_back(y); idx.push_back(i); }
+        if (n) build(1, 0, n - 1, idx);
+    }
+    void build(int v, int lo, int hi, const vector<int>& idx) {       // idx: points of this node sorted by y
+        if (lo == hi) return;
+        int mid = (lo + hi) / 2;
+        vector<int> a, b;
+        left[v] = {0};
+        for (int i : idx) { (i <= mid ? a : b).push_back(i); left[v].push_back(a.size()); }
+        build(2 * v, lo, mid, a);
+        build(2 * v + 1, mid + 1, hi, b);
+    }
+    int count(int x1, int y1, int x2, int y2) const {
+        int l = lower_bound(xs.begin(), xs.end(), x1) - xs.begin();
+        int r = upper_bound(xs.begin(), xs.end(), x2) - xs.begin() - 1;
+        int a = lower_bound(ys.begin(), ys.end(), y1) - ys.begin();   // the only two searches by y
+        int b = upper_bound(ys.begin(), ys.end(), y2) - ys.begin();
+        return l > r || a >= b ? 0 : count(1, 0, n - 1, l, r, a, b);
+    }
+    int count(int v, int lo, int hi, int l, int r, int a, int b) const {
+        if (r < lo || hi < l || a >= b) return 0;
+        if (l <= lo && hi <= r) return b - a;
+        int mid = (lo + hi) / 2, la = left[v][a], lb = left[v][b];
+        return count(2 * v, lo, mid, l, r, la, lb) + count(2 * v + 1, mid + 1, hi, l, r, a - la, b - lb);
+    }
+};
+```
+
+If you store this table level by level with bits in place of numbers, you get a [wavelet matrix](/ds/strings/wavelet-strings).
+
+## Sums and updates
+
+- **Sum of weights, fixed:** add prefix sums over the $y$-order of every node.
+- **Weights change, positions known in advance:** put a [Fenwick tree](/ds/fenwick/classic-bit) into every node. $O(\log^2 n)$ for both operations.
+- **Minimum or maximum:** a [sparse table](/ds/sparse/sparse-table) or a segment tree in every node.
+
+## More dimensions
+
+With $d$ dimensions, nest trees: $O(\log^{d} n)$ per query, or one logarithm less with cascading, and $O(n \log^{d-1} n)$ memory. In practice, three dimensions are solved offline: sort by the first, divide and conquer over the second, and use a Fenwick tree for the third (often called **CDQ divide and conquer**).
+
+```cpp filename="cdq.hpp"
+struct P3 { int a, b, c, id; };
+
+// For each point: how many other points are <= in all three coordinates. c in 0..maxc. O(n log^2 n).
+vector<int> dominated(vector<P3> p, int maxc) {
+    int n = p.size();
+    for (int i = 0; i < n; i++) p[i].id = i;
+    auto key = [](const P3& x) { return make_tuple(x.a, x.b, x.c); };
+    sort(p.begin(), p.end(), [&](const P3& x, const P3& y) { return key(x) < key(y); });
+    vector<int> ans(n), bit(maxc + 2), same(n);
+    for (int i = n - 2; i >= 0; i--)              // equal points count for each other
+        if (key(p[i]) == key(p[i + 1])) same[i] = same[i + 1] + 1;
+    for (int i = 0; i < n; i++) ans[p[i].id] += same[i];
+    auto add = [&](int k, int d) { for (k++; k < (int)bit.size(); k += k & -k) bit[k] += d; };
+    auto get = [&](int k) { int s = 0; for (k++; k > 0; k -= k & -k) s += bit[k]; return s; };
+    vector<P3> tmp(n);
+    auto solve = [&](auto&& self, int lo, int hi) -> void {           // afterwards p[lo..hi) is sorted by b
+        if (hi - lo < 2) return;
+        int mid = (lo + hi) / 2;
+        self(self, lo, mid);
+        self(self, mid, hi);
+        int i = lo;
+        for (int j = mid; j < hi; j++) {          // the left half has smaller a
+            while (i < mid && p[i].b <= p[j].b) add(p[i++].c, 1);
+            ans[p[j].id] += get(p[j].c);
+        }
+        while (i > lo) add(p[--i].c, -1);
+        merge(p.begin() + lo, p.begin() + mid, p.begin() + mid, p.begin() + hi, tmp.begin(), [](const P3& x, const P3& y) { return x.b < y.b; });
+        copy(tmp.begin(), tmp.begin() + (hi - lo), p.begin() + lo);
+    };
+    solve(solve, 0, n);
+    return ans;
+}
+```
+
+## Which tool?
+
+| Situation | Tool |
+|--|--|
+| offline | [sweep](/ds/geometry-structures/sweep-line): shortest |
+| online, counting | range tree or wavelet matrix |
+| online, unknown positions arrive | [KD tree](/ds/geometry-structures/kd-tree) with rebuilding, or [nested dynamic trees](/ds/segment-tree/dynamic) |
+| $k$ dimensions, $k \ge 3$ | CDQ offline, or a KD tree |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Forest Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1652", difficulty: "—", concepts: [], why: "A small dense grid: prefix sums are enough.", tier: "warmup" },
+  { name: "Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/rectangle_sum", difficulty: "—", concepts: [], why: "Static weights.", tier: "standard" },
+  { name: "Point Add Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_rectangle_sum", difficulty: "—", concepts: [], why: "Weights change.", tier: "standard" },
+  { name: "Intersection of Permutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1093/E", difficulty: "2400", concepts: ["data structures"], why: "Points move.", tier: "standard" },
+  { name: "Radio stations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/762/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Radio stations: count in a moving window.", tier: "advanced" },
+  { name: "Goodbye Souvenir", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/848/C", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Three conditions: CDQ.", tier: "advanced" },
+  { name: "AI robots", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1045/G", difficulty: "2200", concepts: ["data structures"], why: "CDQ with a range.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Interval Tree](/ds/geometry-structures/interval-tree).
+
+**Further reading:** [cp-algorithms: Segment Tree with sorted subarrays](https://cp-algorithms.com/data_structures/segment_tree.html) · [OI Wiki: CDQ divide and conquer](https://oi-wiki.org/misc/cdq-divide/)

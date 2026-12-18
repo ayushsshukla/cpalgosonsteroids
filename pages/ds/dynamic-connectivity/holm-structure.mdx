@@ -1,0 +1,197 @@
+---
+title: "Holm–de Lichtenberg–Thorup"
+description: "Add and remove any edge, and get answers at once. How levels make the search for a replacement affordable"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Holm–de Lichtenberg–Thorup
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Euler Tour Tree", href: "/ds/graph-structures/euler-tour-tree" }, { title: "Amortized Analysis", href: "/ds/foundations/amortized" }]} />
+
+Now nothing is known in advance. Edges come and go, and each question must be answered immediately.
+
+## The natural attempt
+
+Keep a spanning forest in [Euler tour trees](/ds/graph-structures/euler-tour-tree). Edges outside the forest are kept in a list at their end nodes.
+
+- **Add:** if the ends are in different trees, link them. Otherwise store the edge as a non-tree edge.
+- **Remove a non-tree edge:** just delete it.
+- **Remove a tree edge:** the tree falls into two parts. Search for a non-tree edge that connects them. If there is one, it takes the place of the old edge.
+
+The search is the problem. Looking at all non-tree edges of the smaller part might take $O(m)$ each time, and the next removal could make us look at the same edges again.
+
+## Levels: never look at an edge for nothing too often
+
+Give each edge a **level**, which starts at 0 and only ever *rises*. Let $F_i$ be the forest of all tree edges with level at least $i$. So $F_0$ is the entire spanning forest, and the forests get smaller as $i$ grows. We maintain:
+
+> Every tree in $F_i$ has at most $n / 2^i$ nodes.
+
+So levels never exceed $\log_2 n$.
+
+Suppose a tree edge of level $\ell$ is removed. Search for a replacement in the levels $\ell, \ell - 1, \dots, 0$. At level $i$:
+
+1. The tree in $F_i$ has fallen into two parts. Take the **smaller** one, $S$. It has at most half as many nodes, so at most $n / 2^{i+1}$. So we are allowed to raise all its level-$i$ tree edges to level $i + 1$. Do so.
+2. Look at the non-tree edges of level $i$ at the nodes of $S$, one after another.
+   - If the edge leads to the other part: a replacement! Link it at levels $0$ to $i$ and stop.
+   - If both its ends are in $S$: it did not help, so **raise it to level $i + 1$**.
+
+<Callout type="proof" title="Why this is fast">
+Every unsuccessful look at an edge raises its level. An edge can be raised at most $\log_2 n$ times during its whole life. Each look costs $O(\log n)$ for the Euler tour trees. So each inserted edge pays $O(\log^2 n)$ in total for all future searches.
+</Callout>
+
+## What the Euler tour trees need
+
+At each level $i$ there is one forest $F_i$ of Euler tour trees. Two questions must be answered quickly inside a tree:
+
+- Which nodes have non-tree edges of level exactly $i$?
+- Which tree edges have level exactly $i$?
+
+Keep a count for both in every treap node, as a subtree sum. Then you can walk down to the next such node in $O(\log n)$.
+
+## The code
+
+This version keeps the structure visible. It is complete, and correct for any sequence of operations.
+
+```cpp filename="holm.hpp"
+// Fully dynamic connectivity. Amortized O(log^2 n) per update, O(log n) per query.
+struct DynamicGraph {
+    struct Tour {                                 // the Euler tour forest of one level
+        struct Node { uint32_t pri; int l = 0, r = 0, p = 0, size = 1, verts = 0; bool mark = false, any = false; pair<int, int> id; };
+        vector<Node> t;
+        map<pair<int, int>, int> at;              // (v,v) for vertices, (u,v) for directed tree edges
+        mt19937 rng{99};
+        Tour(int n) { t.push_back({0, 0, 0, 0, 0}); for (int v = 0; v < n; v++) make({v, v}); }
+        int make(pair<int, int> id) {
+            t.push_back({(uint32_t)rng()});
+            t.back().id = id;
+            t.back().verts = id.first == id.second;
+            return at[id] = t.size() - 1;
+        }
+        void pull(int v) {
+            auto &x = t[v], &a = t[x.l], &b = t[x.r];
+            x.size = 1 + a.size + b.size;
+            x.verts = (x.id.first == x.id.second) + a.verts + b.verts;
+            x.any = x.mark || a.any || b.any;
+            if (x.l) a.p = v;
+            if (x.r) b.p = v;
+        }
+        int root(int v) { while (t[v].p) v = t[v].p; return v; }
+        int index(int v) {
+            int res = t[t[v].l].size;
+            for (; t[v].p; v = t[v].p) if (t[t[v].p].r == v) res += t[t[t[v].p].l].size + 1;
+            return res;
+        }
+        void split(int v, int k, int& a, int& b) {
+            if (!v) { a = b = 0; return; }
+            t[v].p = 0;
+            int left = t[t[v].l].size, rest;
+            if (left < k) { split(t[v].r, k - left - 1, rest, b); t[v].r = rest; a = v; }
+            else { split(t[v].l, k, a, rest); t[v].l = rest; b = v; }
+            pull(v);
+        }
+        int merge(int a, int b) {
+            if (!a || !b) return a + b;
+            if (t[a].pri > t[b].pri) { t[a].r = merge(t[a].r, b); pull(a); return a; }
+            t[b].l = merge(a, t[b].l); pull(b); return b;
+        }
+        int reroot(int v) { int a, b, x = at[{v, v}], k = index(x); split(root(x), k, a, b); return merge(b, a); }
+        bool connected(int u, int v) { return root(at[{u, u}]) == root(at[{v, v}]); }
+        void link(int u, int v) { int a = reroot(u), b = reroot(v); int x = make({u, v}), y = make({v, u}); merge(merge(a, x), merge(b, y)); }
+        void cut(int u, int v) {
+            int x = at[{u, v}], y = at[{v, u}], i = index(x), j = index(y), a, b, c, m;
+            if (i > j) swap(i, j);
+            split(root(x), j + 1, b, c); split(b, j, b, m); split(b, i + 1, a, b); split(a, i, a, m);
+            merge(a, c);
+            at.erase({u, v}); at.erase({v, u});
+        }
+        int size(int v) { return t[root(at[{v, v}])].verts; }
+        void set_mark(pair<int, int> id, bool on) { int v = at[id]; t[v].mark = on; for (; v; v = t[v].p) pull(v); }
+        int find_mark(int v) {                    // some marked node in v's tree, or 0
+            v = root(at[{v, v}]);
+            if (!t[v].any) return 0;
+            while (!t[v].mark) v = t[t[v].l].any ? t[v].l : t[v].r;
+            return v;
+        }
+    };
+    int n, components;
+    vector<Tour> tree, own;                       // tree[i]: marks vertices with level-i non-tree edges
+    vector<vector<set<int>>> extra;               // extra[i][v]: non-tree edges of level exactly i
+    map<pair<int, int>, pair<int, bool>> info;    // edge (u < v) -> {level, is a tree edge}
+
+    DynamicGraph(int n) : n(n), components(n) { grow(); }
+    void grow() { tree.emplace_back(n); own.emplace_back(n); extra.emplace_back(n); }    // own[i]: marks level-i tree edges
+    static pair<int, int> key(int u, int v) { return {min(u, v), max(u, v)}; }
+
+    void add_extra(int i, int u, int v) {
+        info[key(u, v)] = {i, false};
+        for (auto [a, b] : {pair{u, v}, pair{v, u}}) { extra[i][a].insert(b); tree[i].set_mark({a, a}, true); }
+    }
+    void del_extra(int i, int u, int v) {
+        for (auto [a, b] : {pair{u, v}, pair{v, u}}) { extra[i][a].erase(b); if (extra[i][a].empty()) tree[i].set_mark({a, a}, false); }
+    }
+    void add_tree(int level, int u, int v) {      // present in all forests 0..level
+        info[key(u, v)] = {level, true};
+        for (int i = 0; i <= level; i++) { tree[i].link(u, v); own[i].link(u, v); }
+        own[level].set_mark(key(u, v), true);
+    }
+    bool connected(int u, int v) { return tree[0].connected(u, v); }
+    void insert(int u, int v) {                   // u != v, edge not present
+        if (connected(u, v)) add_extra(0, u, v);
+        else { add_tree(0, u, v); components--; }
+    }
+    void erase(int u, int v) {
+        auto [level, in_tree] = info[key(u, v)];
+        info.erase(key(u, v));
+        if (!in_tree) { del_extra(level, u, v); return; }
+        for (int i = 0; i <= level; i++) { tree[i].cut(u, v); own[i].cut(u, v); }
+        components++;
+        for (int i = level; i >= 0; i--) {
+            if ((int)tree.size() == i + 1) grow();
+            int s = tree[i].size(u) <= tree[i].size(v) ? u : v;       // the smaller part
+            while (int x = own[i].find_mark(s)) { // raise its tree edges of level i
+                auto [a, b] = own[i].t[x].id;
+                own[i].set_mark({a, b}, false);
+                tree[i + 1].link(a, b); own[i + 1].link(a, b);
+                own[i + 1].set_mark(key(a, b), true);
+                info[key(a, b)].first = i + 1;
+            }
+            while (int x = tree[i].find_mark(s)) {
+                int a = tree[i].t[x].id.first, b = *extra[i][a].begin();
+                del_extra(i, a, b);
+                if (!tree[i].connected(a, b)) {   // a replacement
+                    add_tree(i, a, b);
+                    components--;
+                    return;
+                }
+                add_extra(i + 1, a, b);           // it did not help: raise it
+            }
+        }
+    }
+};
+```
+
+## Is it practical?
+
+For $n = q = 10^5$ it runs in a few seconds at best, with the maps and sets replaced by faster containers. Two simpler ideas often win in practice:
+
+- Process operations in **blocks of $\sqrt q$**. Within a block, only few edges change, so compress all others into components.
+- Use the [offline method](/ds/dsu/offline-connectivity) whenever the problem allows it.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Connectivity", platform: "CSES", link: "https://cses.fi/problemset/task/2133", difficulty: "—", concepts: [], why: "Offline is enough. Use it to test this structure.", tier: "standard" },
+  { name: "Dynamic Graph Vertex Add Component Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_graph_vertex_add_component_sum", difficulty: "—", concepts: [], why: "The full online problem, with sums over components.", tier: "advanced" }
+]} />
+## Where to go next
+
+That completes dynamic connectivity. Continue with [geometry structures](/ds/geometry-structures).
+
+**Further reading:** J. Holm, K. de Lichtenberg, M. Thorup, *Poly-Logarithmic Deterministic Fully-Dynamic Algorithms for Connectivity, Minimum Spanning Tree, 2-Edge, and Biconnectivity*, 2001

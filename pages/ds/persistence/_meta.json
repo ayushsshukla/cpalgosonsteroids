@@ -1,10 +1,13 @@
 {
   "index": "Overview",
-  "persistent-arrays": "Persistent Arrays",
   "persistent-segment-tree": "Persistent Segment Tree",
-  "persistent-trie": "Persistent Trie",
-  "persistent-treap": "Persistent Treap",
+  "persistent-arrays": "Persistent Arrays",
   "persistent-dsu": "Persistent DSU",
+  "persistent-trie": {
+    "title": "Persistent Trie →",
+    "href": "/ds/trie/persistent-trie"
+  },
+  "persistent-treap": "Persistent Treap",
   "partial-persistence": "Partial vs Full Persistence",
   "retroactive": "Retroactive Data Structures"
 }

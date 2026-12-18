@@ -1,0 +1,145 @@
+---
+title: "Top Trees"
+description: "A segment tree for trees. Combine pieces with two operations, and keep any tree DP up to date while values change"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Top Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Heavy-Light Decomposition", href: "/ds/graph-structures/hld" }, { title: "Dynamic DP", href: "/dp/dynamic-dp" }]} />
+
+A segment tree works because an array can be cut into two halves, and the halves again, down to $\log_2 n$ levels. Can we do the same with a *tree*? Then every DP on trees could be updated in $O(\log n)$ steps.
+
+## Pieces and two ways to join them
+
+A **cluster** is a connected piece of the tree that touches the rest only at one or two places. There are two ways to join clusters:
+
+- **Compress:** two pieces that follow each other on a path, one above the other, become one longer piece.
+- **Rake:** two pieces that hang from the same node side by side become one.
+
+Every tree can be reduced to a single cluster with these two. Written down as a binary tree of joins, this is a **top tree**. If it has height $O(\log n)$, then changing one value means repeating $O(\log n)$ joins, as in a segment tree.
+
+## The static version
+
+If the shape of the tree never changes, the construction is easy. Use the [heavy chains](/ds/graph-structures/hld):
+
+1. For each node on a chain, take the finished clusters of its light children and **rake** them together.
+2. Join the results with the node itself.
+3. **Compress** the nodes along the chain.
+
+Steps 1 and 3 each join a list of pieces. Do not halve the list by *number*. Split it so that both sides have about equal **weight** (number of tree nodes inside). Then every two steps up at least double the weight, and the total height is $O(\log n)$, not $O(\log^2 n)$.
+
+## Example: largest independent set, with changing weights
+
+Choose nodes of maximum total weight, with no two adjacent. The ordinary DP has two numbers per node: best with the node *taken*, and best *without*.
+
+- **Path cluster** (a stretch of a chain with everything attached to it): a $2 \times 2$ table, indexed by whether its top node and its bottom node are taken.
+- **Point cluster** (some light children side by side): two numbers. `any` is the sum of their best values, and `free` is the sum when all those child roots are *not* taken.
+
+```cpp filename="static_top_tree.hpp"
+// Maximum weight independent set of a tree with point changes. Build O(n), change O(log n). Weights >= 0.
+struct TreeIndependentSet {
+    static constexpr ll NO = -4e18 / 4;
+    enum Kind { COMPRESS, RAKE, VERTEX, LIFT };   // LIFT: a finished chain becomes a light child
+    struct Cluster { Kind kind; int l = -1, r = -1, p = -1; ll m[2][2] = {}; ll any = 0, free = 0; };
+    vector<Cluster> c;
+    vector<int> leaf;                             // cluster of each vertex
+    vector<ll> w;
+    int root;
+    const HLD& h;
+    const vector<vector<int>>& g;
+
+    TreeIndependentSet(const vector<vector<int>>& g, const HLD& h, const vector<ll>& w)
+        : leaf(g.size()), w(w), h(h), g(g) { root = chain(0); }
+
+    void pull(int i) {
+        Cluster& x = c[i];
+        if (x.kind == COMPRESS) {                 // l is above r
+            auto &A = c[x.l].m, &B = c[x.r].m;
+            for (int a : {0, 1}) for (int b : {0, 1})
+                x.m[a][b] = max({A[a][0] + max(B[0][b], B[1][b]), A[a][1] + B[0][b], NO});
+        } else if (x.kind == RAKE) {
+            x.any = c[x.l].any + c[x.r].any;
+            x.free = c[x.l].free + c[x.r].free;
+        } else if (x.kind == LIFT) {
+            auto& A = c[x.l].m;
+            x.free = max(A[0][0], A[0][1]);
+            x.any = max({x.free, A[1][0], A[1][1]});
+        } else {                                  // l: raked light children, or -1
+            int v = x.r;
+            x.m[0][0] = x.l < 0 ? 0 : c[x.l].any;
+            x.m[1][1] = w[v] + (x.l < 0 ? 0 : c[x.l].free);
+            x.m[0][1] = x.m[1][0] = NO;
+        }
+    }
+    int make(Kind k, int l, int r) {
+        int i = c.size();
+        c.push_back({k, l, r});
+        if (l >= 0) c[l].p = i;
+        if (k != VERTEX && r >= 0) c[r].p = i;
+        pull(i);
+        return i;
+    }
+    // Join items [lo, hi) with weights, splitting where the weight is about half.
+    int join(Kind k, const vector<pair<int, ll>>& a, int lo, int hi) {
+        if (hi - lo == 1) return a[lo].first;
+        ll all = 0, sum = 0;
+        for (int i = lo; i < hi; i++) all += a[i].second;
+        int mid = lo + 1;
+        sum = a[lo].second;
+        while (mid < hi - 1 && 2 * (sum + a[mid].second) <= all) sum += a[mid++].second;
+        int left = join(k, a, lo, mid), right = join(k, a, mid, hi);
+        return make(k, left, right);
+    }
+    int chain(int v) {
+        vector<pair<int, ll>> path;
+        for (; v != -1; v = h.heavy[v]) {
+            vector<pair<int, ll>> light;
+            for (int u : g[v])
+                if (u != h.par[v] && u != h.heavy[v]) { int x = chain(u); light.push_back({make(LIFT, x, -1), h.size[u]}); }
+            int raked = light.empty() ? -1 : join(RAKE, light, 0, light.size());
+            leaf[v] = make(VERTEX, raked, v);
+            path.push_back({leaf[v], h.size[v] - (h.heavy[v] == -1 ? 0 : h.size[h.heavy[v]])});
+        }
+        return join(COMPRESS, path, 0, path.size());
+    }
+    void set(int v, ll x) { w[v] = x; for (int i = leaf[v]; i != -1; i = c[i].p) pull(i); }
+    ll answer() const { auto& m = c[root].m; return max({m[0][0], m[0][1], m[1][0], m[1][1]}); }
+};
+```
+
+To use it for another problem, replace the numbers inside the clusters and the four cases of `pull`. The construction stays the same.
+
+## The dynamic version
+
+There are also top trees that support linking and cutting. Alstrup, Holm, de Lichtenberg and Thorup introduced them, with $O(\log n)$ per operation. "Self-adjusting" variants, built from link-cut trees in which side children are kept in their own splay trees, are more practical. Even so, implementations are long and rarely needed in contests.
+
+## Which tool for which dynamic tree problem?
+
+| Tree shape | Question | Tool |
+|--|--|--|
+| fixed | values on paths | [HLD](/ds/graph-structures/hld) |
+| fixed | a tree DP with changing weights | [HLD with matrices](/dp/dynamic-dp), or a **static top tree** |
+| changing | paths | [Link-cut tree](/ds/graph-structures/link-cut-tree) |
+| changing | subtrees, components | [Euler tour tree](/ds/graph-structures/euler-tour-tree) |
+| changing | diameter, center, subtree *and* path updates | dynamic top tree |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Point Set Tree Path Composite Sum (Fixed Root)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_set_tree_path_composite_sum_fixed_root", difficulty: "—", concepts: [], why: "A static top tree with linear functions.", tier: "standard" },
+  { name: "Point Set Tree Path Composite Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_set_tree_path_composite_sum", difficulty: "—", concepts: [], why: "The same for every root.", tier: "advanced" },
+  { name: "Dynamic Tree Subtree Add Subtree Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_tree_subtree_add_subtree_sum", difficulty: "—", concepts: [], why: "Changing shape.", tier: "advanced" },
+  { name: "Nauuo and ODT", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1172/E", difficulty: "3300", concepts: ["data structures"], why: "Compare with the solution using link-cut trees.", tier: "killer" }
+]} />
+## Where to go next
+
+Return to the [overview](/ds/graph-structures), or go on to [Persistence](/ds/persistence).
+
+**Further reading:** S. Alstrup, J. Holm, K. de Lichtenberg, M. Thorup, *Maintaining Information in Fully Dynamic Trees with Top Trees*, 2005 · [OI Wiki: Top tree](https://oi-wiki.org/ds/top-tree/)

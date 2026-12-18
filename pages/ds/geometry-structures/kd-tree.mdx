@@ -1,0 +1,126 @@
+---
+title: "KD Tree"
+description: "Cut the plane alternately by x and y. Finds nearest neighbours quickly, and handles rectangles in O(sqrt n)"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# KD Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Vectors & Points", href: "/math/geometry/vectors" }, { title: "Scapegoat Trees", href: "/ds/balanced-bst/scapegoat" }]} />
+
+**The problem.** Many points are given. For a position $q$: which point is nearest?
+
+## Divide the plane
+
+Take the point with the median $x$. Half of the points lie to its left and half to its right. Split each half by the median $y$, then by $x$ again, and so on. Every node of the resulting tree stands for a rectangle and stores its **bounding box**. The depth is $\log_2 n$.
+
+## Searching for the nearest point
+
+Keep the best distance found so far. At a node:
+
+1. Compute the distance from $q$ to the node's box. If even the nearest spot in the box is not closer than the best so far, **skip the entire subtree**.
+2. Otherwise check the node's own point, and then both children. Visit first the child whose box is closer. It is likely to improve the best distance, so that the other child can be skipped.
+
+```cpp filename="kd_tree.hpp"
+// Nearest point and rectangle counting. Build O(n log n).
+struct KDTree {
+    struct P { ll x, y; int id; };
+    struct Node { ll x1, y1, x2, y2; };           // bounding box of the points a[lo..hi)
+    vector<P> a;
+    vector<Node> box;                             // box[mid] belongs to the node whose point is a[mid]
+    KDTree(vector<P> pts) : a(pts), box(pts.size()) { build(0, a.size(), 0); }
+
+    void build(int lo, int hi, int axis) {
+        if (lo >= hi) return;
+        int mid = (lo + hi) / 2;
+        Node b{LLONG_MAX, LLONG_MAX, LLONG_MIN, LLONG_MIN};
+        for (int i = lo; i < hi; i++) {
+            b.x1 = min(b.x1, a[i].x); b.x2 = max(b.x2, a[i].x);
+            b.y1 = min(b.y1, a[i].y); b.y2 = max(b.y2, a[i].y);
+        }
+        box[mid] = b;
+        nth_element(a.begin() + lo, a.begin() + mid, a.begin() + hi,
+                    [&](const P& p, const P& q) { return axis ? p.y < q.y : p.x < q.x; });
+        build(lo, mid, 1 - axis);
+        build(mid + 1, hi, 1 - axis);
+    }
+    ll box_dist(int v, ll x, ll y) const {        // squared distance from (x, y) to the box
+        ll dx = max({box[v].x1 - x, 0LL, x - box[v].x2}), dy = max({box[v].y1 - y, 0LL, y - box[v].y2});
+        return dx * dx + dy * dy;
+    }
+    // Squared distance to the nearest point whose id is not "skip", and that id.
+    pair<ll, int> nearest(ll x, ll y, int skip = -1) const {
+        pair<ll, int> best{LLONG_MAX, -1};
+        search(0, a.size(), x, y, skip, best);
+        return best;
+    }
+    void search(int lo, int hi, ll x, ll y, int skip, pair<ll, int>& best) const {
+        if (lo >= hi) return;
+        int mid = (lo + hi) / 2;
+        if (box_dist(mid, x, y) >= best.first) return;
+        ll dx = a[mid].x - x, dy = a[mid].y - y, d = dx * dx + dy * dy;
+        if (a[mid].id != skip && d < best.first) best = {d, a[mid].id};
+        auto dist = [&](int l, int r) { return l < r ? box_dist((l + r) / 2, x, y) : LLONG_MAX; };
+        if (dist(lo, mid) <= dist(mid + 1, hi)) { search(lo, mid, x, y, skip, best); search(mid + 1, hi, x, y, skip, best); }
+        else { search(mid + 1, hi, x, y, skip, best); search(lo, mid, x, y, skip, best); }
+    }
+    int count(ll x1, ll y1, ll x2, ll y2) const { return count(0, a.size(), x1, y1, x2, y2); }
+    int count(int lo, int hi, ll x1, ll y1, ll x2, ll y2) const {
+        if (lo >= hi) return 0;
+        int mid = (lo + hi) / 2;
+        const Node& b = box[mid];
+        if (b.x2 < x1 || x2 < b.x1 || b.y2 < y1 || y2 < b.y1) return 0;
+        if (x1 <= b.x1 && b.x2 <= x2 && y1 <= b.y1 && b.y2 <= y2) return hi - lo;
+        bool in = x1 <= a[mid].x && a[mid].x <= x2 && y1 <= a[mid].y && a[mid].y <= y2;
+        return in + count(lo, mid, x1, y1, x2, y2) + count(mid + 1, hi, x1, y1, x2, y2);
+    }
+};
+```
+
+## How fast is it, honestly?
+
+**Rectangles:** $O(\sqrt n)$ in the worst case. A vertical border line can cross both halves of a $y$-split, but only one half of an $x$-split. So in two levels, 2 out of 4 parts are touched: $2^{(\log_2 n)/2} = \sqrt n$.
+
+**Nearest neighbour:** about $O(\log n)$ for randomly spread points. In the worst case, for example if all points lie on a circle and you ask from its centre, it is $O(n)$.
+
+In $d$ dimensions, the rectangle bound becomes $n^{1 - 1/d}$. For high dimensions this is no better than looking at all points.
+
+## Adding points
+
+Rotations would ruin the alternation of the axes. Two standard solutions:
+
+- **Partial rebuilding**, as in a [scapegoat tree](/ds/balanced-bst/scapegoat).
+- **Doubling:** keep several trees of sizes 1, 2, 4, 8, …. A new point forms a tree of size 1. Whenever two trees have equal size, join and rebuild them. Each point is rebuilt $\log_2 n$ times. A query asks all $\log_2 n$ trees.
+
+The second method (Bentley and Saxe) works for **any** static structure whose answers can be combined.
+
+## When something else is better
+
+| Question | Better |
+|--|--|
+| the closest pair among all points | [divide and conquer or a sweep](/math/geometry/closest-pair), $O(n \log n)$ |
+| nearest by $\lvert dx \rvert + \lvert dy \rvert$, offline | a sweep with a Fenwick tree, in four directions |
+| nearest for many queries, worst case guaranteed | [Voronoi diagram](/math/geometry/delaunay-voronoi) |
+| points in rectangles | [range tree](/ds/geometry-structures/range-tree) |
+
+A KD tree is the tool for unusual questions: "the point that maximises $ax + by$ inside this rectangle", or "add a value to all points in a rectangle". Any lazy note works as in a segment tree, with $O(\sqrt n)$ per operation.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Minimum Euclidean Distance", platform: "CSES", link: "https://cses.fi/problemset/task/2194", difficulty: "—", concepts: [], why: "Nearest other point for each point.", tier: "warmup" },
+  { name: "Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/rectangle_sum", difficulty: "—", concepts: [], why: "Compare with a range tree.", tier: "standard" },
+  { name: "Point Add Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_rectangle_sum", difficulty: "—", concepts: [], why: "With insertions.", tier: "standard" },
+  { name: "Shooting Gallery", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/44/G", difficulty: "2500", concepts: ["data structures", "implementation"], why: "Shots and targets: find the first target hit, then delete it.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Line Containers](/ds/geometry-structures/convex-hull-trick-ds) move from points to lines.
+
+**Further reading:** J. L. Bentley, *Multidimensional Binary Search Trees Used for Associative Searching*, 1975 · [OI Wiki: K-D Tree](https://oi-wiki.org/ds/kdt/)

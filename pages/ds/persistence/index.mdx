@@ -1,90 +1,39 @@
 ---
-title: Persistence
-description: Version-based data structures — query any historical state
+title: "Persistent Structures"
+description: "Keep every old version of a data structure at almost no cost, by never overwriting anything"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
-# Persistence
+# Persistent Structures
 
-Persistent data structures maintain all historical versions. Query any past state in $O(\log n)$.
+Normally an update destroys the past. A **persistent** structure keeps it: after 100000 updates, you can still ask questions about version 317.
 
-**Core technique**: **path copying** — when updating, copy only the $O(\log n)$ nodes on the update path.
+Copying everything after each update would take far too much time and memory. But most updates touch only a small part. So **copy that small part, and share the rest**.
 
-<TopicGrid>
-  <TopicCard
-    title="Persistent Arrays"
-    href="/ds/persistence/persistent-arrays"
-    description="Simplest persistent structure. Point update, index query on any version."
-    difficulty="medium"
-    time="2h"
-    tags={["persistent array", "path copying", "versions"]}
-  />
-  <TopicCard
-    title="Persistent Segment Tree"
-    href="/ds/persistence/persistent-segment-tree"
-    description="Version-based segtree. The classic kth smallest in range application."
-    difficulty="hard"
-    time="4h"
-    tags={["PST", "kth smallest", "offline queries"]}
-  />
-  <TopicCard
-    title="Persistent Trie"
-    href="/ds/persistence/persistent-trie"
-    description="Version-based trie for XOR queries on historical states."
-    difficulty="hard"
-    time="3h"
-    tags={["persistent trie", "XOR", "versions"]}
-  />
-  <TopicCard
-    title="Persistent Treap"
-    href="/ds/persistence/persistent-treap"
-    description="Fully persistent treap via functional style. O(log n) per operation."
-    difficulty="expert"
-    time="5h"
-    tags={["persistent treap", "functional", "FHQ"]}
-  />
-  <TopicCard
-    title="Persistent DSU"
-    href="/ds/persistence/persistent-dsu"
-    description="Version-based union-find for rollback and historical queries."
-    difficulty="hard"
-    time="3h"
-    tags={["persistent DSU", "versions", "rollback"]}
-  />
-  <TopicCard
-    title="Partial vs Full Persistence"
-    href="/ds/persistence/partial-persistence"
-    description="Partial: update only latest. Full: update any version. Retroactive: update past."
-    difficulty="expert"
-    time="4h"
-    tags={["partial", "full", "retroactive"]}
-  />
-  <TopicCard
-    title="Retroactive Data Structures"
-    href="/ds/persistence/retroactive"
-    description="Modify past operations and see their effect on the present."
-    difficulty="legendary"
-    time="8h"
-    tags={["retroactive", "time travel", "research"]}
-  />
-</TopicGrid>
+## Path copying in one picture
 
----
-
-## Path Copying Principle
-
-When updating node $v$ in version $k$:
-
-1. Create a **new node** $v'$ with the same data as $v$
-2. Modify $v'$ with the update
-3. Create new nodes for all ancestors of $v$ on the path to root, pointing to updated children
-4. Store the new root as version $k+1$
-
-**Cost**: $O(\log n)$ new nodes per update. Total space: $O(n + q \log n)$.
+In a balanced tree, changing a leaf affects only the nodes on the way up to the root. Create new copies of those few nodes. They point to the *old* subtrees on both sides:
 
 ```
-Version 1 root → ... → node v (shared)
-                          ↑
-Version 2 root → ... → node v' (new)
+version 1 root      version 2 root
+      A                   A'
+     / \                 / \
+    B   C      +        B   C'       B, D, E, F are shared
+   / \ / \                 / \
+  D  E F  G               F   G'     only A', C', G' are new
 ```
+
+To look at version 1, start at `A`. To look at version 2, start at `A'`. Old nodes are never modified, so nothing can go wrong.
+
+## Reading order
+
+1. [Persistent Segment Tree](/ds/persistence/persistent-segment-tree): the most useful one by far. Start here.
+2. [Persistent Arrays](/ds/persistence/persistent-arrays): the building block for everything else, and the offline trick that often replaces it.
+3. [Persistent DSU](/ds/persistence/persistent-dsu) and [Persistent Trie](/ds/trie/persistent-trie).
+4. [Persistent Treap](/ds/persistence/persistent-treap): copy and paste whole ranges.
+5. [Partial vs Full Persistence](/ds/persistence/partial-persistence): the theory, and cheaper solutions if you only *read* old versions.
+6. [Retroactive Structures](/ds/persistence/retroactive): changing the past.
+
+## First ask: are all queries known in advance?
+
+If so, you may not need persistence. See [the offline trick](/ds/persistence/persistent-arrays).

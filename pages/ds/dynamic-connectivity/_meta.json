@@ -1,8 +1,14 @@
 {
   "index": "Overview",
-  "offline-connectivity": "Offline Dynamic Connectivity",
-  "rollback-dsu-dc": "Rollback DSU for Offline DC",
+  "offline-connectivity": {
+    "title": "Offline Dynamic Connectivity →",
+    "href": "/ds/dsu/offline-connectivity"
+  },
+  "rollback-dsu-dc": {
+    "title": "DSU with Rollback →",
+    "href": "/ds/dsu/rollback-dsu"
+  },
+  "link-cut-dc": "Link-Cut Tree for Connectivity",
   "dynamic-mst": "Dynamic MST",
-  "link-cut-dc": "Link-Cut Tree for DC",
-  "holm-structure": "Holm-De-Lichtenberg Structure"
+  "holm-structure": "Holm–de Lichtenberg–Thorup"
 }

@@ -1,0 +1,165 @@
+---
+title: "Dynamic MST"
+description: "Keep a minimum spanning tree while edges arrive or weights change"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Dynamic MST
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Shortest Paths & MST", href: "/graphs/shortest-paths-mst" }, { title: "Link-Cut Tree", href: "/ds/graph-structures/link-cut-tree" }]} />
+
+You know how to build a minimum spanning tree once. Now the graph changes, and you want the total weight after every change.
+
+## Adding edges
+
+A new edge $u$–$v$ with weight $w$ closes a cycle with the tree path from $u$ to $v$. A minimum spanning tree never contains the heaviest edge of a cycle. So:
+
+1. Find the heaviest edge on the tree path from $u$ to $v$.
+2. If it is heavier than $w$, swap it for the new edge. Otherwise ignore the new edge.
+
+An edge that has been thrown out never comes back, because the cycle that excluded it remains valid when more edges are added.
+
+**Small $n$.** If $n$ is at most a few thousand, find the heaviest edge with a simple DFS in $O(n)$:
+
+```cpp filename="incremental_mst.hpp"
+// Minimum spanning forest while edges arrive. O(n) per edge, no heavy machinery.
+struct IncrementalMST {
+    struct Edge { int u, v; ll w; };
+    int n;
+    ll total = 0;
+    vector<Edge> tree;                            // at most n - 1 edges, sorted by weight
+    IncrementalMST(int n) : n(n) {}
+    void add(int u, int v, ll w) {
+        // One Kruskal run over n edges that are already in order.
+        auto at = upper_bound(tree.begin(), tree.end(), w, [](ll x, const Edge& e) { return x < e.w; });
+        tree.insert(at, {u, v, w});
+        vector<int> p(n);
+        iota(p.begin(), p.end(), 0);
+        auto find = [&](int x) { while (p[x] != x) x = p[x] = p[p[x]]; return x; };
+        vector<Edge> keep;
+        total = 0;
+        for (auto& e : tree) {
+            int a = find(e.u), b = find(e.v);
+            if (a == b) continue;
+            p[a] = b;
+            total += e.w;
+            keep.push_back(e);
+        }
+        tree = keep;
+    }
+};
+```
+
+This version runs Kruskal's algorithm on the old tree plus the new edge. It is correct because all other edges were already excluded.
+
+**Large $n$.** Use the [link-cut tree for paths](/ds/dynamic-connectivity/link-cut-dc) with the heaviest edge instead of the first to be removed: $O(\log n)$ for each new edge.
+
+## The opposite question: what if one edge changes?
+
+"For each edge: what is the weight of the best spanning tree that **must** contain it?" Build the MST once. Adding the edge forces out the heaviest edge on its path. So the answer is `total + w - heaviest(u, v)`. The tree never changes, so [HLD](/ds/graph-structures/hld) or jumping by powers of two will do.
+
+## Weights that change both ways, offline
+
+There are $q$ changes of the form "edge $i$ now weighs $x$", all known in advance. The method is **divide and conquer over time**, with a graph that shrinks.
+
+Take a time interval with $k$ changes. Only at most $k$ edges change in it; call them *active*. All others are fixed in this interval. Two reductions make the graph small:
+
+1. **Contraction.** Give all active edges the weight $-\infty$ and build an MST. The *fixed* edges that still made it into the tree will be in the MST whatever the active edges do. Add their weight, and merge their ends into one node.
+2. **Reduction.** Give all active edges the weight $+\infty$ and build an MST. The fixed edges that did *not* make it will never be used. Delete them.
+
+After contraction at most $k + 1$ nodes are left, and after reduction at most $k$ fixed edges. So the graph has size $O(k)$. Split the interval in half and repeat. Each level of the recursion costs $O(q \log q)$, which gives $O(q \log^2 q)$ in total.
+
+```cpp filename="offline_dynamic_mst.hpp"
+struct WEdge { int u, v; ll w; };
+
+// Weight of the minimum spanning tree after each change {edge id, new weight}. Graph connected. O((m + q) log m + q log^2 q).
+vector<ll> dynamic_mst(int n, vector<WEdge> es, const vector<pair<int, ll>>& changes) {
+    struct E { int u, v; ll w; int id; };         // id >= 0: active edge, its weight is in cur[id]
+    const ll BIG = 4e18;
+    vector<ll> cur;
+    for (auto& e : es) cur.push_back(e.w);
+    vector<ll> ans(changes.size());
+    vector<int> p;
+    auto find = [&](int x) { while (p[x] != x) x = p[x] = p[p[x]]; return x; };
+    auto kruskal = [&](int nodes, vector<E>& a) { // marks the chosen edges
+        p.resize(nodes);
+        iota(p.begin(), p.end(), 0);
+        sort(a.begin(), a.end(), [](const E& x, const E& y) { return x.w < y.w; });
+        vector<char> in(a.size());
+        for (int i = 0; i < (int)a.size(); i++) {
+            int x = find(a[i].u), y = find(a[i].v);
+            if (x != y) { p[x] = y; in[i] = 1; }
+        }
+        return in;
+    };
+    auto solve = [&](auto&& self, int lo, int hi, int nodes, vector<E> a, ll base) -> void {
+        if (hi - lo == 1) {                       // one change: everything is known
+            cur[changes[lo].first] = changes[lo].second;
+            for (auto& e : a) if (e.id >= 0) e.w = cur[e.id];
+            auto in = kruskal(nodes, a);
+            for (int i = 0; i < (int)a.size(); i++) if (in[i]) base += a[i].w;
+            ans[lo] = base;
+            return;
+        }
+        set<int> active;
+        for (int i = lo; i < hi; i++) active.insert(changes[i].first);
+        for (auto& e : a)
+            if (e.id >= 0 && !active.count(e.id)) { e.w = cur[e.id]; e.id = -1 - e.id; }         // fixed in this interval
+        // 1. contraction
+        for (auto& e : a) if (e.id >= 0) e.w = -BIG;
+        auto in = kruskal(nodes, a);
+        vector<char> sure(a.size());
+        for (int i = 0; i < (int)a.size(); i++) sure[i] = in[i] && a[i].id < 0;
+        p.resize(nodes);
+        iota(p.begin(), p.end(), 0);
+        for (int i = 0; i < (int)a.size(); i++) if (sure[i]) { base += a[i].w; p[find(a[i].u)] = find(a[i].v); }
+        vector<int> name(nodes, -1);
+        int m = 0;
+        for (int v = 0; v < nodes; v++) if (find(v) == v) name[v] = m++;
+        vector<E> b;
+        for (auto e : a) {
+            e.u = name[find(e.u)]; e.v = name[find(e.v)];
+            if (e.u != e.v || e.id >= 0) b.push_back(e);
+        }
+        // 2. reduction
+        for (auto& e : b) if (e.id >= 0) e.w = BIG;
+        in = kruskal(m, b);
+        vector<E> c;
+        for (int i = 0; i < (int)b.size(); i++) if (in[i] || b[i].id >= 0) c.push_back(b[i]);
+        int mid = (lo + hi) / 2;
+        self(self, lo, mid, m, c, base);
+        self(self, mid, hi, m, c, base);
+    };
+    vector<E> a;
+    set<int> touched;
+    for (auto& c : changes) touched.insert(c.first);
+    for (int i = 0; i < (int)es.size(); i++) a.push_back({es[i].u, es[i].v, es[i].w, touched.count(i) ? i : -1 - i});
+    if (!changes.empty()) solve(solve, 0, changes.size(), n, a, 0);
+    return ans;
+}
+```
+
+## Fully online
+
+Deleting a tree edge online needs a search for the cheapest replacement. The [structure by Holm et al.](/ds/dynamic-connectivity/holm-structure) can be extended to that, with $O(\log^4 n)$ amortized. You will not need it in a contest.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "New Roads Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2101", difficulty: "—", concepts: [], why: "Edges arrive in order. When are two cities connected?", tier: "warmup" },
+  { name: "Minimum spanning tree for each edge", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/609/E", difficulty: "2100", concepts: ["data structures", "dfs and similar"], why: "Best spanning tree that contains a given edge.", tier: "standard" },
+  { name: "Daleks' Invasion (hard)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1184/E3", difficulty: "2400", concepts: ["data structures", "dsu"], why: "How far can an edge's weight rise while it stays in an MST?", tier: "standard" },
+  { name: "Envy", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/891/C", difficulty: "2300", concepts: ["data structures", "dsu"], why: "Can a given set of edges be part of one MST?", tier: "standard" },
+  { name: "Pastoral Oddities", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/603/E", difficulty: "3000", concepts: ["data structures", "divide and conquer"], why: "Adding edges, minimising the largest one.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Holm–de Lichtenberg–Thorup](/ds/dynamic-connectivity/holm-structure): full online connectivity.
+
+**Further reading:** [cp-algorithms: Second best minimum spanning tree](https://cp-algorithms.com/graph/second_best_mst.html)

@@ -1,0 +1,121 @@
+---
+title: "Persistent Arrays"
+description: "An array with access to all of its versions, and the simple offline trick that often makes it unnecessary"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent Arrays
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree" }]} />
+
+**The problem.** Support "take version $v$, set position $i$ to $x$, and call the result version $w$", as well as "what is at position $i$ in version $v$?".
+
+## As a tree
+
+An array has no path to copy. So put the array into the **leaves of a balanced binary tree**. Reading and writing follow one path, and writing copies it: $O(\log n)$ for each.
+
+```cpp filename="persistent_array.hpp"
+// get and set in O(log n). Every set returns a new version; old ones stay valid.
+struct PersistentArray {
+    struct Node { int val = 0, l = 0, r = 0; };   // val is used in leaves only
+    int n;
+    vector<Node> t;
+    PersistentArray(int n) : n(n) {}
+    int build(const vector<int>& a) { return build(a, 0, n - 1); }              // returns the first version
+    int build(const vector<int>& a, int lo, int hi) {
+        int v = t.size();
+        t.emplace_back();
+        if (lo == hi) { t[v].val = a[lo]; return v; }
+        int mid = (lo + hi) / 2;
+        int x = build(a, lo, mid), y = build(a, mid + 1, hi);
+        t[v].l = x; t[v].r = y;
+        return v;
+    }
+    int get(int v, int i) const {
+        for (int lo = 0, hi = n - 1; lo < hi;) {
+            int mid = (lo + hi) / 2;
+            if (i <= mid) { v = t[v].l; hi = mid; } else { v = t[v].r; lo = mid + 1; }
+        }
+        return t[v].val;
+    }
+    int set(int old, int i, int x) {
+        int root = t.size(), v = root;
+        t.push_back(t[old]);
+        for (int lo = 0, hi = n - 1; lo < hi;) {
+            int mid = (lo + hi) / 2, c = t.size();
+            if (i <= mid) { t.push_back(t[t[v].l]); t[v].l = c; hi = mid; }
+            else { t.push_back(t[t[v].r]); t[v].r = c; lo = mid + 1; }
+            v = c;
+        }
+        t[v].val = x;
+        return root;
+    }
+};
+```
+
+**Why it matters.** Any algorithm that works on arrays becomes persistent if you replace its arrays by this one. Each step then costs an extra factor of $\log n$. That is how the [persistent DSU](/ds/persistence/persistent-dsu) is made.
+
+Amortized bounds do **not** survive, however. If an operation is expensive once in a while, a user can return to the version just before it, and repeat it again and again.
+
+## The offline trick
+
+Often all queries are given in advance. Then draw the versions as a tree: version $w$ is a child of the version it was made from. Now run a DFS over this **version tree** with *one ordinary array*:
+
+1. Entering a version: apply its change and remember the old value.
+2. Answer all queries about this version.
+3. Visit the children.
+4. Leaving: restore the old value.
+
+```cpp filename="version_tree.hpp"
+struct VersionOp { int from, i, x; };             // version k+1 = version "from" with a[i] = x
+struct VersionQuery { int version, i; };
+
+// Offline: values in any version. O(n + versions + queries).
+vector<int> answer_offline(vector<int> a, const vector<VersionOp>& ops, const vector<VersionQuery>& qs) {
+    int m = ops.size() + 1;
+    vector<vector<int>> kids(m), ask(m);
+    for (int k = 0; k < (int)ops.size(); k++) kids[ops[k].from].push_back(k + 1);
+    for (int q = 0; q < (int)qs.size(); q++) ask[qs[q].version].push_back(q);
+    vector<int> ans(qs.size());
+    vector<array<int, 3>> stack{{0, 0, 0}};       // {version, entering = 0 / leaving = 1, old value}
+    while (!stack.empty()) {
+        auto [v, leaving, old] = stack.back();
+        stack.pop_back();
+        if (leaving) { a[ops[v - 1].i] = old; continue; }
+        if (v) { stack.push_back({v, 1, a[ops[v - 1].i]}); a[ops[v - 1].i] = ops[v - 1].x; }
+        for (int q : ask[v]) ans[q] = a[qs[q].i];
+        for (int c : kids[v]) stack.push_back({c, 0, 0});
+    }
+    return ans;
+}
+```
+
+There is no extra logarithm, and it works for *any* structure whose last change can be undone: a [DSU with rollback](/ds/dsu/rollback-dsu), a segment tree, or a table of counters.
+
+## Which one?
+
+| Situation | Use |
+|--|--|
+| queries known in advance | **version tree** and undo |
+| online, old versions are only read | [a list of changes per cell](/ds/persistence/partial-persistence) |
+| online, old versions are also changed | persistent array |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Persistent Bookcase ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/707/D", difficulty: "2200", concepts: ["bitmasks", "data structures"], why: "A bookcase with undo: ideal for the offline trick.", tier: "warmup" },
+  { name: "Rollbacks (Hard Version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1858/E2", difficulty: "2600", concepts: ["data structures", "interactive"], why: "Online rollbacks. Jumping to an ancestor version helps.", tier: "standard" },
+  { name: "Persistent Queue", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/persistent_queue", difficulty: "—", concepts: [], why: "A queue is a path in the version tree.", tier: "standard" },
+  { name: "Persistent Unionfind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/persistent_unionfind", difficulty: "—", concepts: [], why: "Offline with rollback, or online.", tier: "standard" }
+]} />
+## Where to go next
+
+[Persistent DSU](/ds/persistence/persistent-dsu).
+
+**Further reading:** [USACO Guide: Persistent Data Structures](https://usaco.guide/adv/persistent)

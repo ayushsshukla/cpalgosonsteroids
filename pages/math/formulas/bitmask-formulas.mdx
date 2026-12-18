@@ -1,0 +1,70 @@
+---
+title: "Bitmask Formulas"
+description: "Bit tricks, identities of and, or, xor, and the transforms over subsets"
+---
+
+
+# Bitmask Formulas
+
+## Operations in C++
+
+| Wanted | Code |
+|--|--|
+| bit $i$ of $x$ | `x >> i & 1` |
+| set, delete, flip bit $i$ | `x \| 1LL << i`, `x & ~(1LL << i)`, `x ^ 1LL << i` |
+| lowest set bit | `x & -x` |
+| delete the lowest set bit | `x & (x - 1)` |
+| power of two ($x \gt 0$)? | `(x & (x - 1)) == 0` |
+| number of ones | `popcount(x)` (unsigned), `__builtin_popcountll(x)` |
+| position of the lowest one | `countr_zero(x)` |
+| position of the highest one | `bit_width(x) - 1`, `__lg(x)` |
+| is $a$ a subset of $b$? | `(a & b) == a` |
+| all submasks of $m$ | `for (int s = m; ; s = (s - 1) & m) { ...; if (!s) break; }` |
+| next mask with equally many ones | `c = x & -x; r = x + c; x = ((x ^ r) >> 2) / c \| r;` |
+| [Gray code](/math/bitmask/gray-code) | `i ^ (i >> 1)` |
+
+## Identities
+
+| Identity | |
+|--|--|
+| $a + b = (a \oplus b) + 2(a \mathbin{\&} b)$ | addition = xor plus carries |
+| $a + b = (a \mathbin{\vert} b) + (a \mathbin{\&} b)$ | |
+| $a \oplus b = (a \mathbin{\vert} b) - (a \mathbin{\&} b)$ | |
+| $a - b \le a \oplus b \le a + b$ | |
+| $1 \oplus 2 \oplus \dots \oplus n$ | $n, 1, n+1, 0$ for $n \bmod 4 = 0, 1, 2, 3$ |
+| $a \mathbin{\&} (b \oplus c) = (a \mathbin{\&} b) \oplus (a \mathbin{\&} c)$ | |
+| $\sum_{i \lt j} (a_i \oplus a_j) = \sum_b 2^b\, c_b (n - c_b)$ | $c_b$: how many have bit $b$ |
+| sum over all subsets of their xor | $2^{n-1} \cdot (a_1 \mathbin{\vert} \dots \mathbin{\vert} a_n)$ |
+
+## Counting
+
+| | |
+|--|--|
+| pairs $T \subseteq S$ in $n$ elements | $3^n$ |
+| $\sum_{T \subseteq S} (-1)^{\lvert T \rvert}$ | $[S = \emptyset]$ |
+| $\sum_{T \subseteq S} (-1)^{\lvert T \cap U \rvert}$ | $2^{\lvert S \rvert}$ if $S \cap U = \emptyset$, else 0 |
+
+## Transforms
+
+| Name | Forward | Inverse |
+|--|--|--|
+| [sum over subsets](/math/bitmask/zeta-mobius) | $\hat f(S) = \sum_{T \subseteq S} f(T)$ | $f(S) = \sum_{T \subseteq S} (-1)^{\lvert S \setminus T \rvert} \hat f(T)$ |
+| sum over supersets | $\hat f(S) = \sum_{T \supseteq S} f(T)$ | $f(S) = \sum_{T \supseteq S} (-1)^{\lvert T \setminus S \rvert} \hat f(T)$ |
+| [Walsh–Hadamard](/math/polynomials/fwht) | $\hat f(S) = \sum_T (-1)^{\lvert S \cap T \rvert} f(T)$ | the same, divided by $2^n$ |
+
+**Per bit,** with $u$ (bit 0) and $v$ (bit 1):
+
+| Transform | Forward | Inverse |
+|--|--|--|
+| or (subsets) | $(u,\; v + u)$ | $(u,\; v - u)$ |
+| and (supersets) | $(u + v,\; v)$ | $(u - v,\; v)$ |
+| xor | $(u + v,\; u - v)$ | $\left(\frac{u+v}2,\; \frac{u-v}2\right)$ |
+
+**Convolutions** $c_k = \sum_{i \circ j = k} a_i b_j$: transform, multiply position by position, transform back. $O(2^n n)$.
+
+| $i \circ j$ | Transform |
+|--|--|
+| $i \mathbin{\vert} j$ | subsets |
+| $i \mathbin{\&} j$ | supersets |
+| $i \oplus j$ | Walsh–Hadamard |
+| $i \mathbin{\vert} j$ with $i \mathbin{\&} j = 0$ | [by size](/math/polynomials/subset-convolution), $O(2^n n^2)$ |

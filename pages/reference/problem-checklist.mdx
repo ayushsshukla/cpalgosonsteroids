@@ -1,0 +1,93 @@
+---
+title: "Problem Checklist"
+description: "One good problem for each important technique, in a sensible order. If you can solve all of these, you know the basics well"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Problem Checklist
+
+Every problem here teaches **one** technique in its plainest form. Work through the levels in order. If you cannot solve one, read the page about the technique, and write the solution yourself.
+
+## Level 1: first steps
+
+Basic language, loops, sorting, simple ideas.
+
+<ProblemTable problems={[
+  { name: "Weird Algorithm", platform: "CSES", link: "https://cses.fi/problemset/task/1068", difficulty: "—", concepts: [], why: "Simulation, and a first look at overflow.", tier: "warmup" },
+  { name: "Missing Number", platform: "CSES", link: "https://cses.fi/problemset/task/1083", difficulty: "—", concepts: [], why: "A formula in place of a search.", tier: "warmup" },
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Sorting or a set.", tier: "warmup" },
+  { name: "Two Sets", platform: "CSES", link: "https://cses.fi/problemset/task/1092", difficulty: "—", concepts: [], why: "A constructive solution.", tier: "warmup" },
+  { name: "Apple Division", platform: "CSES", link: "https://cses.fi/problemset/task/1623", difficulty: "—", concepts: [], why: "Try all subsets.", tier: "warmup" },
+  { name: "Ferris Wheel", platform: "CSES", link: "https://cses.fi/problemset/task/1090", difficulty: "—", concepts: [], why: "Two pointers.", tier: "standard" },
+  { name: "Maximum Subarray Sum", platform: "CSES", link: "https://cses.fi/problemset/task/1643", difficulty: "—", concepts: [], why: "One pass with the right state.", tier: "standard" },
+  { name: "Factory Machines", platform: "CSES", link: "https://cses.fi/problemset/task/1620", difficulty: "—", concepts: [], why: "Binary search on the answer.", tier: "standard" }
+]} />
+## Level 2: standard tools
+
+Prefix sums, simple DP, BFS and DFS, modular arithmetic.
+
+<ProblemTable problems={[
+  { name: "Static Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1646", difficulty: "—", concepts: [], why: "Prefix sums.", tier: "warmup" },
+  { name: "Exponentiation", platform: "CSES", link: "https://cses.fi/problemset/task/1095", difficulty: "—", concepts: [], why: "Fast powers.", tier: "warmup" },
+  { name: "Dice Combinations", platform: "CSES", link: "https://cses.fi/problemset/task/1633", difficulty: "—", concepts: [], why: "A first DP.", tier: "warmup" },
+  { name: "Coin Combinations II", platform: "CSES", link: "https://cses.fi/problemset/task/1636", difficulty: "—", concepts: [], why: "The order of the loops matters.", tier: "standard" },
+  { name: "Book Shop", platform: "CSES", link: "https://cses.fi/problemset/task/1158", difficulty: "—", concepts: [], why: "Knapsack.", tier: "standard" },
+  { name: "Counting Rooms", platform: "CSES", link: "https://cses.fi/problemset/task/1192", difficulty: "—", concepts: [], why: "Flood fill.", tier: "standard" },
+  { name: "Labyrinth", platform: "CSES", link: "https://cses.fi/problemset/task/1193", difficulty: "—", concepts: [], why: "BFS with a path.", tier: "standard" },
+  { name: "Building Teams", platform: "CSES", link: "https://cses.fi/problemset/task/1668", difficulty: "—", concepts: [], why: "Two colours.", tier: "standard" },
+  { name: "Binomial Coefficients", platform: "CSES", link: "https://cses.fi/problemset/task/1079", difficulty: "—", concepts: [], why: "Factorials and inverses.", tier: "standard" },
+  { name: "Nearest Smaller Values", platform: "CSES", link: "https://cses.fi/problemset/task/1645", difficulty: "—", concepts: [], why: "Monotone stack.", tier: "standard" }
+]} />
+## Level 3: the core
+
+After this level, you can solve many Codeforces problems up to about 1800.
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "Dijkstra.", tier: "standard" },
+  { name: "Course Schedule", platform: "CSES", link: "https://cses.fi/problemset/task/1679", difficulty: "—", concepts: [], why: "Topological order.", tier: "standard" },
+  { name: "Road Reparation", platform: "CSES", link: "https://cses.fi/problemset/task/1675", difficulty: "—", concepts: [], why: "Minimum spanning tree.", tier: "standard" },
+  { name: "Dynamic Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1648", difficulty: "—", concepts: [], why: "Fenwick tree or segment tree.", tier: "standard" },
+  { name: "Range Updates and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1735", difficulty: "—", concepts: [], why: "Lazy propagation.", tier: "standard" },
+  { name: "Increasing Subsequence", platform: "CSES", link: "https://cses.fi/problemset/task/1145", difficulty: "—", concepts: [], why: "LIS with binary search.", tier: "standard" },
+  { name: "Edit Distance", platform: "CSES", link: "https://cses.fi/problemset/task/1639", difficulty: "—", concepts: [], why: "DP on two strings.", tier: "standard" },
+  { name: "Tree Diameter", platform: "CSES", link: "https://cses.fi/problemset/task/1131", difficulty: "—", concepts: [], why: "Two BFS runs, or a DP.", tier: "standard" },
+  { name: "Company Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1688", difficulty: "—", concepts: [], why: "LCA.", tier: "standard" },
+  { name: "String Matching", platform: "CSES", link: "https://cses.fi/problemset/task/1753", difficulty: "—", concepts: [], why: "Z or prefix function.", tier: "standard" },
+  { name: "Fibonacci Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1722", difficulty: "—", concepts: [], why: "Matrix or doubling.", tier: "standard" },
+  { name: "Nim Game I", platform: "CSES", link: "https://cses.fi/problemset/task/1730", difficulty: "—", concepts: [], why: "Xor of piles.", tier: "standard" }
+]} />
+## Level 4: strong tools
+
+<ProblemTable problems={[
+  { name: "Planets and Kingdoms", platform: "CSES", link: "https://cses.fi/problemset/task/1683", difficulty: "—", concepts: [], why: "Strong components.", tier: "standard" },
+  { name: "Giant Pizza", platform: "CSES", link: "https://cses.fi/problemset/task/1684", difficulty: "—", concepts: [], why: "2-SAT.", tier: "standard" },
+  { name: "Download Speed", platform: "CSES", link: "https://cses.fi/problemset/task/1694", difficulty: "—", concepts: [], why: "Maximum flow.", tier: "standard" },
+  { name: "School Dance", platform: "CSES", link: "https://cses.fi/problemset/task/1696", difficulty: "—", concepts: [], why: "Bipartite matching.", tier: "standard" },
+  { name: "Tree Distances I", platform: "CSES", link: "https://cses.fi/problemset/task/1132", difficulty: "—", concepts: [], why: "Rerooting.", tier: "standard" },
+  { name: "Path Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/2134", difficulty: "—", concepts: [], why: "Heavy-light decomposition.", tier: "standard" },
+  { name: "Hamiltonian Flights", platform: "CSES", link: "https://cses.fi/problemset/task/1690", difficulty: "—", concepts: [], why: "Bitmask DP.", tier: "standard" },
+  { name: "Counting Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/2220", difficulty: "—", concepts: [], why: "Digit DP.", tier: "standard" },
+  { name: "Counting Tilings", platform: "CSES", link: "https://cses.fi/problemset/task/2181", difficulty: "—", concepts: [], why: "Broken profile.", tier: "standard" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "Offline queries.", tier: "standard" },
+  { name: "Distinct Substrings", platform: "CSES", link: "https://cses.fi/problemset/task/2105", difficulty: "—", concepts: [], why: "Suffix array or automaton.", tier: "standard" },
+  { name: "Convex Hull", platform: "CSES", link: "https://cses.fi/problemset/task/2195", difficulty: "—", concepts: [], why: "The basic algorithm of geometry.", tier: "standard" },
+  { name: "Counting Necklaces", platform: "CSES", link: "https://cses.fi/problemset/task/2209", difficulty: "—", concepts: [], why: "Burnside.", tier: "standard" }
+]} />
+## Level 5: advanced
+
+<ProblemTable problems={[
+  { name: "Monster Game II", platform: "CSES", link: "https://cses.fi/problemset/task/2085", difficulty: "—", concepts: [], why: "Li Chao tree.", tier: "advanced" },
+  { name: "Houses and Schools", platform: "CSES", link: "https://cses.fi/problemset/task/2087", difficulty: "—", concepts: [], why: "Divide and conquer DP.", tier: "advanced" },
+  { name: "Knuth Division", platform: "CSES", link: "https://cses.fi/problemset/task/2088", difficulty: "—", concepts: [], why: "Knuth optimization.", tier: "advanced" },
+  { name: "Fixed-Length Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/2080", difficulty: "—", concepts: [], why: "Centroid decomposition.", tier: "advanced" },
+  { name: "Signal Processing", platform: "CSES", link: "https://cses.fi/problemset/task/2113", difficulty: "—", concepts: [], why: "FFT.", tier: "advanced" },
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "Persistent segment tree.", tier: "advanced" },
+  { name: "Substring Reversals", platform: "CSES", link: "https://cses.fi/problemset/task/2073", difficulty: "—", concepts: [], why: "Implicit treap.", tier: "advanced" },
+  { name: "Parcel Delivery", platform: "CSES", link: "https://cses.fi/problemset/task/2121", difficulty: "—", concepts: [], why: "Minimum cost flow.", tier: "advanced" },
+  { name: "Dynamic Connectivity", platform: "CSES", link: "https://cses.fi/problemset/task/2133", difficulty: "—", concepts: [], why: "Segment tree over time, with undo.", tier: "advanced" },
+  { name: "Functional Graph Distribution", platform: "CSES", link: "https://cses.fi/problemset/task/2415", difficulty: "—", concepts: [], why: "Counting with recurrences.", tier: "advanced" }
+]} />
+## Where to go next
+
+Choose a [roadmap](/roadmaps), or solve random problems slightly above your rating.

@@ -1,0 +1,68 @@
+---
+title: "Modular Arithmetic Formulas"
+description: "Rules for calculating with remainders, inverses, powers, and the usual moduli"
+---
+
+
+# Modular Arithmetic Formulas
+
+All congruences are modulo $m$ unless stated otherwise. $p$ is a prime.
+
+## Rules
+
+| Rule | Condition |
+|--|--|
+| $(a \pm b) \bmod m = ((a \bmod m) \pm (b \bmod m)) \bmod m$ | always; add $m$ if the result is negative |
+| $(ab) \bmod m = ((a \bmod m)(b \bmod m)) \bmod m$ | always |
+| $a/b \equiv a \cdot b^{-1}$ | $\gcd(b, m) = 1$ |
+| $ac \equiv bc \pmod m \iff a \equiv b \pmod{m / \gcd(c, m)}$ | $c \ne 0$ |
+| $(a / d) \bmod m = \dfrac{a \bmod (dm)}{d}$ | $d$ divides $a$ |
+| $(a + b)^p \equiv a^p + b^p \pmod p$ | $p$ prime |
+
+## Inverses
+
+| Method | Condition | Time |
+|--|--|--|
+| $a^{p-2} \bmod p$ | $p$ prime, $p \nmid a$ | $O(\log p)$ |
+| $x$ from $ax + my = 1$ | $\gcd(a, m) = 1$ | $O(\log m)$ |
+| $a^{\varphi(m)-1} \bmod m$ | $\gcd(a, m) = 1$ | $O(\log m)$, with $\varphi(m)$ known |
+| $i^{-1} = -\lfloor p/i \rfloor \cdot (p \bmod i)^{-1}$ | $1 \lt i \lt p$ | $O(n)$ for all $i \le n$ |
+| $(i!)^{-1} = ((i+1)!)^{-1} (i+1)$ | $i + 1 \lt p$ | $O(n)$ for all $i \le n$ |
+
+Explanation: [Modular Inverse](/math/foundations/modular-inverse).
+
+## Powers
+
+| Theorem | Formula | Condition |
+|--|--|--|
+| Fermat | $a^{p-1} \equiv 1 \pmod p$ | $p \nmid a$ |
+| Euler | $a^{\varphi(m)} \equiv 1$ | $\gcd(a, m) = 1$ |
+| Exponents | $a^e \equiv a^{e \bmod \varphi(m)}$ | $\gcd(a, m) = 1$ |
+| Exponents, any $a$ | $a^e \equiv a^{(e \bmod \varphi(m)) + \varphi(m)}$ | $e \ge \log_2 m$ |
+| Wilson | $(p-1)! \equiv -1 \pmod p$ | $p$ prime |
+| Order | the order of $a$ divides $\varphi(m)$ | $\gcd(a, m) = 1$ |
+| Order of a power | $\text{ord}(a^k) = \text{ord}(a) / \gcd(k, \text{ord}(a))$ | |
+
+## Equations
+
+| Equation | Solutions |
+|--|--|
+| $ax \equiv b$ | none unless $g = \gcd(a, m)$ divides $b$; otherwise $g$ solutions, with distance $m/g$ |
+| $x^2 \equiv a \pmod p$ | $a^{(p-1)/2} \equiv 1$: two; $\equiv -1$: none ([Quadratic Residues](/math/number-theory/quadratic-residues)) |
+| $x^2 \equiv a$, $p \equiv 3 \pmod 4$ | $x = \pm a^{(p+1)/4}$, if there are any |
+| $x^k \equiv 1 \pmod p$ | exactly $\gcd(k, p-1)$ |
+| $a^x \equiv b$ | [baby steps, giant steps](/math/number-theory/discrete-log) |
+
+## Common moduli
+
+| $p$ | $p - 1$ | Smallest primitive root |
+|--|--|--|
+| 998244353 | $2^{23} \cdot 7 \cdot 17$ | 3 |
+| 167772161 | $2^{25} \cdot 5$ | 3 |
+| 469762049 | $2^{26} \cdot 7$ | 3 |
+| 754974721 | $2^{24} \cdot 3^2 \cdot 5$ | 11 |
+| $10^9 + 7$ | $2 \cdot 500000003$ | 5 |
+| $10^9 + 9$ | $2^3 \cdot 3^2 \cdot 7 \cdot 109^2 \cdot 167$ | 13 |
+| $2^{61} - 1$ | – | 37; used for [hashing](/ds/strings/rolling-hash) |
+
+The inverse of 2 is $(p + 1)/2$: for 998244353 it is 499122177, for $10^9 + 7$ it is 500000004.

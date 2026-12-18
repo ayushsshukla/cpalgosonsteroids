@@ -1,0 +1,80 @@
+---
+title: "Polynomials & FFT Roadmap"
+description: "From multiplying polynomials to solving counting problems with power series, step by step"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Polynomials & FFT Roadmap
+
+**You need:** [modular arithmetic](/math/foundations/modular-arithmetic), [binomial coefficients](/math/combinatorics/binomial-coefficients), and complex numbers in outline.
+
+**Is it worth it?** This topic appears in problems from about 2200 upwards. If you are below that, the [Advanced Roadmap](/roadmaps/advanced) helps you more.
+
+## Step 1: multiply quickly
+
+| Learn | You can then |
+|--|--|
+| [Polynomial basics](/math/polynomials/polynomial-basics) | see convolutions in sums |
+| [FFT](/math/polynomials/fft) | multiply in $O(n \log n)$ |
+| [NTT](/math/polynomials/ntt) | do it exactly, modulo 998244353 |
+| [Primes for NTT](/math/advanced-number-theory/ntt-primes), [Garner](/math/advanced-number-theory/garner) | handle any modulus |
+
+The most important skill: recognise $c_k = \sum_{i+j=k} a_i b_j$ in disguise. If the sum has $i - j = k$, reverse one of the sequences.
+
+<ProblemTable problems={[
+  { name: "Apples and Bananas", platform: "CSES", link: "https://cses.fi/problemset/task/2111", difficulty: "—", concepts: [], why: "The definition.", tier: "warmup" },
+  { name: "One Bit Positions", platform: "CSES", link: "https://cses.fi/problemset/task/2112", difficulty: "—", concepts: [], why: "A difference: reverse one sequence.", tier: "standard" },
+  { name: "Signal Processing", platform: "CSES", link: "https://cses.fi/problemset/task/2113", difficulty: "—", concepts: [], why: "Likewise.", tier: "standard" },
+  { name: "Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convolution_mod", difficulty: "—", concepts: [], why: "Test your NTT.", tier: "standard" },
+  { name: "Convolution (Mod 1,000,000,007)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/convolution_mod_1000000007", difficulty: "—", concepts: [], why: "Another modulus.", tier: "standard" }
+]} />
+## Step 2: transforms for bits
+
+| Learn | You can then |
+|--|--|
+| [Walsh–Hadamard](/math/polynomials/fwht) | convolve over xor |
+| [Or and and](/math/polynomials/or-and-xor-conv) | by sums over subsets |
+| [Subset convolution](/math/polynomials/subset-convolution) | split sets into two parts |
+
+<ProblemTable problems={[
+  { name: "Bitwise Xor Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bitwise_xor_convolution", difficulty: "—", concepts: [], why: "The transform.", tier: "warmup" },
+  { name: "Subset Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/subset_convolution", difficulty: "—", concepts: [], why: "By size.", tier: "standard" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["bitmasks", "divide and conquer"], why: "All of them together.", tier: "advanced" }
+]} />
+## Step 3: evaluate and interpolate
+
+[Lagrange interpolation](/math/polynomials/lagrange-interpolation) comes first: it is short and needed often. Then [multipoint evaluation](/math/polynomials/multipoint-eval) and [chirp-z](/math/polynomials/chirp-z).
+
+<ProblemTable problems={[
+  { name: "The Sum of the k-th Powers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/622/F", difficulty: "2600", concepts: ["math"], why: "A sum of powers is a polynomial.", tier: "standard" },
+  { name: "Multipoint Evaluation", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/multipoint_evaluation", difficulty: "—", concepts: [], why: "Many points.", tier: "standard" },
+  { name: "Cowmpany Cowmpensation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/995/F", difficulty: "2700", concepts: ["combinatorics", "dp"], why: "Interpolation in a tree DP.", tier: "advanced" }
+]} />
+## Step 4: power series
+
+| Learn | You can then |
+|--|--|
+| [Generating functions](/math/combinatorics/generating-functions) | translate counting into algebra |
+| [Inverse, log, exp](/math/polynomials/formal-power-series) | solve these equations |
+| [Online convolution](/math/polynomials/online-convolution) | handle recurrences such as $f_n = \sum f_i g_{n-i}$ |
+| [Characteristic polynomials](/math/sequences/characteristic-polynomial) | $n$-th term of a recurrence |
+
+<ProblemTable problems={[
+  { name: "Inv of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/inv_of_formal_power_series", difficulty: "—", concepts: [], why: "Newton's method.", tier: "standard" },
+  { name: "Exp of Formal Power Series", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/exp_of_formal_power_series", difficulty: "—", concepts: [], why: "Needs all the others.", tier: "standard" },
+  { name: "The Child and Binary Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/E", difficulty: "3100", concepts: ["combinatorics", "divide and conquer"], why: "A quadratic equation for a series.", tier: "standard" },
+  { name: "Bandit Blues", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/960/G", difficulty: "2900", concepts: ["combinatorics", "dp"], why: "Stirling numbers.", tier: "advanced" },
+  { name: "Days of Floral Colours", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/848/E", difficulty: "3400", concepts: ["combinatorics", "divide and conquer"], why: "A recurrence with convolutions.", tier: "advanced" }
+]} />
+## Step 5: recognise it
+
+Typical signs in a statement:
+
+- The modulus is 998244353.
+- Counting, with $n$ around $10^5$ to $5 \cdot 10^5$.
+- An $O(n^2)$ DP whose transition depends on a *difference* of indices.
+- A product of many small polynomials: multiply in pairs, smallest first.
+- String matching with wildcards.
+
+**Reference:** [Polynomial formulas](/math/formulas/polynomial-formulas).

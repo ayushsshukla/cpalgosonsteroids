@@ -1,0 +1,89 @@
+---
+title: "Number Theory Formulas"
+description: "Divisors, totients, Möbius sums, gcd tricks and facts about primes"
+---
+
+
+# Number Theory Formulas
+
+Let $n = p_1^{a_1} p_2^{a_2} \cdots p_k^{a_k}$.
+
+## From the factorisation
+
+| Function | Formula | $n = 12 = 2^2 \cdot 3$ |
+|--|--|--|
+| number of divisors $d(n)$ | $\prod (a_i + 1)$ | 6 |
+| sum of divisors $\sigma(n)$ | $\prod \dfrac{p_i^{a_i+1} - 1}{p_i - 1}$ | 28 |
+| product of divisors | $n^{d(n)/2}$ | $12^3 = 1728$ |
+| [Euler's $\varphi(n)$](/math/number-theory/euler-phi) | $n \prod (1 - 1/p_i)$ | 4 |
+| [Möbius $\mu(n)$](/math/number-theory/mobius) | $(-1)^k$ if all $a_i = 1$, else 0 | 0 |
+| ordered pairs $(x, y)$ with $\text{lcm}(x, y) = n$ | $\prod (2a_i + 1)$ | 15 |
+
+All but the product are *multiplicative*: $f(ab) = f(a) f(b)$ if $\gcd(a, b) = 1$.
+
+## Sums over divisors
+
+$$\sum_{d \mid n} \varphi(d) = n \qquad \sum_{d \mid n} \mu(d) = [n = 1] \qquad \varphi(n) = \sum_{d \mid n} \mu(d) \frac nd$$
+
+**Möbius inversion:** $\displaystyle g(n) = \sum_{d \mid n} f(d) \iff f(n) = \sum_{d \mid n} \mu(d)\, g(n/d)$
+
+**Over multiples:** $\displaystyle g(d) = \sum_{d \mid m} f(m) \iff f(d) = \sum_{d \mid m} \mu(m/d)\, g(m)$
+
+## gcd sums
+
+| Sum | Result |
+|--|--|
+| pairs $1 \le i, j \le n$ with $\gcd(i, j) = 1$ | $\sum_d \mu(d) \lfloor n/d \rfloor^2 = 2 \sum_{i=1}^n \varphi(i) - 1$ |
+| $\sum_{i,j \le n} \gcd(i, j)$ | $\sum_d \varphi(d) \lfloor n/d \rfloor^2$ |
+| $\sum_{i=1}^n \gcd(i, n)$ | $\sum_{d \mid n} d \cdot \varphi(n/d)$ |
+| $\sum_{i \le n,\, \gcd(i, n) = 1} i$ | $n \varphi(n) / 2$ for $n \ge 2$ |
+| $\sum_{i=1}^n d(i)$ | $\sum_{i=1}^n \lfloor n/i \rfloor$ |
+| $\sum_{i=1}^n \sigma(i)$ | $\sum_{i=1}^n i \lfloor n/i \rfloor$ |
+
+Compute sums with $\lfloor n/i \rfloor$ in $O(\sqrt n)$ by [grouping](/math/foundations/floor-ceil).
+
+## gcd and lcm
+
+| Rule | |
+|--|--|
+| $\gcd(a, b) = \gcd(a - b, b) = \gcd(a \bmod b, b)$ | Euclid |
+| $\gcd(a, b) \cdot \text{lcm}(a, b) = ab$ | two numbers only |
+| $\gcd(x^a - 1, x^b - 1) = x^{\gcd(a, b)} - 1$ | |
+| $\gcd(F_a, F_b) = F_{\gcd(a, b)}$ | [Fibonacci](/math/sequences/fibonacci) |
+| largest number that is *not* $ax + by$ with $x, y \ge 0$ | $ab - a - b$, if $\gcd(a, b) = 1$ |
+| how many such numbers | $(a-1)(b-1)/2$ |
+
+**$ax + by = c$** has integer solutions exactly if $g = \gcd(a, b)$ divides $c$. All of them: $x = x_0 + t\,b/g$, $y = y_0 - t\,a/g$. See [Diophantine equations](/math/number-theory/diophantine).
+
+**[CRT](/math/number-theory/crt):** $x \equiv a \pmod m$, $x \equiv b \pmod n$ has a solution exactly if $a \equiv b \pmod{\gcd(m, n)}$. It is unique modulo $\text{lcm}(m, n)$.
+
+## Factorials
+
+| | |
+|--|--|
+| exponent of $p$ in $n!$ ([Legendre](/math/combinatorics/lucas)) | $\sum_{i \ge 1} \lfloor n/p^i \rfloor = \dfrac{n - s_p(n)}{p - 1}$, where $s_p$ is the digit sum in base $p$ |
+| zeros at the end of $n!$ | $\sum_{i \ge 1} \lfloor n/5^i \rfloor$ |
+| exponent of $p$ in $\binom{n}{k}$ | number of carries when adding $k$ and $n - k$ in base $p$ |
+
+## Primes
+
+| Fact | |
+|--|--|
+| number of primes up to $n$ | about $n / \ln n$ |
+| the $n$-th prime | about $n \ln n$ |
+| between $n$ and $2n$ | there is always a prime |
+| largest gap below $10^9$ | 282 |
+| largest gap below $10^{18}$ | 1442 |
+| $p = x^2 + y^2$ | exactly for $p = 2$ and $p \equiv 1 \pmod 4$ |
+
+| $N$ | Primes $\le N$ |
+|--|--|
+| $10^3$ | 168 |
+| $10^4$ | 1,229 |
+| $10^5$ | 9,592 |
+| $10^6$ | 78,498 |
+| $10^7$ | 664,579 |
+| $10^8$ | 5,761,455 |
+| $10^9$ | 50,847,534 |
+
+**Some primes for hashing:** 1000003, 1000000007, 1000000009, 1000000021, 1000000033, 998244353.

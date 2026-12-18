@@ -1,0 +1,102 @@
+---
+title: "Combinatorics Formulas"
+description: "Binomials, distributions into boxes, special numbers, trees and counting up to symmetry"
+---
+
+
+# Combinatorics Formulas
+
+## Choosing
+
+| Choose $k$ from $n$ | Order matters | Order does not matter |
+|--|--|--|
+| without repetition | $\dfrac{n!}{(n-k)!}$ | $\dbinom nk$ |
+| with repetition | $n^k$ | $\dbinom{n+k-1}{k}$ |
+
+Arrangements of a word with letter counts $c_1, \dots, c_m$: $\dfrac{n!}{c_1! \cdots c_m!}$. In a circle: $(n-1)!$. Subsets: $2^n$.
+
+## Binomial identities
+
+| Identity | Name |
+|--|--|
+| $\binom nk = \binom{n}{n-k}$ | symmetry |
+| $\binom nk = \binom{n-1}{k-1} + \binom{n-1}{k}$ | Pascal |
+| $k \binom nk = n \binom{n-1}{k-1}$ | absorption |
+| $\binom nm \binom mk = \binom nk \binom{n-k}{m-k}$ | |
+| $\sum_k \binom nk = 2^n$ | |
+| $\sum_k (-1)^k \binom nk = 0$ for $n \ge 1$ | |
+| $\sum_k k \binom nk = n\,2^{n-1}$ | |
+| $\sum_{i=k}^{n} \binom ik = \binom{n+1}{k+1}$ | hockey stick |
+| $\sum_i \binom mi \binom{n}{k-i} = \binom{m+n}{k}$ | Vandermonde |
+| $\sum_k \binom nk^2 = \binom{2n}{n}$ | |
+| $(x+y)^n = \sum_k \binom nk x^k y^{n-k}$ | binomial theorem |
+| $\binom nk \equiv \prod_i \binom{n_i}{k_i} \pmod p$ | [Lucas](/math/combinatorics/lucas), digits in base $p$ |
+
+**Binomial inversion:** $\displaystyle g(n) = \sum_k \binom nk f(k) \iff f(n) = \sum_k (-1)^{n-k} \binom nk g(k)$
+
+## $n$ balls into $k$ boxes
+
+| Balls | Boxes | Any number per box | At least one per box |
+|--|--|--|--|
+| different | different | $k^n$ | $k!\, S(n, k)$ |
+| equal | different | $\binom{n+k-1}{k-1}$ | $\binom{n-1}{k-1}$ |
+| different | equal | $\sum_{j \le k} S(n, j)$ | $S(n, k)$ |
+| equal | equal | [partitions](/math/combinatorics/partition) into $\le k$ parts | partitions into exactly $k$ parts |
+
+Equal balls, different boxes, each box at most $c$: $\sum_j (-1)^j \binom kj \binom{n - j(c+1) + k - 1}{k-1}$.
+
+## Inclusion–exclusion
+
+$$|A_1 \cup \dots \cup A_n| = \sum_{\emptyset \ne S} (-1)^{|S|+1} \Bigl| \bigcap_{i \in S} A_i \Bigr|$$
+
+**Exactly $k$ properties:** if $N_j$ is the sum of $|\bigcap_{i \in S} A_i|$ over all $S$ of size $j$, then the number with exactly $k$ is $\sum_{j \ge k} (-1)^{j-k} \binom jk N_j$. See [Inclusion–Exclusion](/math/combinatorics/inclusion-exclusion).
+
+## Special numbers
+
+| Numbers | Formula | First values |
+|--|--|--|
+| [Catalan](/math/combinatorics/catalan) | $C_n = \frac{1}{n+1}\binom{2n}{n} = \binom{2n}{n} - \binom{2n}{n+1}$ | 1, 1, 2, 5, 14, 42, 132, 429 |
+| [derangements](/math/combinatorics/derangements) | $D_n = (n-1)(D_{n-1} + D_{n-2})$ | 1, 0, 1, 2, 9, 44, 265 |
+| [Stirling, 2nd kind](/math/combinatorics/bell-stirling) | $S(n, k) = k\,S(n-1, k) + S(n-1, k-1)$ | $S(4, \cdot)$: 1, 7, 6, 1 |
+| Stirling, 1st kind | $c(n, k) = (n-1)\,c(n-1, k) + c(n-1, k-1)$ | $c(4, \cdot)$: 6, 11, 6, 1 |
+| Bell | $B_{n+1} = \sum_k \binom nk B_k$ | 1, 1, 2, 5, 15, 52, 203 |
+| partitions | [pentagonal recurrence](/math/combinatorics/partition) | 1, 1, 2, 3, 5, 7, 11, 15 |
+| Euler ($k$ ascents) | $E(n, k) = (k+1) E(n-1, k) + (n-k) E(n-1, k-1)$ | $E(4, \cdot)$: 1, 11, 11, 1 |
+
+$$S(n, k) = \frac1{k!} \sum_{j} (-1)^{k-j} \binom kj j^n \qquad x^n = \sum_k S(n, k)\, x(x-1)\cdots(x-k+1)$$
+
+## Paths
+
+| Paths with steps right and up | Number |
+|--|--|
+| from $(0,0)$ to $(a, b)$ | $\binom{a+b}{a}$ |
+| from $(0,0)$ to $(n,n)$, never above the diagonal | $C_n$ |
+| from $(0,0)$ to $(a, b)$, $a \ge b$, never above the diagonal | $\binom{a+b}{b} - \binom{a+b}{b-1}$ |
+| $k$ paths that do not touch | [determinant](/math/combinatorics/lattice-paths) of path counts |
+
+**Ballot problem.** $A$ gets $a$ votes, $B$ gets $b \lt a$. $A$ is *strictly* ahead throughout in $\frac{a-b}{a+b} \binom{a+b}{a}$ orders.
+
+## Trees and graphs
+
+| Objects on $n$ labelled nodes | Number |
+|--|--|
+| graphs | $2^{n(n-1)/2}$ |
+| [trees](/math/graph-math/cayley-formula) | $n^{n-2}$ |
+| trees with given degrees | $\dfrac{(n-2)!}{\prod (d_i - 1)!}$ |
+| rooted forests | $(n+1)^{n-1}$ |
+| ways to connect components of sizes $s_1, \dots, s_k$ | $n^{k-2} \prod s_i$ |
+| binary trees with $n$ unlabelled nodes | $C_n$ |
+| heap orders of a rooted tree | $n! \,/ \prod_v \text{size}(v)$ |
+
+**Hook lengths.** Standard Young tableaux of a shape with $n$ cells: $n! \,/ \prod_{\text{cells}} \text{hook}$.
+
+## Counting up to symmetry
+
+[Burnside](/math/combinatorics/burnside): $\text{classes} = \dfrac{1}{|G|} \displaystyle\sum_{g \in G} \text{Fix}(g)$
+
+| Objects with $k$ colours | Number |
+|--|--|
+| necklaces of $n$ beads, up to rotation | $\frac1n \sum_{d \mid n} \varphi(d)\, k^{n/d}$ |
+| bracelets (reflections too), $n$ odd | $\frac12 \text{necklaces} + \frac12 k^{(n+1)/2}$ |
+| bracelets, $n$ even | $\frac12 \text{necklaces} + \frac14 (k+1) k^{n/2}$ |
+| faces of a cube, up to rotation | $\frac1{24}(k^6 + 3k^4 + 12k^3 + 8k^2)$ |

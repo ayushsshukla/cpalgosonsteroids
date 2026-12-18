@@ -1,0 +1,115 @@
+---
+title: "Cheat Sheets"
+description: "From limits to method, from keywords to method, plus number sizes and limits of types"
+---
+
+
+# Cheat Sheets
+
+## From the limits to the running time
+
+A C++ program does roughly $10^8$ to $10^9$ simple steps per second. Put $n$ into the formula and see whether it fits.
+
+| $n$ up to | Affordable | Typical methods |
+|--|--|--|
+| 10 | $O(n!)$ | all orders |
+| 20 | $O(2^n n)$ | [bitmask DP](/dp/state-space) |
+| 25 | $O(2^n)$ | simple subsets, with bit operations |
+| 40 | $O(2^{n/2} n)$ | [meet in the middle](/math/bitmask/meet-in-middle) |
+| 100 | $O(n^4)$ | DP with three indices and a loop |
+| 500 | $O(n^3)$ | Floyd–Warshall, interval DP, elimination |
+| 5,000 | $O(n^2)$ | DP over pairs |
+| $10^5$ | $O(n \log^2 n)$, $O(n \sqrt n)$ | [HLD](/ds/graph-structures/hld), [Mo](/ds/sqrt/mos-algorithm), CDQ |
+| $10^6$ | $O(n \log n)$ with a small constant | sorting, [Fenwick tree](/ds/fenwick/classic-bit) |
+| $10^7$ | $O(n)$ | [linear sieve](/math/number-theory/primes-sieve), two pointers |
+| $10^9$ – $10^{12}$ | $O(\sqrt n)$, $O(n^{2/3})$ | divisors, [summatory functions](/math/advanced-number-theory/du-jiao-sieve) |
+| $10^{18}$ | $O(\log n)$ | [matrix power](/math/linear-algebra/matrix-exponentiation), [digit DP](/dp/state-space), formulas |
+
+Limits are hints. $n \le 20$ practically says "bitmask". But $n \le 500$ can also hide a flow.
+
+## From the wording to the method
+
+| The statement says | Think of |
+|--|--|
+| "minimise the maximum", "maximise the minimum" | binary search on the answer |
+| "modulo 998244353" | counting; perhaps [NTT](/math/polynomials/ntt) |
+| "modulo $10^9 + 7$" | counting, by DP or a formula |
+| "for each query $l$, $r$" | [segment tree](/ds/segment-tree/basic), sparse table, Mo, offline |
+| "the $k$-th smallest" | [order statistics](/ds/range-queries/kth-statistics), binary search |
+| "xor" | [binary trie](/ds/trie/binary-trie), [xor basis](/math/linear-algebra/xor-basis), prefix xors |
+| "two players play optimally" | [Grundy numbers](/math/game-theory/sprague-grundy), DP over states |
+| "expected value" | [linearity](/math/probability/expected-value) |
+| "exactly $k$" | at most $k$ minus at most $k-1$; [aliens trick](/math/optimization/aliens-trick) |
+| "distinct substrings" | [suffix array](/ds/strings/suffix-array) or [automaton](/ds/strings/suffix-automaton) |
+| "assign", "pairs", "each at most once" | [matching or flow](/graphs/flows-matchings) |
+| "edges are only deleted" | read the queries backwards, with [DSU](/ds/dsu/classic) |
+| "constraints $a$ or $b$" for each pair | [2-SAT](/graphs/connectivity) |
+| "Print any" | a constructive solution; look at small cases |
+
+## Which range structure?
+
+| Operation | Updates | Use |
+|--|--|--|
+| sum | none | [prefix sums](/ds/basic/prefix-difference) |
+| min, max, gcd | none | [sparse table](/ds/sparse/sparse-table) |
+| sum | point | [Fenwick tree](/ds/fenwick/classic-bit) |
+| anything that can be combined | point | [segment tree](/ds/segment-tree/basic) |
+| anything that can be combined | range | [lazy segment tree](/ds/segment-tree/lazy-propagation) |
+| $\min(a_i, x)$ on ranges, with sums | range | [segment tree beats](/ds/segment-tree/segment-tree-beats) |
+| $k$-th smallest in a range | none | [persistent tree](/ds/persistence/persistent-segment-tree) or wavelet |
+| insert, delete, reverse parts | – | [implicit treap](/ds/balanced-bst/implicit-treap) |
+
+## Which shortest path?
+
+| Edges | Use | Time |
+|--|--|--|
+| all equal | BFS | $O(n + m)$ |
+| 0 or 1 | BFS with a deque | $O(n + m)$ |
+| $\ge 0$ | Dijkstra | $O(m \log n)$ |
+| negative ones too | Bellman–Ford | $O(nm)$ |
+| no cycles | DP in topological order | $O(n + m)$ |
+| all pairs, $n \le 500$ | Floyd–Warshall | $O(n^3)$ |
+
+Details: [Shortest Paths](/graphs/shortest-paths-mst).
+
+## Sizes of numbers
+
+| Type | Largest value | Remember |
+|--|--|--|
+| `int` | 2,147,483,647 | $2 \cdot 10^9$ |
+| `long long` | 9,223,372,036,854,775,807 | $9 \cdot 10^{18}$ |
+| `unsigned long long` | 18,446,744,073,709,551,615 | $1.8 \cdot 10^{19}$ |
+| `__int128` | about $1.7 \cdot 10^{38}$ | cannot be printed with `cout` |
+| `double` | 15–16 correct digits | integers are exact up to $2^{53} \approx 9 \cdot 10^{15}$ |
+| `long double` (x86, GCC) | 18–19 correct digits | exact up to $2^{64}$ |
+
+| $n$ | $n!$ | $2^n$ |
+|--|--|--|
+| 10 | 3,628,800 | 1,024 |
+| 12 | 479,001,600 (last one in `int`) | 4,096 |
+| 20 | $2.4 \cdot 10^{18}$ (last one in `long long`) | $10^6$ |
+| 30 | | $10^9$ |
+
+## Highly composite numbers
+
+| Numbers up to | Most divisors |
+|--|--|
+| $10^5$ | 128 |
+| $10^6$ | 240 |
+| $10^9$ | 1,344 |
+| $10^{12}$ | 6,720 |
+| $10^{18}$ | 103,680 |
+
+Primes up to $10^6$: 78,498. Up to $10^7$: 664,579. Up to $10^9$: 50,847,534.
+
+A number up to $10^9$ has at most 9 different prime factors, a number up to $10^{18}$ at most 15.
+
+## Memory
+
+| Type | Elements in 256 MB |
+|--|--|
+| `bool` in a `bitset` | $2 \cdot 10^9$ |
+| `char`, `bool` | $2.6 \cdot 10^8$ |
+| `int` | $6.7 \cdot 10^7$ |
+| `long long`, `double` | $3.3 \cdot 10^7$ |
+| `set<int>` node (about 48 bytes with `malloc`) | $5 \cdot 10^6$ |

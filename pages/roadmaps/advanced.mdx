@@ -1,0 +1,101 @@
+---
+title: "Advanced Roadmap"
+description: "Techniques for problems between about 1700 and 2200. The order follows how often they are needed"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Advanced Roadmap
+
+**You need:** everything from the [Intermediate Roadmap](/roadmaps/intermediate), written from memory.
+
+At this level, problems rarely consist of a single technique. Most combine two simple ones in an unexpected way. So keep solving mixed problems alongside this list.
+
+## Step 1: stronger range queries
+
+| Learn | Why |
+|--|--|
+| [Lazy propagation](/ds/segment-tree/lazy-propagation) | change entire ranges |
+| [Applications of segment trees](/ds/segment-tree/applications) | what to store in a node |
+| [Offline techniques](/ds/range-queries), [Mo's algorithm](/ds/sqrt/mos-algorithm) | answer queries in a better order |
+| [Monotone stacks](/ds/basic/stacks) plus a segment tree | sums over all subarrays |
+
+<ProblemTable problems={[
+  { name: "Range Updates and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1735", difficulty: "—", concepts: [], why: "Two kinds of updates.", tier: "standard" },
+  { name: "Subarray Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1190", difficulty: "—", concepts: [], why: "A node with four values.", tier: "standard" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "Offline.", tier: "standard" },
+  { name: "Polynomial Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1736", difficulty: "—", concepts: [], why: "An unusual note.", tier: "advanced" }
+]} />
+## Step 2: trees
+
+| Learn | Why |
+|--|--|
+| [Rerooting](/dp/classical-dimensions) | an answer for every root |
+| [Small to large](/ds/dsu/dsu-on-trees) | merge sets along the tree |
+| [Heavy-light decomposition](/ds/graph-structures/hld) | paths and subtrees as ranges |
+| [Centroid decomposition](/ds/graph-structures/centroid) | all paths, in $O(n \log n)$ |
+
+<ProblemTable problems={[
+  { name: "Tree Distances II", platform: "CSES", link: "https://cses.fi/problemset/task/1133", difficulty: "—", concepts: [], why: "Rerooting.", tier: "standard" },
+  { name: "Distinct Colors", platform: "CSES", link: "https://cses.fi/problemset/task/1139", difficulty: "—", concepts: [], why: "Small to large.", tier: "standard" },
+  { name: "Path Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/2134", difficulty: "—", concepts: [], why: "Heavy-light decomposition.", tier: "standard" },
+  { name: "Fixed-Length Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/2080", difficulty: "—", concepts: [], why: "Centroids.", tier: "advanced" }
+]} />
+## Step 3: graphs
+
+| Learn | Why |
+|--|--|
+| [Strong components, 2-SAT, bridges](/graphs/connectivity) | structure of a graph |
+| [Flows and matchings](/graphs/flows-matchings) | assignments and cuts |
+| [DSU with undo](/ds/dsu/rollback-dsu) | edges that come and go |
+
+<ProblemTable problems={[
+  { name: "Coin Collector", platform: "CSES", link: "https://cses.fi/problemset/task/1686", difficulty: "—", concepts: [], why: "Components and DP.", tier: "standard" },
+  { name: "Giant Pizza", platform: "CSES", link: "https://cses.fi/problemset/task/1684", difficulty: "—", concepts: [], why: "2-SAT.", tier: "standard" },
+  { name: "Police Chase", platform: "CSES", link: "https://cses.fi/problemset/task/1695", difficulty: "—", concepts: [], why: "Minimum cut.", tier: "standard" },
+  { name: "School Dance", platform: "CSES", link: "https://cses.fi/problemset/task/1696", difficulty: "—", concepts: [], why: "Matching.", tier: "standard" }
+]} />
+## Step 4: faster DP
+
+| Learn | Why |
+|--|--|
+| [Sum over subsets](/math/bitmask/sos-dp) | $3^n$ becomes $2^n n$ |
+| [Convex hull trick](/math/optimization/convex-hull-trick) | products in the cost |
+| [Divide and conquer DP](/math/optimization/divide-conquer-dp) | monotone split points |
+| [Matrix power](/math/linear-algebra/matrix-exponentiation) | $10^{18}$ steps |
+
+<ProblemTable problems={[
+  { name: "Monster Game I", platform: "CSES", link: "https://cses.fi/problemset/task/2084", difficulty: "—", concepts: [], why: "Convex hull trick.", tier: "standard" },
+  { name: "Subarray Squares", platform: "CSES", link: "https://cses.fi/problemset/task/2086", difficulty: "—", concepts: [], why: "Divide and conquer.", tier: "standard" },
+  { name: "Graph Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/1723", difficulty: "—", concepts: [], why: "Matrix power.", tier: "standard" },
+  { name: "SOS Bit Problem", platform: "CSES", link: "https://cses.fi/problemset/task/1654", difficulty: "—", concepts: [], why: "Sum over subsets.", tier: "standard" }
+]} />
+## Step 5: mathematics
+
+| Learn | Why |
+|--|--|
+| [Euler's $\varphi$](/math/number-theory/euler-phi), [Möbius](/math/number-theory/mobius) | count coprime pairs |
+| [Expected value](/math/probability/expected-value) | linearity solves more than you think |
+| [Grundy numbers](/math/game-theory/sprague-grundy) | sums of games |
+| [Xor basis](/math/linear-algebra/xor-basis) | subsets and xor |
+| [Cross product, convex hull](/math/geometry/convex-hull) | basic geometry |
+
+<ProblemTable problems={[
+  { name: "Counting Coprime Pairs", platform: "CSES", link: "https://cses.fi/problemset/task/2417", difficulty: "—", concepts: [], why: "M\u00f6bius.", tier: "standard" },
+  { name: "Candy Lottery", platform: "CSES", link: "https://cses.fi/problemset/task/1727", difficulty: "—", concepts: [], why: "Expected maximum.", tier: "standard" },
+  { name: "Grundy's Game", platform: "CSES", link: "https://cses.fi/problemset/task/2207", difficulty: "—", concepts: [], why: "Grundy numbers.", tier: "standard" },
+  { name: "Maximum Xor Subarray", platform: "CSES", link: "https://cses.fi/problemset/task/1655", difficulty: "—", concepts: [], why: "Trie, or think of a basis.", tier: "standard" },
+  { name: "Convex Hull", platform: "CSES", link: "https://cses.fi/problemset/task/2195", difficulty: "—", concepts: [], why: "Geometry.", tier: "standard" }
+]} />
+## Step 6: strings
+
+[Suffix array](/ds/strings/suffix-array) with [LCP](/ds/strings/lcp-array), [Aho–Corasick](/ds/trie/aho-corasick), [Manacher](/ds/strings/manacher).
+
+<ProblemTable problems={[
+  { name: "Finding Patterns", platform: "CSES", link: "https://cses.fi/problemset/task/2102", difficulty: "—", concepts: [], why: "Many words.", tier: "standard" },
+  { name: "Distinct Substrings", platform: "CSES", link: "https://cses.fi/problemset/task/2105", difficulty: "—", concepts: [], why: "LCP.", tier: "standard" },
+  { name: "Longest Palindrome", platform: "CSES", link: "https://cses.fi/problemset/task/1111", difficulty: "—", concepts: [], why: "Manacher.", tier: "standard" }
+]} />
+## Are you done?
+
+You solve most problems rated 2000 if you get enough time. Now speed and recognition count more than new algorithms. **Next:** [Expert](/roadmaps/expert), or a [topic in depth](/roadmaps).

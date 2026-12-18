@@ -1,0 +1,93 @@
+---
+title: "Linear Algebra Formulas"
+description: "Determinants, rank, inverses, spanning trees, and recurrences as matrices"
+---
+
+
+# Linear Algebra Formulas
+
+## Products
+
+| Rule | |
+|--|--|
+| $(AB)C = A(BC)$ | but $AB \ne BA$ in general |
+| $(AB)^T = B^T A^T$ | |
+| $(AB)^{-1} = B^{-1} A^{-1}$ | |
+| $\text{tr}(AB) = \text{tr}(BA)$ | |
+
+## Determinant
+
+| Rule | |
+|--|--|
+| $\det \begin{pmatrix} a & b \\ c & d \end{pmatrix} = ad - bc$ | |
+| $\det(AB) = \det A \cdot \det B$ | |
+| $\det(cA) = c^n \det A$ | $n \times n$ |
+| $\det A^T = \det A$, $\det A^{-1} = 1/\det A$ | |
+| swap two rows | sign changes |
+| multiply a row by $c$ | $\det$ is multiplied by $c$ |
+| add a multiple of a row to another | no change |
+| triangular matrix | product of the diagonal |
+| $\det A = \sum_\pi \text{sgn}(\pi) \prod_i a_{i, \pi(i)}$ | Leibniz |
+| $\det(I + uv^T) = 1 + v^T u$ | one column times one row |
+| $\det(A + uv^T) = (1 + v^T A^{-1} u) \det A$ | matrix determinant lemma |
+| Vandermonde: entries $x_i^{j}$ | $\prod_{i \lt j} (x_j - x_i)$ |
+| $a$ on the diagonal, $b$ elsewhere | $(a - b)^{n-1}(a + (n-1) b)$ |
+| cofactors | $\det A = \sum_j (-1)^{i+j} a_{ij} M_{ij}$ |
+
+$$\begin{pmatrix} a & b \\ c & d \end{pmatrix}^{-1} = \frac{1}{ad - bc} \begin{pmatrix} d & -b \\ -c & a \end{pmatrix}$$
+
+## Linear systems $Ax = b$, $n$ unknowns
+
+| Situation | Solutions |
+|--|--|
+| $\text{rank}(A) \lt \text{rank}(A \mid b)$ | none |
+| $\text{rank}(A) = \text{rank}(A \mid b) = n$ | exactly one |
+| $\text{rank}(A) = \text{rank}(A \mid b) = r \lt n$ | infinitely many; modulo $p$: $p^{n-r}$ |
+
+**Cramer:** $x_i = \det A_i / \det A$, where column $i$ of $A$ is replaced by $b$.
+
+**Rank:** $\text{rank}(A) + \dim \ker(A) = n$ · $\text{rank}(AB) \le \min(\text{rank} A, \text{rank} B)$
+
+**Sherman–Morrison:** $(A + uv^T)^{-1} = A^{-1} - \dfrac{A^{-1} u v^T A^{-1}}{1 + v^T A^{-1} u}$. Updates an inverse in $O(n^2)$.
+
+## Modulo 2
+
+| | |
+|--|--|
+| invertible $n \times n$ matrices | $\prod_{i=0}^{n-1} (2^n - 2^i)$ |
+| subsets of $m$ numbers with a given xor, rank $r$ | $2^{m-r}$ if reachable, else 0 |
+| different xors | $2^r$ |
+
+See [Xor Basis](/math/linear-algebra/xor-basis).
+
+## Eigenvalues
+
+| | |
+|--|--|
+| $Ax = \lambda x$, $x \ne 0$ | $\det(A - \lambda I) = 0$ |
+| product and sum of all | $\det A$ and $\text{tr} A$ |
+| of $A^k$ | $\lambda^k$ |
+| Cayley–Hamilton | $A$ is a root of its own characteristic polynomial |
+| circulant matrix with first row $c_0, \dots, c_{n-1}$ | $\lambda_j = \sum_k c_k \omega^{jk}$ with $\omega = e^{2\pi i/n}$, so $\det$ by [FFT](/math/polynomials/fft) |
+
+## Counting with determinants
+
+| Theorem | Statement |
+|--|--|
+| [Matrix-tree](/math/linear-algebra/matrix-tree) | spanning trees = $\det$ of $D - A$ without one row and its column |
+| directed | trees pointing **to** the root: $D$ holds out-degrees; **from** the root: in-degrees. Delete the root's row and column |
+| [BEST](/math/graph-math/eulerian-paths) | Euler circuits = $t_w \prod_v (\deg(v) - 1)!$ |
+| Lindström–Gessel–Viennot | families of paths $s_i \to t_i$ without common nodes = $\det(\text{paths}(s_i, t_j))$, in an acyclic graph where only $i \to i$ can avoid crossing |
+| Tutte | a graph has a perfect matching exactly if $\det T \ne 0$, with $t_{ij} = -t_{ji} = x_{ij}$ for edges |
+
+## Recurrences
+
+$a_n = c_1 a_{n-1} + \dots + c_k a_{n-k}$:
+
+| Method | Time |
+|--|--|
+| [matrix power](/math/linear-algebra/matrix-exponentiation) | $O(k^3 \log n)$ |
+| [$x^n$ modulo the characteristic polynomial](/math/sequences/characteristic-polynomial) | $O(k^2 \log n)$ |
+| [find the recurrence](/math/linear-algebra/berlekamp-massey) from $2k$ terms | $O(k^2)$ |
+| [walks of length $k$](/math/graph-math/walk-counting) from $i$ to $j$ | $A^k[i][j]$ |
+| $I + A + \dots + A^{k-1}$ | upper right block of $\begin{pmatrix} A & I \\ 0 & I \end{pmatrix}^k$ |

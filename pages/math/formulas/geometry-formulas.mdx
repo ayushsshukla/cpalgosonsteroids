@@ -1,0 +1,109 @@
+---
+title: "Geometry Formulas"
+description: "Vectors, lines, triangles, circles, polygons and solids"
+---
+
+
+# Geometry Formulas
+
+## Vectors
+
+Let $a = (a_x, a_y)$ and $b = (b_x, b_y)$.
+
+| | Formula | Meaning |
+|--|--|--|
+| dot product | $a \cdot b = a_x b_x + a_y b_y = \lvert a \rvert \lvert b \rvert \cos\theta$ | 0: right angle; positive: acute |
+| cross product | $a \times b = a_x b_y - a_y b_x = \lvert a \rvert \lvert b \rvert \sin\theta$ | positive: $b$ is to the left of $a$ |
+| length | $\sqrt{a_x^2 + a_y^2}$ | |
+| rotate by $90°$ left | $(-a_y, a_x)$ | |
+| rotate by $\theta$ | $(a_x \cos\theta - a_y \sin\theta,\; a_x \sin\theta + a_y \cos\theta)$ | |
+| angle from $a$ to $b$ | $\text{atan2}(a \times b,\; a \cdot b)$ | with sign |
+
+Explanation: [Vectors](/math/geometry/vectors).
+
+## Points and lines
+
+The line passes through $A$ and $B$. Let $d = B - A$.
+
+| | Formula |
+|--|--|
+| distance of $P$ from the line | $\lvert d \times (P - A) \rvert / \lvert d \rvert$ |
+| foot of the perpendicular | $A + d \cdot \dfrac{(P - A) \cdot d}{d \cdot d}$ |
+| mirror image of $P$ | $2 \cdot \text{foot} - P$ |
+| intersection of $A + t d$ and $C + s e$ | $t = \dfrac{(C - A) \times e}{d \times e}$, if $d \times e \ne 0$ |
+| line as $ax + by = c$ | $a = -d_y$, $b = d_x$, $c = d \times A$ |
+| distance of $(x_0, y_0)$ from $ax + by = c$ | $\dfrac{\lvert a x_0 + b y_0 - c \rvert}{\sqrt{a^2 + b^2}}$ |
+
+## Triangles
+
+Sides $a, b, c$ opposite to the angles $\alpha, \beta, \gamma$. Let $s = (a + b + c)/2$.
+
+| | Formula |
+|--|--|
+| area | $\frac12 \lvert (B - A) \times (C - A) \rvert = \frac12 ab \sin\gamma$ |
+| area, Heron | $\sqrt{s(s-a)(s-b)(s-c)}$ |
+| law of cosines | $c^2 = a^2 + b^2 - 2ab\cos\gamma$ |
+| law of sines | $\dfrac{a}{\sin\alpha} = \dfrac{b}{\sin\beta} = \dfrac{c}{\sin\gamma} = 2R$ |
+| radius of the circumcircle | $R = \dfrac{abc}{4 \cdot \text{area}}$ |
+| radius of the incircle | $r = \text{area} / s$ |
+| centre of gravity | $(A + B + C)/3$ |
+| centre of the incircle | $(aA + bB + cC)/(a + b + c)$ |
+| length of the median to $a$ | $\frac12 \sqrt{2b^2 + 2c^2 - a^2}$ |
+
+**Circumcentre:** with $b = B - A$, $c = C - A$: $\;A + \dfrac{\text{rot}_{90}(\,b\,\lvert c\rvert^2 - c\,\lvert b\rvert^2\,)}{2\,(b \times c)}$, where $\text{rot}_{90}(x, y) = (-y, x)$.
+
+## Circles
+
+| | Formula |
+|--|--|
+| area, circumference | $\pi r^2$, $2 \pi r$ |
+| sector with angle $\theta$ (radians) | area $\frac12 r^2 \theta$, arc $r\theta$ |
+| segment (cut off by a chord) | $\frac12 r^2 (\theta - \sin\theta)$ |
+| chord with angle $\theta$ | $2r \sin(\theta/2)$ |
+| length of a tangent from distance $d$ | $\sqrt{d^2 - r^2}$ |
+| two circles meet in two points | $\lvert r_1 - r_2 \rvert \lt d \lt r_1 + r_2$ |
+| common chord: distance from centre 1 | $(d^2 + r_1^2 - r_2^2)/(2d)$ |
+| angle at the circumference | half the angle at the centre |
+| power of a point | $PA \cdot PB = d^2 - r^2$ |
+
+## Polygons
+
+| | Formula |
+|--|--|
+| area ([shoelace](/math/geometry/polygon-area)) | $\frac12 \lvert \sum_i P_i \times P_{i+1} \rvert$ |
+| [Pick](/math/geometry/pick-theorem) (integer corners) | $A = I + B/2 - 1$ |
+| integer points on a segment | $\gcd(\lvert dx \rvert, \lvert dy \rvert) + 1$ |
+| sum of the angles | $(n - 2) \cdot 180°$ |
+| centre of gravity | $\dfrac{1}{6A} \sum_i (P_i + P_{i+1})(P_i \times P_{i+1})$, with signed area $A$ |
+| regular $n$-gon with side $a$ | area $\dfrac{n a^2}{4 \tan(\pi/n)}$ |
+| triangulations of a convex $n$-gon | Catalan number $C_{n-2}$ |
+
+**Cyclic quadrilateral** (Brahmagupta): $\sqrt{(s-a)(s-b)(s-c)(s-d)}$.
+
+## Solids
+
+| Body | Volume | Surface |
+|--|--|--|
+| ball | $\frac43 \pi r^3$ | $4 \pi r^2$ |
+| cap of height $h$ | $\frac{\pi h^2}{3}(3r - h)$ | $2 \pi r h$ (curved part) |
+| cylinder | $\pi r^2 h$ | $2 \pi r (r + h)$ |
+| cone with slant height $\ell$ | $\frac13 \pi r^2 h$ | $\pi r (r + \ell)$ |
+| pyramid | $\frac13 \cdot \text{base} \cdot h$ | |
+| tetrahedron | $\frac16 \lvert (a \times b) \cdot c \rvert$ | |
+
+**Euler:** for convex solids and connected planar graphs, $V - E + F = 2$. So a planar graph with $V \ge 3$ has at most $3V - 6$ edges.
+
+**On a sphere** with latitudes $\phi$ and longitudes $\lambda$: distance $= r \arccos(\sin\phi_1 \sin\phi_2 + \cos\phi_1 \cos\phi_2 \cos(\lambda_1 - \lambda_2))$.
+
+## Distances
+
+| Distance | Formula | Trick |
+|--|--|--|
+| Manhattan | $\lvert dx \rvert + \lvert dy \rvert$ | with $u = x + y$, $v = x - y$ it becomes Chebyshev |
+| Chebyshev (king) | $\max(\lvert dx \rvert, \lvert dy \rvert)$ | |
+
+## Trigonometry
+
+$$\sin(a \pm b) = \sin a \cos b \pm \cos a \sin b \qquad \cos(a \pm b) = \cos a \cos b \mp \sin a \sin b$$
+
+$$\sin 2a = 2 \sin a \cos a \qquad \cos 2a = 1 - 2\sin^2 a \qquad \tan(a + b) = \frac{\tan a + \tan b}{1 - \tan a \tan b}$$

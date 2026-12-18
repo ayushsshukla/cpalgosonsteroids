@@ -1,0 +1,71 @@
+---
+title: "Olympiad Roadmap"
+description: "From the first national round to the IOI: topics, subtasks, and how this differs from other contests"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Olympiad Roadmap
+
+In school olympiads you have few problems and much time: at the IOI, three problems in five hours on each of two days. Every problem has **subtasks** with partial points. That changes the way to work.
+
+## What is and is not in the syllabus
+
+The IOI publishes its [syllabus](https://ioinformatics.org/page/syllabus/12). In brief:
+
+| Needed | Usually not needed |
+|--|--|
+| DP in all forms, greedy | FFT |
+| graphs: shortest paths, MST, SCC, trees | maximum flow |
+| segment trees, Fenwick trees, sparse tables, tries | heavy number theory, calculus |
+| LCA, decompositions of trees | complicated geometry |
+| basic geometry and combinatorics | |
+
+Check the current document: details change from year to year. National olympiads have their own rules.
+
+## Step by step
+
+**1. Basics.** The [Beginner Roadmap](/roadmaps/beginner). Enough for first rounds. (USACO: Bronze and Silver.)
+
+**2. Standard techniques.** The [Intermediate Roadmap](/roadmaps/intermediate). Enough for most national finals. (USACO: Gold.)
+
+**3. IOI level.** (USACO: Platinum.)
+
+| Learn | Often used for |
+|--|--|
+| [Lazy segment trees](/ds/segment-tree/lazy-propagation), [ideas for nodes](/ds/segment-tree/applications) | almost every second data structure problem |
+| [Blocks](/ds/sqrt/sqrt-decomposition) | good partial points with little code |
+| [HLD](/ds/graph-structures/hld), [centroids](/ds/graph-structures/centroid), [small to large](/ds/dsu/dsu-on-trees) | trees |
+| [Hull trick](/math/optimization/convex-hull-trick), [divide and conquer DP](/math/optimization/divide-conquer-dp), [aliens trick](/math/optimization/aliens-trick) | the last subtask of a DP problem |
+| [Persistence](/ds/persistence/persistent-segment-tree), [DSU with undo](/ds/dsu/rollback-dsu) | queries over time |
+| [Bridges, SCC](/graphs/connectivity) | graphs |
+
+**4. Special problem types.** The IOI also has *interactive* problems (ask a hidden object a limited number of questions), *communication* problems (two programs exchange few bits) and *output-only* problems. Practise each type before the contest.
+
+## Working with subtasks
+
+1. **Read all subtasks first.** They form a ladder: small $n$, then a special case such as a path or star, then the full problem. They often reveal the solution.
+2. **Always secure the easy points.** Brute force for small $n$ is worth 10 to 30 points, and is useful for [stress testing](/reference/contest-notebook).
+3. **Write each subtask as its own function** and choose by the limits. So a new attempt does not break what works.
+4. **Divide your time.** After an hour without progress, change the problem.
+5. Full points on one problem and partial ones on two often give a medal.
+
+## Where to practise
+
+| Source | |
+|--|--|
+| [USACO Guide](https://usaco.guide/) | ordered by division, with explanations |
+| [USACO contests](http://www.usaco.org/index.php?page=contests) | problems with solutions |
+| [oj.uz](https://oj.uz/) | IOI, regional and national olympiads, with subtasks |
+| [CSES](https://cses.fi/problemset/) | techniques one by one |
+| [IOI archive](https://ioinformatics.org/page/contests/10) | all tasks |
+
+In the last months, solve old IOI days in real time: five hours, three problems, no help.
+
+<ProblemTable problems={[
+  { name: "Range Updates and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1735", difficulty: "—", concepts: [], why: "A segment tree you should be able to write in your sleep.", tier: "standard" },
+  { name: "Tree Distances I", platform: "CSES", link: "https://cses.fi/problemset/task/1132", difficulty: "—", concepts: [], why: "Trees.", tier: "standard" },
+  { name: "Flight Routes Check", platform: "CSES", link: "https://cses.fi/problemset/task/1682", difficulty: "—", concepts: [], why: "Strong components.", tier: "standard" },
+  { name: "Houses and Schools", platform: "CSES", link: "https://cses.fi/problemset/task/2087", difficulty: "—", concepts: [], why: "The last subtask: optimise the DP.", tier: "standard" },
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "Persistence.", tier: "advanced" }
+]} />

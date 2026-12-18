@@ -1,94 +1,87 @@
 ---
-title: Beginner Path
-description: 4–6 week roadmap to your first Codeforces rating
+title: "Beginner Roadmap"
+description: "From \"I can write a loop\" to solving the easier half of a Div. 3 contest"
 ---
 
-import { LearningPath } from '../../components/LearningPath'
+import { ProblemTable } from '../../components/ProblemTable'
 
-# Beginner Path
+# Beginner Roadmap
 
-**Goal**: Solve Codeforces Div.3/4 problems. Reach 1200–1400 rating.
+**You need:** variables, loops, functions and arrays in C++.
 
-**Prerequisites**: Basic programming in C++ (variables, loops, arrays, functions).
+**At the end you can:** solve most problems rated up to about 1200, and judge in advance whether a solution is fast enough.
 
-**Duration**: 4–6 weeks, ~2–3 hours/day.
+## Step 1: tools
 
----
+| Learn | Why |
+|--|--|
+| [Complexity](/ds/foundations/complexity) | know before you write whether it will be fast enough |
+| [Arrays](/ds/basic/arrays) and sorting | the basis of everything |
+| [Maps](/ds/associative/maps) and [sets](/ds/associative/sets) | count, look up, remove duplicates |
+| [Integer overflow](/math/foundations/integer-overflow) | the most frequent wrong answer |
+| [Contest workflow](/reference/contest-notebook) | how to test and find errors |
 
-## Week 1: Language & Basics
-
-<LearningPath steps={[
-  { title: "C++ Contest Setup", href: "/reference/templates", difficulty: "beginner", time: "2h", description: "Fast I/O, macros, contest template" },
-  { title: "STL Containers", href: "/ds/associative", difficulty: "beginner", time: "2h", description: "vector, set, map, priority_queue" },
-  { title: "Prefix Sums", href: "/ds/basic/prefix-difference", difficulty: "beginner", time: "1h", description: "Most fundamental array technique" },
-  { title: "Binary Search", href: "/reference/templates", difficulty: "beginner", time: "1h", description: "lower_bound/upper_bound idioms" },
+<ProblemTable problems={[
+  { name: "Weird Algorithm", platform: "CSES", link: "https://cses.fi/problemset/task/1068", difficulty: "—", concepts: [], why: "Loops and `long long`.", tier: "warmup" },
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Sorting or a set.", tier: "warmup" },
+  { name: "Missing Number", platform: "CSES", link: "https://cses.fi/problemset/task/1083", difficulty: "—", concepts: [], why: "Think before you search.", tier: "warmup" },
+  { name: "Two Sets", platform: "CSES", link: "https://cses.fi/problemset/task/1092", difficulty: "—", concepts: [], why: "Constructive.", tier: "standard" }
 ]} />
+## Step 2: simple techniques on arrays
 
-**Practice**: Solve 10 Codeforces 800–1000 problems.
+| Learn | Why |
+|--|--|
+| [Prefix sums](/ds/basic/prefix-difference) | the sum of any range in one step |
+| [Two pointers and binary search on the answer](/reference/common-tricks) | from $O(n^2)$ to $O(n \log n)$ |
+| [Stacks](/ds/basic/stacks) and [queues](/ds/basic/queues) | brackets, nearest smaller element, BFS |
 
----
-
-## Week 2: Math Foundations
-
-<LearningPath steps={[
-  { title: "Modular Arithmetic", href: "/math/foundations/modular-arithmetic", difficulty: "beginner", time: "2h" },
-  { title: "GCD & LCM", href: "/math/foundations/gcd-lcm", difficulty: "beginner", time: "1h" },
-  { title: "Fast Exponentiation", href: "/math/foundations/fast-exponentiation", difficulty: "beginner", time: "1h" },
-  { title: "Basic Combinatorics (n choose k)", href: "/math/combinatorics/binomial-coefficients", difficulty: "easy", time: "2h" },
+<ProblemTable problems={[
+  { name: "Static Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1646", difficulty: "—", concepts: [], why: "Prefix sums.", tier: "warmup" },
+  { name: "Ferris Wheel", platform: "CSES", link: "https://cses.fi/problemset/task/1090", difficulty: "—", concepts: [], why: "Two pointers.", tier: "standard" },
+  { name: "Maximum Subarray Sum", platform: "CSES", link: "https://cses.fi/problemset/task/1643", difficulty: "—", concepts: [], why: "A classic.", tier: "standard" },
+  { name: "Factory Machines", platform: "CSES", link: "https://cses.fi/problemset/task/1620", difficulty: "—", concepts: [], why: "Binary search on the answer.", tier: "standard" },
+  { name: "Subarray Sums II", platform: "CSES", link: "https://cses.fi/problemset/task/1661", difficulty: "—", concepts: [], why: "Prefix sums and a map.", tier: "standard" }
 ]} />
+## Step 3: first mathematics
 
-**Practice**: CSES Mathematics section (easy problems).
+| Learn | Why |
+|--|--|
+| [Modular arithmetic](/math/foundations/modular-arithmetic) | "print the answer modulo $10^9 + 7$" |
+| [gcd and lcm](/math/foundations/gcd-lcm) | fractions, periods |
+| [Fast powers](/math/foundations/fast-exponentiation) | $a^b$ in 30 steps |
+| [Primes and the sieve](/math/number-theory/primes-sieve) | divisors, factorisations |
 
----
-
-## Week 3: Data Structures
-
-<LearningPath steps={[
-  { title: "Stack & Monotonic Stack", href: "/ds/basic/stacks", difficulty: "easy", time: "2h" },
-  { title: "Queue & Deque", href: "/ds/basic/queues", difficulty: "easy", time: "1h" },
-  { title: "Fenwick Tree (BIT)", href: "/ds/fenwick/classic-bit", difficulty: "easy", time: "2h" },
-  { title: "Segment Tree (basics)", href: "/ds/segment-tree/basic", difficulty: "medium", time: "3h" },
+<ProblemTable problems={[
+  { name: "Exponentiation", platform: "CSES", link: "https://cses.fi/problemset/task/1095", difficulty: "—", concepts: [], why: "Fast powers.", tier: "warmup" },
+  { name: "Counting Divisors", platform: "CSES", link: "https://cses.fi/problemset/task/1713", difficulty: "—", concepts: [], why: "Divisors up to the root, or a sieve.", tier: "warmup" },
+  { name: "Common Divisors", platform: "CSES", link: "https://cses.fi/problemset/task/1081", difficulty: "—", concepts: [], why: "Loop over multiples.", tier: "standard" }
 ]} />
+## Step 4: first graphs and DP
 
-**Practice**: CSES Range Queries section.
+| Learn | Why |
+|--|--|
+| [DFS and BFS](/graphs/connectivity) | mazes, networks, components |
+| [Trees](/graphs/trees) | the simplest connected graphs |
+| [What DP is](/dp/foundations) | solve a small problem once and remember the answer |
+| [Union-find](/ds/dsu/classic) | which things belong together? |
 
----
-
-## Week 4: Algorithms
-
-<LearningPath steps={[
-  { title: "Graph BFS/DFS", href: "/ds/graph-structures", difficulty: "easy", time: "2h" },
-  { title: "Union-Find (DSU)", href: "/ds/dsu/classic", difficulty: "easy", time: "2h" },
-  { title: "Greedy Problems", href: "/reference/common-tricks", difficulty: "easy", time: "2h" },
-  { title: "Basic DP (knapsack, LCS)", href: "/reference/templates", difficulty: "medium", time: "3h" },
+<ProblemTable problems={[
+  { name: "Counting Rooms", platform: "CSES", link: "https://cses.fi/problemset/task/1192", difficulty: "—", concepts: [], why: "DFS on a grid.", tier: "warmup" },
+  { name: "Labyrinth", platform: "CSES", link: "https://cses.fi/problemset/task/1193", difficulty: "—", concepts: [], why: "BFS with the path.", tier: "standard" },
+  { name: "Building Teams", platform: "CSES", link: "https://cses.fi/problemset/task/1668", difficulty: "—", concepts: [], why: "Two colours.", tier: "standard" },
+  { name: "Dice Combinations", platform: "CSES", link: "https://cses.fi/problemset/task/1633", difficulty: "—", concepts: [], why: "The first DP.", tier: "warmup" },
+  { name: "Minimizing Coins", platform: "CSES", link: "https://cses.fi/problemset/task/1634", difficulty: "—", concepts: [], why: "DP with a minimum.", tier: "standard" },
+  { name: "Road Construction", platform: "CSES", link: "https://cses.fi/problemset/task/1676", difficulty: "—", concepts: [], why: "Union-find.", tier: "standard" }
 ]} />
+## Are you done?
 
-**Practice**: CSES Graph Algorithms section, DP section.
+You should be able to do these without help:
 
----
+- write BFS on a grid in ten minutes
+- say why $O(n^2)$ is too slow for $n = 10^5$
+- explain the DP for "minimum number of coins" to a friend
+- solve three problems of a Div. 3 contest
 
-## Milestone Checkpoints
+**Contests:** Codeforces Div. 4 and Div. 3, AtCoder Beginner Contest (problems A to D).
 
-- [ ] Solve all CSES Introductory Problems
-- [ ] Solve 20 Codeforces problems rated 1000–1200
-- [ ] Can implement BIT and basic Segment Tree from scratch
-- [ ] Can compute $n! \mod p$ and $\binom{n}{k} \mod p$
-- [ ] Solved a DSU problem (Kruskal's or connectivity)
-
----
-
-## First Contest Tips
-
-1. Read **all** problems before starting
-2. Start with the easiest problem
-3. Test with examples before submitting
-4. If stuck for 15 min, move to the next
-5. After the contest: read editorials for problems you couldn't solve
-
----
-
-## What to Practice
-
-- [CSES Problem Set](https://cses.fi/problemset/) — best beginner collection
-- Codeforces Div.4 and Div.3 contests
-- AtCoder ABC (A, B, C problems)
+**Next:** [Intermediate](/roadmaps/intermediate).

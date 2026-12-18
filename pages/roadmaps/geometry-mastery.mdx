@@ -1,0 +1,79 @@
+---
+title: "Geometry Roadmap"
+description: "A small set of tools, used with care. How to write geometry that gets accepted"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Geometry Roadmap
+
+Many people avoid geometry. The theory is small, though. What makes it hard is *precision* and *special cases*. Both can be learned. This pays off most at the ICPC.
+
+## Step 1: two products
+
+[Vectors](/math/geometry/vectors): the dot product tells "in front or behind", the cross product tells "left or right". Nearly everything below is built from these two.
+
+Then read [Precision](/math/geometry/precision) right away. The main rule: **use integers as long as you can.**
+
+<ProblemTable problems={[
+  { name: "Point Location Test", platform: "CSES", link: "https://cses.fi/problemset/task/2189", difficulty: "—", concepts: [], why: "One cross product.", tier: "warmup" },
+  { name: "Line Segment Intersection", platform: "CSES", link: "https://cses.fi/problemset/task/2190", difficulty: "—", concepts: [], why: "All special cases.", tier: "standard" }
+]} />
+## Step 2: polygons
+
+| Learn | |
+|--|--|
+| [Area](/math/geometry/polygon-area) | shoelace formula |
+| [Point in polygon](/math/geometry/point-in-polygon) | count crossings |
+| [Pick's theorem](/math/geometry/pick-theorem) | integer points |
+
+<ProblemTable problems={[
+  { name: "Polygon Area", platform: "CSES", link: "https://cses.fi/problemset/task/2191", difficulty: "—", concepts: [], why: "Output twice the area: no fractions.", tier: "warmup" },
+  { name: "Point in Polygon", platform: "CSES", link: "https://cses.fi/problemset/task/2192", difficulty: "—", concepts: [], why: "The boundary is the difficulty.", tier: "standard" },
+  { name: "Polygon Lattice Points", platform: "CSES", link: "https://cses.fi/problemset/task/2193", difficulty: "—", concepts: [], why: "Pick.", tier: "standard" }
+]} />
+## Step 3: sort, then sweep
+
+| Learn | |
+|--|--|
+| [Sort by angle](/math/geometry/polar-sort) | without `atan2` |
+| [Convex hull](/math/geometry/convex-hull) | the most-used algorithm |
+| [Closest pair](/math/geometry/closest-pair) | divide and conquer, or a set |
+| [Sweep line](/math/geometry/sweep-line) | rectangles, intersections |
+| [Rotating calipers](/math/geometry/rotating-calipers) | farthest pair, width |
+
+<ProblemTable problems={[
+  { name: "Convex Hull", platform: "CSES", link: "https://cses.fi/problemset/task/2195", difficulty: "—", concepts: [], why: "Keep points on the edges, here.", tier: "standard" },
+  { name: "Minimum Euclidean Distance", platform: "CSES", link: "https://cses.fi/problemset/task/2194", difficulty: "—", concepts: [], why: "Closest pair.", tier: "standard" },
+  { name: "Intersection Points", platform: "CSES", link: "https://cses.fi/problemset/task/1740", difficulty: "—", concepts: [], why: "Sweep with a Fenwick tree.", tier: "standard" },
+  { name: "Area of Rectangles", platform: "CSES", link: "https://cses.fi/problemset/task/1741", difficulty: "—", concepts: [], why: "Sweep with a segment tree.", tier: "standard" },
+  { name: "Nearest vectors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/598/C", difficulty: "2300", concepts: ["geometry", "sortings"], why: "Sort by angle, with exact comparison.", tier: "standard" }
+]} />
+## Step 4: circles and half-planes
+
+| Learn | |
+|--|--|
+| [Circles](/math/geometry/circles) | intersections, tangents, smallest enclosing circle |
+| [Half-plane intersection](/math/geometry/half-plane-intersection) | all points that satisfy linear conditions |
+| [Minkowski sum](/math/geometry/minkowski-sum) | distance between convex polygons |
+
+<ProblemTable problems={[
+  { name: "Area of Two Circles' Intersection", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/D", difficulty: "2000", concepts: ["geometry"], why: "Area of two circles: a precision trap.", tier: "standard" },
+  { name: "Mogohu-Rea Idol", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/87/E", difficulty: "2600", concepts: ["geometry"], why: "Minkowski sum of three polygons.", tier: "standard" },
+  { name: "Professor's task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/70/D", difficulty: "2700", concepts: ["data structures", "geometry"], why: "A hull that grows.", tier: "advanced" }
+]} />
+## Step 5: if you need it
+
+[3D geometry](/math/geometry/3d-geometry), [Delaunay and Voronoi](/math/geometry/delaunay-voronoi), [k-d trees](/ds/geometry-structures/kd-tree).
+
+## Habits that prevent wrong answers
+
+1. Draw the situation, and special cases too: parallel, on one line, equal points.
+2. Compare squared distances, not roots.
+3. Estimate sizes: the cross product of coordinates up to $10^9$ reaches $8 \cdot 10^{18}$.
+4. Use *one* function for orientation and build everything on it.
+5. If you need `double`, choose one `eps` and write it in one place only.
+6. Pass `max(-1, min(1, x))` to `acos`.
+7. Test against a brute force with coordinates from 0 to 3: then special cases occur all the time.
+
+**Reference:** [Geometry formulas](/math/formulas/geometry-formulas).

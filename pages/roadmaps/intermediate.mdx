@@ -1,0 +1,96 @@
+---
+title: "Intermediate Roadmap"
+description: "The standard tools. With them, most problems up to about 1700 are within reach"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Intermediate Roadmap
+
+**You need:** everything from the [Beginner Roadmap](/roadmaps/beginner).
+
+**At the end you can:** solve most problems up to about 1600 to 1700, among them the first three or four of a Div. 2 contest.
+
+## Step 1: ranges
+
+| Learn | Why |
+|--|--|
+| [Fenwick tree](/ds/fenwick/classic-bit) | sums while values change |
+| [Segment tree](/ds/segment-tree/basic) | any other operation, too |
+| [Sparse table](/ds/sparse/sparse-table) | minimum of a range in one step |
+| [Coordinate compression](/ds/foundations/coordinate-compression) | large values, few of them |
+
+<ProblemTable problems={[
+  { name: "Dynamic Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1648", difficulty: "—", concepts: [], why: "Fenwick tree.", tier: "warmup" },
+  { name: "Hotel Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1143", difficulty: "—", concepts: [], why: "Walk down a segment tree.", tier: "standard" },
+  { name: "List Removals", platform: "CSES", link: "https://cses.fi/problemset/task/1749", difficulty: "—", concepts: [], why: "Find the k-th remaining element.", tier: "standard" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Compression.", tier: "standard" }
+]} />
+## Step 2: DP in breadth
+
+| Learn | Why |
+|--|--|
+| [Knapsack, LIS, LCS](/dp/foundations) | the three base patterns |
+| [Grid, interval and tree DP](/dp/classical-dimensions) | other shapes of states |
+| [Bitmask and digit DP](/dp/state-space) | small $n$; counting numbers |
+
+<ProblemTable problems={[
+  { name: "Coin Combinations II", platform: "CSES", link: "https://cses.fi/problemset/task/1636", difficulty: "—", concepts: [], why: "Order of the loops.", tier: "standard" },
+  { name: "Book Shop", platform: "CSES", link: "https://cses.fi/problemset/task/1158", difficulty: "—", concepts: [], why: "Knapsack.", tier: "standard" },
+  { name: "Edit Distance", platform: "CSES", link: "https://cses.fi/problemset/task/1639", difficulty: "—", concepts: [], why: "Two strings.", tier: "standard" },
+  { name: "Increasing Subsequence", platform: "CSES", link: "https://cses.fi/problemset/task/1145", difficulty: "—", concepts: [], why: "O(n log n).", tier: "standard" },
+  { name: "Removal Game", platform: "CSES", link: "https://cses.fi/problemset/task/1097", difficulty: "—", concepts: [], why: "Intervals.", tier: "standard" },
+  { name: "Tree Matching", platform: "CSES", link: "https://cses.fi/problemset/task/1130", difficulty: "—", concepts: [], why: "Tree DP.", tier: "standard" },
+  { name: "Elevator Rides", platform: "CSES", link: "https://cses.fi/problemset/task/1653", difficulty: "—", concepts: [], why: "Bitmask.", tier: "standard" }
+]} />
+## Step 3: graphs
+
+| Learn | Why |
+|--|--|
+| [Dijkstra and the others](/graphs/shortest-paths-mst) | shortest paths |
+| [Minimum spanning trees](/graphs/shortest-paths-mst) | connect cheaply |
+| [Topological order](/graphs/connectivity) | dependencies, DP on graphs |
+| [LCA and diameter](/graphs/trees) | distances in trees |
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "Dijkstra.", tier: "warmup" },
+  { name: "Flight Discount", platform: "CSES", link: "https://cses.fi/problemset/task/1195", difficulty: "—", concepts: [], why: "Two layers.", tier: "standard" },
+  { name: "Road Reparation", platform: "CSES", link: "https://cses.fi/problemset/task/1675", difficulty: "—", concepts: [], why: "Kruskal.", tier: "standard" },
+  { name: "Longest Flight Route", platform: "CSES", link: "https://cses.fi/problemset/task/1680", difficulty: "—", concepts: [], why: "DP in topological order.", tier: "standard" },
+  { name: "Distance Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1135", difficulty: "—", concepts: [], why: "LCA.", tier: "standard" }
+]} />
+## Step 4: counting
+
+| Learn | Why |
+|--|--|
+| [Modular inverse](/math/foundations/modular-inverse) | division modulo $p$ |
+| [Binomial coefficients](/math/combinatorics/binomial-coefficients) | choose and arrange |
+| [Stars and bars](/math/combinatorics/stars-bars) | distribute equal things |
+| [Inclusion–exclusion](/math/combinatorics/inclusion-exclusion) | "none of …" |
+| [Basic games](/math/game-theory/basics), [Nim](/math/game-theory/nim) | who wins? |
+
+<ProblemTable problems={[
+  { name: "Binomial Coefficients", platform: "CSES", link: "https://cses.fi/problemset/task/1079", difficulty: "—", concepts: [], why: "Factorials.", tier: "warmup" },
+  { name: "Creating Strings II", platform: "CSES", link: "https://cses.fi/problemset/task/1715", difficulty: "—", concepts: [], why: "Repeated letters.", tier: "standard" },
+  { name: "Distributing Apples", platform: "CSES", link: "https://cses.fi/problemset/task/1716", difficulty: "—", concepts: [], why: "Stars and bars.", tier: "standard" },
+  { name: "Christmas Party", platform: "CSES", link: "https://cses.fi/problemset/task/1717", difficulty: "—", concepts: [], why: "Derangements.", tier: "standard" },
+  { name: "Nim Game I", platform: "CSES", link: "https://cses.fi/problemset/task/1730", difficulty: "—", concepts: [], why: "Xor.", tier: "standard" }
+]} />
+## Step 5: strings
+
+[Z and prefix function](/ds/strings/prefix-z), [hashing](/ds/strings/rolling-hash), [tries](/ds/trie/basic-trie).
+
+<ProblemTable problems={[
+  { name: "String Matching", platform: "CSES", link: "https://cses.fi/problemset/task/1753", difficulty: "—", concepts: [], why: "Any of the three.", tier: "warmup" },
+  { name: "Finding Borders", platform: "CSES", link: "https://cses.fi/problemset/task/1732", difficulty: "—", concepts: [], why: "Prefix function.", tier: "standard" },
+  { name: "Word Combinations", platform: "CSES", link: "https://cses.fi/problemset/task/1731", difficulty: "—", concepts: [], why: "A trie and DP.", tier: "standard" }
+]} />
+## Are you done?
+
+- You can write a segment tree from memory in 15 minutes.
+- For a DP problem, you first write down the *state* in words.
+- You recognise Dijkstra even if the statement never says "graph".
+
+**Contests:** every Codeforces Div. 2 and Educational Round, AtCoder Beginner Contest up to F.
+
+**Next:** [Advanced](/roadmaps/advanced).

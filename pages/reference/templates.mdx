@@ -1,493 +1,474 @@
 ---
-title: Template Library (C++)
-description: Production-ready C++ templates for competitive programming contests
+title: "Template Library"
+description: "Short, tested C++20 code to copy. Each piece with its running time and how to use it"
 ---
+
 
 # Template Library
 
-Contest-ready C++ implementations. Copy and adapt.
+All pieces are 0-based, use **half-open** ranges $[l, r)$, and were tested against slow solutions with random inputs. Each section links to the page that explains it. Please read that page before you use the code: you will need to adapt it.
 
----
-
-## Contest Header
+## Header
 
 ```cpp
-#pragma GCC optimize("O2,unroll-loops")
-#pragma GCC target("avx2,bmi,bmi2,popcnt")
 #include <bits/stdc++.h>
 using namespace std;
+using ll = long long;
 
-// Type aliases
-typedef long long ll;
-typedef unsigned long long ull;
-typedef long double ld;
-typedef pair<int,int> pii;
-typedef pair<ll,ll> pll;
-typedef vector<int> vi;
-typedef vector<ll> vll;
-typedef vector<pii> vpii;
+void solve() {
+}
 
-// Macros
-#define all(v) (v).begin(), (v).end()
-#define sz(v) (int)(v).size()
-#define pb push_back
-#define ff first
-#define ss second
-#define rep(i,a,b) for(int i=(a);i<(b);i++)
-#define per(i,a,b) for(int i=(b)-1;i>=(a);i--)
-
-// Constants
-const ll INF = 1e18;
-const int MOD = 1e9 + 7;
-const double PI = acos(-1.0);
-
-// Fast I/O
-void fast_io() {
-    ios_base::sync_with_stdio(false);
-    cin.tie(NULL);
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    int t = 1;
+    cin >> t;
+    while (t--) solve();
 }
 ```
 
----
+Compile for testing with `g++ -std=c++20 -g -O1 -Wall -Wextra -fsanitize=address,undefined -D_GLIBCXX_DEBUG`.
 
-## Modular Arithmetic
+## Modular numbers and binomials
 
-```cpp
-const ll MOD = 1e9 + 7;
+[Modular inverse](/math/foundations/modular-inverse) · [Binomial coefficients](/math/combinatorics/binomial-coefficients)
 
-ll power(ll b, ll e, ll m = MOD) {
-    ll r = 1; b %= m;
-    for (; e; e >>= 1, b = b*b%m) if (e & 1) r = r*b%m;
-    return r;
-}
-ll inv(ll a, ll m = MOD) { return power(a, m-2, m); }
-
-struct Modular {
-    ll val;
-    Modular(ll v = 0) : val((v % MOD + MOD) % MOD) {}
-    Modular operator+(Modular o) { return (val + o.val) % MOD; }
-    Modular operator-(Modular o) { return (val - o.val + MOD) % MOD; }
-    Modular operator*(Modular o) { return val * o.val % MOD; }
-    Modular operator/(Modular o) { return *this * Modular(inv(o.val)); }
+```cpp filename="mint.hpp"
+template <int P>
+struct Mod {
+    int v;
+    Mod(ll x = 0) : v(x % P) { if (v < 0) v += P; }
+    Mod& operator+=(Mod o) { if ((v += o.v - P) < 0) v += P; return *this; }
+    Mod& operator-=(Mod o) { if ((v -= o.v) < 0) v += P; return *this; }
+    Mod& operator*=(Mod o) { v = (ll)v * o.v % P; return *this; }
+    Mod& operator/=(Mod o) { return *this *= o.pow(P - 2); }          // P prime
+    friend Mod operator+(Mod a, Mod b) { return a += b; }
+    friend Mod operator-(Mod a, Mod b) { return a -= b; }
+    friend Mod operator*(Mod a, Mod b) { return a *= b; }
+    friend Mod operator/(Mod a, Mod b) { return a /= b; }
+    friend bool operator==(Mod a, Mod b) { return a.v == b.v; }
+    Mod pow(ll e) const { Mod r = 1, b = *this; for (; e; e /= 2, b *= b) if (e & 1) r *= b; return r; }
 };
+using mint = Mod<998244353>;
 
-// Precomputed factorials
-struct Comb {
-    int n; vector<ll> f, fi;
-    Comb(int n) : n(n), f(n+1), fi(n+1) {
-        f[0] = 1;
-        for (int i = 1; i <= n; i++) f[i] = f[i-1]*i%MOD;
-        fi[n] = inv(f[n]);
-        for (int i = n-1; i >= 0; i--) fi[i] = fi[i+1]*(i+1)%MOD;
+struct Binomials {                                // build O(n), query O(1)
+    vector<mint> f, inv;
+    Binomials(int n) : f(n + 1, 1), inv(n + 1) {
+        for (int i = 1; i <= n; i++) f[i] = f[i - 1] * i;
+        inv[n] = mint(1) / f[n];
+        for (int i = n; i; i--) inv[i - 1] = inv[i] * i;
     }
-    ll C(int a, int b) {
-        if (b < 0 || b > a) return 0;
-        return f[a] % MOD * fi[b] % MOD * fi[a-b] % MOD;
-    }
-    ll P(int a, int b) {
-        if (b < 0 || b > a) return 0;
-        return f[a] % MOD * fi[a-b] % MOD;
-    }
+    mint operator()(int n, int k) const { return k < 0 || k > n ? 0 : f[n] * inv[k] * inv[n - k]; }
 };
 ```
 
----
+## DSU
 
-## Fenwick Tree (BIT)
+[Explanation](/ds/dsu/classic)
 
-```cpp
-struct BIT {
-    int n; vector<ll> t;
-    BIT(int n) : n(n), t(n+1, 0) {}
-    void upd(int i, ll v) { for (; i <= n; i += i&-i) t[i] += v; }
-    ll qry(int i) { ll s = 0; for (; i > 0; i -= i&-i) s += t[i]; return s; }
-    ll qry(int l, int r) { return qry(r) - qry(l-1); }
-    // k-th element (1-indexed)
-    int kth(ll k) {
-        int pos = 0;
-        for (int pw = 1<<__lg(n); pw; pw >>= 1)
-            if (pos+pw <= n && t[pos+pw] < k) { pos += pw; k -= t[pos]; }
-        return pos + 1;
-    }
-};
-```
-
----
-
-## Segment Tree
-
-```cpp
-// Generic segment tree with lazy propagation (range add, range sum)
-struct SegTree {
-    int n; vector<ll> t, lazy;
-    SegTree(int n) : n(n), t(4*n, 0), lazy(4*n, 0) {}
-    void push(int v, int l, int r) {
-        if (!lazy[v]) return;
-        int m = (l+r)/2;
-        auto apply = [&](int u, int lo, int hi) { t[u]+=lazy[v]*(hi-lo+1); lazy[u]+=lazy[v]; };
-        apply(2*v, l, m); apply(2*v+1, m+1, r); lazy[v] = 0;
-    }
-    void upd(int v, int l, int r, int ql, int qr, ll val) {
-        if (ql>r||qr<l) return;
-        if (ql<=l&&r<=qr) { t[v]+=val*(r-l+1); lazy[v]+=val; return; }
-        push(v,l,r); int m=(l+r)/2;
-        upd(2*v,l,m,ql,qr,val); upd(2*v+1,m+1,r,ql,qr,val);
-        t[v]=t[2*v]+t[2*v+1];
-    }
-    ll qry(int v, int l, int r, int ql, int qr) {
-        if (ql>r||qr<l) return 0;
-        if (ql<=l&&r<=qr) return t[v];
-        push(v,l,r); int m=(l+r)/2;
-        return qry(2*v,l,m,ql,qr)+qry(2*v+1,m+1,r,ql,qr);
-    }
-    void upd(int l, int r, ll v) { upd(1,0,n-1,l,r,v); }
-    ll qry(int l, int r) { return qry(1,0,n-1,l,r); }
-};
-```
-
----
-
-## DSU (Union-Find)
-
-```cpp
+```cpp filename="dsu.hpp"
 struct DSU {
-    vector<int> p, sz; int comp;
-    DSU(int n) : p(n), sz(n,1), comp(n) { iota(p.begin(),p.end(),0); }
-    int find(int x) { while(p[x]!=x){p[x]=p[p[x]];x=p[x];} return x; }
-    bool unite(int x, int y) {
-        x=find(x); y=find(y); if(x==y) return false;
-        if(sz[x]<sz[y]) swap(x,y);
-        p[y]=x; sz[x]+=sz[y]; comp--; return true;
+    vector<int> p;                                // negative size at the roots
+    DSU(int n) : p(n, -1) {}
+    int find(int v) { return p[v] < 0 ? v : p[v] = find(p[v]); }
+    bool unite(int a, int b) {
+        a = find(a), b = find(b);
+        if (a == b) return false;
+        if (p[a] > p[b]) swap(a, b);
+        p[a] += p[b]; p[b] = a;
+        return true;
     }
-    bool same(int x, int y) { return find(x)==find(y); }
+    int size(int v) { return -p[find(v)]; }
 };
 ```
 
----
+## Fenwick tree
 
-## Sparse Table (O(1) RMQ)
+[Explanation](/ds/fenwick/classic-bit)
 
-```cpp
-struct SparseTable {
-    int n, LOG;
-    vector<vector<int>> t;
-    SparseTable(vector<int>& a) {
-        n = a.size(); LOG = __lg(n) + 1;
-        t.assign(LOG, vector<int>(n));
-        t[0] = a;
-        for (int j = 1; j < LOG; j++)
-            for (int i = 0; i + (1<<j) <= n; i++)
-                t[j][i] = min(t[j-1][i], t[j-1][i+(1<<(j-1))]);
-    }
-    int query(int l, int r) {
-        int k = __lg(r - l + 1);
-        return min(t[k][l], t[k][r-(1<<k)+1]);
+```cpp filename="fenwick.hpp"
+struct Fenwick {
+    vector<ll> t;
+    Fenwick(int n) : t(n + 1) {}
+    void add(int i, ll x) { for (i++; i < (int)t.size(); i += i & -i) t[i] += x; }
+    ll sum(int r) const { ll s = 0; for (; r; r -= r & -r) s += t[r]; return s; }    // [0, r)
+    ll sum(int l, int r) const { return sum(r) - sum(l); }
+    int lower_bound(ll x) const {                 // smallest i with sum(i + 1) >= x; needs values >= 0. n if none
+        int i = 0;
+        for (int k = bit_floor(t.size()); k; k /= 2)
+            if (i + k < (int)t.size() && t[i + k] < x) x -= t[i += k];
+        return i;
     }
 };
 ```
 
----
+## Segment tree
 
-## Suffix Array
+[Explanation](/ds/segment-tree/basic) · works for any associative operation
 
-```cpp
-// O(n log n) suffix array construction
-vector<int> suffix_array(string s) {
-    s += '$';
+```cpp filename="segtree.hpp"
+template <class T, class F>
+struct SegTree {                                  // SegTree st(n, identity, [](T a, T b) { return ...; });
+    int n; T e; F f; vector<T> t;
+    SegTree(int n, T e, F f) : n(bit_ceil((unsigned)max(n, 1))), e(e), f(f), t(2 * this->n, e) {}
+    void set(int i, T x) { for (t[i += n] = x; i /= 2;) t[i] = f(t[2 * i], t[2 * i + 1]); }
+    T query(int l, int r) const {                 // [l, r)
+        T a = e, b = e;
+        for (l += n, r += n; l < r; l /= 2, r /= 2) {
+            if (l & 1) a = f(a, t[l++]);
+            if (r & 1) b = f(t[--r], b);
+        }
+        return f(a, b);
+    }
+};
+```
+
+## Segment tree with range updates
+
+[Explanation](/ds/segment-tree/lazy-propagation) · here: add to a range, sum and maximum
+
+```cpp filename="lazy.hpp"
+struct LazyTree {
+    int n;
+    vector<ll> sum, mx, add;
+    LazyTree(int n) : n(n), sum(4 * n), mx(4 * n), add(4 * n) {}
+    void apply(int v, int len, ll x) { sum[v] += x * len; mx[v] += x; add[v] += x; }
+    void push(int v, int lo, int mid, int hi) {
+        apply(2 * v, mid - lo, add[v]); apply(2 * v + 1, hi - mid, add[v]); add[v] = 0;
+    }
+    void update(int l, int r, ll x) { update(1, 0, n, l, r, x); }
+    void update(int v, int lo, int hi, int l, int r, ll x) {
+        if (r <= lo || hi <= l) return;
+        if (l <= lo && hi <= r) return apply(v, hi - lo, x);
+        int mid = (lo + hi) / 2;
+        push(v, lo, mid, hi);
+        update(2 * v, lo, mid, l, r, x); update(2 * v + 1, mid, hi, l, r, x);
+        sum[v] = sum[2 * v] + sum[2 * v + 1]; mx[v] = max(mx[2 * v], mx[2 * v + 1]);
+    }
+    pair<ll, ll> query(int l, int r) { return query(1, 0, n, l, r); } // {sum, max}
+    pair<ll, ll> query(int v, int lo, int hi, int l, int r) {
+        if (r <= lo || hi <= l) return {0, LLONG_MIN};
+        if (l <= lo && hi <= r) return {sum[v], mx[v]};
+        int mid = (lo + hi) / 2;
+        push(v, lo, mid, hi);
+        auto a = query(2 * v, lo, mid, l, r), b = query(2 * v + 1, mid, hi, l, r);
+        return {a.first + b.first, max(a.second, b.second)};
+    }
+};
+```
+
+## Sparse table
+
+[Explanation](/ds/sparse/sparse-table)
+
+```cpp filename="sparse.hpp"
+struct SparseMin {                                // build O(n log n), query O(1)
+    vector<vector<ll>> t;
+    SparseMin(const vector<ll>& a) : t{a} {
+        for (int k = 1; 2 * k <= (int)a.size(); k *= 2) {
+            auto& p = t.back();
+            vector<ll> q(p.size() - k);
+            for (size_t i = 0; i < q.size(); i++) q[i] = min(p[i], p[i + k]);
+            t.push_back(q);
+        }
+    }
+    ll query(int l, int r) const { int k = __lg(r - l); return min(t[k][l], t[k][r - (1 << k)]); }    // [l, r), l < r
+};
+```
+
+## Dijkstra
+
+[Explanation](/graphs/shortest-paths-mst)
+
+```cpp filename="dijkstra.hpp"
+vector<ll> dijkstra(const vector<vector<pair<int, ll>>>& g, int s) {  // g[v] = {to, weight}; LLONG_MAX if unreachable
+    vector<ll> d(g.size(), LLONG_MAX);
+    priority_queue<pair<ll, int>, vector<pair<ll, int>>, greater<>> q;
+    q.push({d[s] = 0, s});
+    while (!q.empty()) {
+        auto [x, v] = q.top(); q.pop();
+        if (x > d[v]) continue;
+        for (auto [u, w] : g[v]) if (x + w < d[u]) q.push({d[u] = x + w, u});
+    }
+    return d;
+}
+```
+
+## Strong components
+
+[Explanation](/graphs/connectivity)
+
+```cpp filename="scc.hpp"
+// comp[v] in topological order: an edge u -> v has comp[u] <= comp[v]. O(n + m).
+pair<int, vector<int>> strong_components(const vector<vector<int>>& g) {
+    int n = g.size(), timer = 0, k = 0;
+    vector<int> low(n), comp(n, -1), st;
+    auto dfs = [&](auto&& self, int v) -> int {
+        int me = low[v] = ++timer;
+        st.push_back(v);
+        for (int u : g[v]) if (comp[u] < 0) low[v] = min(low[v], low[u] ? low[u] : self(self, u));
+        if (low[v] == me) {
+            for (int u = -1; u != v; st.pop_back()) comp[u = st.back()] = k;
+            k++;
+        }
+        return low[v];
+    };
+    for (int v = 0; v < n; v++) if (!low[v]) dfs(dfs, v);
+    for (int& c : comp) c = k - 1 - c;
+    return {k, comp};
+}
+```
+
+## LCA
+
+[Explanation](/graphs/trees)
+
+```cpp filename="lca.hpp"
+struct LCA {                                      // build O(n log n), query O(log n)
+    vector<int> dep;
+    vector<vector<int>> up;
+    LCA(const vector<vector<int>>& g, int root = 0) : dep(g.size()), up(__lg(g.size()) + 1, vector<int>(g.size(), root)) {
+        vector<int> q{root};
+        for (size_t i = 0; i < q.size(); i++)
+            for (int u : g[q[i]]) if (u != up[0][q[i]]) { up[0][u] = q[i]; dep[u] = dep[q[i]] + 1; q.push_back(u); }
+        for (size_t k = 1; k < up.size(); k++)
+            for (size_t v = 0; v < g.size(); v++) up[k][v] = up[k - 1][up[k - 1][v]];
+    }
+    int lift(int v, int d) const { for (int k = 0; d; k++, d /= 2) if (d & 1) v = up[k][v]; return v; }
+    int lca(int a, int b) const {
+        if (dep[a] < dep[b]) swap(a, b);
+        a = lift(a, dep[a] - dep[b]);
+        if (a == b) return a;
+        for (int k = (int)up.size() - 1; k >= 0; k--) if (up[k][a] != up[k][b]) a = up[k][a], b = up[k][b];
+        return up[0][a];
+    }
+    int dist(int a, int b) const { return dep[a] + dep[b] - 2 * dep[lca(a, b)]; }
+};
+```
+
+## Maximum flow
+
+[Explanation](/graphs/flows-matchings)
+
+```cpp filename="dinic.hpp"
+struct Dinic {
+    struct Edge { int to; ll cap; };
+    vector<Edge> e;                               // e[i ^ 1] is the reverse edge of e[i]
+    vector<vector<int>> g;
+    vector<int> lvl, it;
+    Dinic(int n) : g(n) {}
+    void add(int u, int v, ll c, ll back = 0) {
+        g[u].push_back(e.size()); e.push_back({v, c});
+        g[v].push_back(e.size()); e.push_back({u, back});
+    }
+    ll push(int v, int t, ll f) {
+        if (v == t || !f) return f;
+        for (int& i = it[v]; i < (int)g[v].size(); i++) {
+            int id = g[v][i], u = e[id].to;
+            if (lvl[u] != lvl[v] + 1) continue;
+            if (ll d = push(u, t, min(f, e[id].cap))) { e[id].cap -= d; e[id ^ 1].cap += d; return d; }
+        }
+        return 0;
+    }
+    ll max_flow(int s, int t) {
+        ll flow = 0;
+        while (true) {
+            lvl.assign(g.size(), -1);
+            vector<int> q{s};
+            lvl[s] = 0;
+            for (size_t i = 0; i < q.size(); i++)
+                for (int id : g[q[i]]) if (e[id].cap && lvl[e[id].to] < 0) { lvl[e[id].to] = lvl[q[i]] + 1; q.push_back(e[id].to); }
+            if (lvl[t] < 0) return flow;          // now lvl[v] >= 0 marks the source side of a minimum cut
+            it.assign(g.size(), 0);
+            while (ll f = push(s, t, LLONG_MAX)) flow += f;
+        }
+    }
+};
+```
+
+## Strings
+
+[Z and prefix function](/ds/strings/prefix-z) · [Hashing](/ds/strings/rolling-hash) · [Suffix array](/ds/strings/suffix-array)
+
+```cpp filename="strings.hpp"
+vector<int> z_function(const string& s) {         // z[i]: length of the common prefix of s and s[i..]. z[0] = n
     int n = s.size();
-    vector<int> sa(n), rank_(n), tmp(n);
-    iota(sa.begin(), sa.end(), 0);
-    for (int i = 0; i < n; i++) rank_[i] = s[i];
-    for (int k = 1; k < n; k <<= 1) {
-        auto cmp = [&](int a, int b) {
-            if (rank_[a] != rank_[b]) return rank_[a] < rank_[b];
-            int ra = a+k < n ? rank_[a+k] : -1;
-            int rb = b+k < n ? rank_[b+k] : -1;
-            return ra < rb;
-        };
-        sort(sa.begin(), sa.end(), cmp);
-        tmp[sa[0]] = 0;
-        for (int i = 1; i < n; i++)
-            tmp[sa[i]] = tmp[sa[i-1]] + (cmp(sa[i-1], sa[i]) ? 1 : 0);
-        rank_ = tmp;
-    }
-    return {sa.begin()+1, sa.end()};  // exclude '$'
-}
-```
-
----
-
-## FFT
-
-```cpp
-#include <complex>
-typedef complex<double> cd;
-const double PI = acos(-1.0);
-
-void fft(vector<cd>& a, bool inv) {
-    int n = a.size();
-    for (int i=1,j=0;i<n;i++) {
-        int b=n>>1; for(;j&b;b>>=1)j^=b; j^=b;
-        if(i<j) swap(a[i],a[j]);
-    }
-    for (int len=2;len<=n;len<<=1) {
-        double ang=2*PI/len*(inv?-1:1);
-        cd wl(cos(ang),sin(ang));
-        for(int i=0;i<n;i+=len){
-            cd w(1);
-            for(int j=0;j<len/2;j++){
-                cd u=a[i+j],v=a[i+j+len/2]*w;
-                a[i+j]=u+v; a[i+j+len/2]=u-v; w*=wl;
-            }
-        }
-    }
-    if(inv) for(auto& x:a) x/=n;
-}
-
-vector<ll> multiply(vector<ll>& a, vector<ll>& b) {
-    vector<cd> fa(all(a)), fb(all(b));
-    int n=1; while(n<sz(a)+sz(b)) n<<=1;
-    fa.resize(n); fb.resize(n);
-    fft(fa,0); fft(fb,0);
-    for(int i=0;i<n;i++) fa[i]*=fb[i];
-    fft(fa,1);
-    vector<ll> c(n);
-    for(int i=0;i<n;i++) c[i]=llround(fa[i].real());
-    return c;
-}
-```
-
----
-
-## NTT (Number Theoretic Transform)
-
-```cpp
-const ll MOD_NTT = 998244353, g_NTT = 3;
-
-void ntt(vector<ll>& a, bool inv) {
-    int n = a.size();
-    for (int i=1,j=0;i<n;i++){
-        int b=n>>1; for(;j&b;b>>=1)j^=b; j^=b;
-        if(i<j) swap(a[i],a[j]);
-    }
-    for (int len=2;len<=n;len<<=1) {
-        ll w = inv ? power(g_NTT,(MOD_NTT-1)-(MOD_NTT-1)/len,MOD_NTT)
-                   : power(g_NTT,(MOD_NTT-1)/len,MOD_NTT);
-        for(int i=0;i<n;i+=len){
-            ll wn=1;
-            for(int j=0;j<len/2;j++){
-                ll u=a[i+j], v=a[i+j+len/2]*wn%MOD_NTT;
-                a[i+j]=(u+v)%MOD_NTT; a[i+j+len/2]=(u-v+MOD_NTT)%MOD_NTT;
-                wn=wn*w%MOD_NTT;
-            }
-        }
-    }
-    if(inv){ll ni=power(n,MOD_NTT-2,MOD_NTT); for(auto& x:a) x=x*ni%MOD_NTT;}
-}
-```
-
----
-
-## Heavy-Light Decomposition
-
-```cpp
-struct HLD {
-    int n, timer=0;
-    vector<int> par, dep, sz, heavy, head, pos;
-    vector<vector<int>>& adj;
-    
-    HLD(int n, vector<vector<int>>& adj) : n(n), adj(adj),
-        par(n), dep(n), sz(n), heavy(n,-1), head(n), pos(n) {}
-    
-    int dfs(int v, int p, int d) {
-        par[v]=p; dep[v]=d; sz[v]=1; int mx=0;
-        for(int u:adj[v]) if(u!=p) {
-            sz[v]+=dfs(u,v,d+1);
-            if(sz[u]>mx){mx=sz[u];heavy[v]=u;}
-        }
-        return sz[v];
-    }
-    void decompose(int v, int h) {
-        head[v]=h; pos[v]=timer++;
-        if(heavy[v]!=-1) decompose(heavy[v],h);
-        for(int u:adj[v]) if(u!=par[v]&&u!=heavy[v]) decompose(u,u);
-    }
-    void build() { dfs(0,-1,0); decompose(0,0); }
-    
-    // Query path [u,v] with seg tree
-    ll path_query(int u, int v, SegTree& seg) {
-        ll res=0;
-        while(head[u]!=head[v]){
-            if(dep[head[u]]<dep[head[v]]) swap(u,v);
-            res+=seg.qry(pos[head[u]],pos[u]);
-            u=par[head[u]];
-        }
-        if(dep[u]>dep[v]) swap(u,v);
-        return res+seg.qry(pos[u],pos[v]);
-    }
-};
-```
-
----
-
-## Graph Templates
-
-```cpp
-// Dijkstra
-vector<ll> dijkstra(int src, vector<vector<pii>>& adj, int n) {
-    vector<ll> dist(n, INF);
-    priority_queue<pll, vector<pll>, greater<>> pq;
-    dist[src] = 0; pq.push({0, src});
-    while (!pq.empty()) {
-        auto [d, u] = pq.top(); pq.pop();
-        if (d > dist[u]) continue;
-        for (auto [w, v] : adj[u])
-            if (dist[u] + w < dist[v]) {
-                dist[v] = dist[u] + w;
-                pq.push({dist[v], v});
-            }
-    }
-    return dist;
-}
-
-// Kruskal MST
-ll kruskal(int n, vector<tuple<ll,int,int>>& edges) {
-    sort(all(edges));
-    DSU dsu(n);
-    ll cost = 0;
-    for (auto [w, u, v] : edges)
-        if (dsu.unite(u, v)) cost += w;
-    return cost;
-}
-```
-
----
-
-## String Templates
-
-```cpp
-// Z-function
-vector<int> z_function(string& s) {
-    int n = s.size();
-    vector<int> z(n, 0);
-    z[0] = n;
-    for (int i=1, l=0, r=0; i<n; i++) {
-        if (i < r) z[i] = min(r-i, z[i-l]);
-        while (i+z[i] < n && s[z[i]] == s[i+z[i]]) z[i]++;
-        if (i+z[i] > r) l=i, r=i+z[i];
+    vector<int> z(n, n);
+    for (int i = 1, l = 0, r = 0; i < n; i++) {
+        z[i] = i < r ? min(r - i, z[i - l]) : 0;
+        while (i + z[i] < n && s[z[i]] == s[i + z[i]]) z[i]++;
+        if (i + z[i] > r) l = i, r = i + z[i];
     }
     return z;
 }
 
-// KMP failure function
-vector<int> kmp(string& s) {
+vector<int> suffix_array(const string& s) {       // O(n log^2 n)
     int n = s.size();
-    vector<int> pi(n, 0);
-    for (int i=1; i<n; i++) {
-        int j = pi[i-1];
-        while (j && s[i] != s[j]) j = pi[j-1];
-        if (s[i] == s[j]) j++;
-        pi[i] = j;
+    vector<int> sa(n), rk(s.begin(), s.end()), tmp(n);
+    iota(sa.begin(), sa.end(), 0);
+    for (int k = 1;; k *= 2) {
+        auto key = [&](int i) { return pair(rk[i], i + k < n ? rk[i + k] : -1); };
+        sort(sa.begin(), sa.end(), [&](int a, int b) { return key(a) < key(b); });
+        if (n) tmp[sa[0]] = 0;
+        for (int i = 1; i < n; i++) tmp[sa[i]] = tmp[sa[i - 1]] + (key(sa[i - 1]) < key(sa[i]));
+        rk = tmp;
+        if (!n || rk[sa[n - 1]] == n - 1) return sa;
     }
-    return pi;
 }
 
-// Polynomial hashing
-struct Hash {
-    const ll B=131, M=1e9+7;
-    vector<ll> h, pw;
-    Hash(string& s) : h(s.size()+1,0), pw(s.size()+1,1) {
-        for (int i=0;i<(int)s.size();i++){
-            h[i+1]=(h[i]*B+s[i])%M;
-            pw[i+1]=pw[i]*B%M;
-        }
-    }
-    ll get(int l, int r) { return (h[r+1]-h[l]*pw[r-l+1]%M+M*M)%M; }
+struct Hash {                                     // modulo 2^61 - 1
+    static constexpr ll M = (1LL << 61) - 1;
+    static ll mul(ll a, ll b) { __int128 c = (__int128)a * b; ll r = (ll)(c & M) + (ll)(c >> 61); return r >= M ? r - M : r; }
+    static ll base() { static const ll b = mt19937_64(chrono::steady_clock::now().time_since_epoch().count())() % (M - 1000) + 500; return b; }
+    vector<ll> h{0}, pw{1};
+    Hash(const string& s) { for (unsigned char c : s) { h.push_back((mul(h.back(), base()) + c) % M); pw.push_back(mul(pw.back(), base())); } }
+    ll get(int l, int r) const { ll x = h[r] - mul(h[l], pw[r - l]); return x < 0 ? x + M : x; }    // s[l, r)
 };
 ```
 
----
+## NTT
 
-## Matrix Exponentiation
+[Explanation](/math/polynomials/ntt) · modulus 998244353
 
-```cpp
-typedef vector<vector<ll>> Matrix;
-
-Matrix multiply(Matrix& A, Matrix& B, ll mod) {
-    int n = A.size();
-    Matrix C(n, vector<ll>(n, 0));
-    for (int i=0;i<n;i++) for (int k=0;k<n;k++) if(A[i][k])
-        for (int j=0;j<n;j++) C[i][j]=(C[i][j]+A[i][k]*B[k][j])%mod;
-    return C;
-}
-
-Matrix matpow(Matrix A, ll p, ll mod) {
-    int n = A.size();
-    Matrix R(n, vector<ll>(n, 0));
-    for (int i=0;i<n;i++) R[i][i]=1;  // identity
-    for (; p; p>>=1) {
-        if (p & 1) R = multiply(R, A, mod);
-        A = multiply(A, A, mod);
+```cpp filename="ntt.hpp"
+void ntt(vector<ll>& a, bool inverse) {
+    const ll P = 998244353;
+    auto power = [&](ll b, ll e) { ll r = 1; for (; e; e /= 2, b = b * b % P) if (e & 1) r = r * b % P; return r; };
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {
+        int bit = n / 2;
+        for (; j & bit; bit /= 2) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
     }
-    return R;
+    for (int len = 2; len <= n; len *= 2) {
+        ll w = power(inverse ? power(3, P - 2) : 3, (P - 1) / len);
+        vector<ll> ws(len / 2, 1);
+        for (int k = 1; k < len / 2; k++) ws[k] = ws[k - 1] * w % P;
+        for (int i = 0; i < n; i += len)
+            for (int k = 0; k < len / 2; k++) {
+                ll x = a[i + k], y = a[i + k + len / 2] * ws[k] % P;
+                a[i + k] = x + y < P ? x + y : x + y - P;
+                a[i + k + len / 2] = x - y < 0 ? x - y + P : x - y;
+            }
+    }
+    if (inverse) { ll ni = power(n, P - 2); for (ll& x : a) x = x * ni % P; }
+}
+vector<ll> convolve(vector<ll> a, vector<ll> b) { // values in [0, P). O(n log n)
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = bit_ceil((unsigned)need);
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % 998244353;
+    ntt(a, true);
+    a.resize(need);
+    return a;
 }
 ```
 
----
+## Matrices
 
-## XOR Basis (Linear Basis)
+[Explanation](/math/linear-algebra/matrix-exponentiation)
 
-```cpp
+```cpp filename="matrix.hpp"
+using Matrix = vector<vector<ll>>;
+Matrix mat_mul(const Matrix& a, const Matrix& b, ll p) {
+    Matrix c(a.size(), vector<ll>(b[0].size()));
+    for (size_t i = 0; i < a.size(); i++) for (size_t k = 0; k < b.size(); k++) if (a[i][k])
+        for (size_t j = 0; j < b[0].size(); j++) c[i][j] = (c[i][j] + a[i][k] * b[k][j]) % p;
+    return c;
+}
+Matrix mat_pow(Matrix a, ll e, ll p) {            // O(n^3 log e)
+    Matrix r(a.size(), vector<ll>(a.size()));
+    for (size_t i = 0; i < a.size(); i++) r[i][i] = 1 % p;
+    for (; e; e /= 2, a = mat_mul(a, a, p)) if (e & 1) r = mat_mul(r, a, p);
+    return r;
+}
+```
+
+## Xor basis
+
+[Explanation](/math/linear-algebra/xor-basis)
+
+```cpp filename="xor_basis.hpp"
 struct XorBasis {
-    ll basis[64] = {};
+    array<ll, 60> b{};
     bool insert(ll x) {
-        for (int i=63;i>=0;i--) {
-            if (!((x>>i)&1)) continue;
-            if (!basis[i]) { basis[i]=x; return true; }
-            x ^= basis[i];
-        }
-        return false;  // linearly dependent
+        for (int i = 59; i >= 0; i--) if (x >> i & 1) { if (!b[i]) { b[i] = x; return true; } x ^= b[i]; }
+        return false;                             // x was already reachable
     }
-    ll max_xor(ll x = 0) {
-        for (int i=63;i>=0;i--) x = max(x, x^basis[i]);
-        return x;
-    }
+    ll max_xor(ll x = 0) const { for (int i = 59; i >= 0; i--) x = max(x, x ^ b[i]); return x; }
 };
 ```
 
----
+## Numbers
 
-## Li Chao Tree (Convex Hull Trick)
+[Primes](/math/number-theory/primes-sieve) · [Extended Euclid](/math/foundations/gcd-lcm) · [CRT](/math/number-theory/crt) · [Miller–Rabin](/math/number-theory/miller-rabin)
 
-```cpp
-struct Line { ll m, b; ll eval(ll x) { return m*x+b; } };
-
-struct LiChao {
-    struct Node { Line line; int l=-1, r=-1; };
-    vector<Node> tree;
-    ll lo, hi;
-    LiChao(ll lo, ll hi) : lo(lo), hi(hi) { tree.push_back({{0, LLONG_MIN/2}}); }
-    void add(Line line, int v=0, ll l=-1, ll r=-1) {
-        if(l==-1){l=lo;r=hi;}
-        ll m=(l+r)/2;
-        bool left = line.eval(l) > tree[v].line.eval(l);
-        bool mid  = line.eval(m) > tree[v].line.eval(m);
-        if(mid) swap(tree[v].line, line);
-        if(l==r) return;
-        if(left != mid) {
-            if(tree[v].l==-1){tree[v].l=tree.size();tree.push_back({{0,LLONG_MIN/2}});}
-            add(line, tree[v].l, l, m);
-        } else {
-            if(tree[v].r==-1){tree[v].r=tree.size();tree.push_back({{0,LLONG_MIN/2}});}
-            add(line, tree[v].r, m+1, r);
-        }
+```cpp filename="numbers.hpp"
+vector<int> smallest_prime_factor(int n) {        // linear sieve; spf[1] = 1
+    vector<int> spf(n + 1), primes;
+    for (int i = 2; i <= n; i++) {
+        if (!spf[i]) { spf[i] = i; primes.push_back(i); }
+        for (int p : primes) { if (p > spf[i] || (ll)i * p > n) break; spf[i * p] = p; }
     }
-    ll query(ll x, int v=0, ll l=-1, ll r=-1) {
-        if(l==-1){l=lo;r=hi;}
-        ll res=tree[v].line.eval(x), m=(l+r)/2;
-        if(x<=m && tree[v].l!=-1) res=max(res,query(x,tree[v].l,l,m));
-        if(x> m && tree[v].r!=-1) res=max(res,query(x,tree[v].r,m+1,r));
-        return res;
+    if (n >= 1) spf[1] = 1;
+    return spf;
+}
+ll ext_gcd(ll a, ll b, ll& x, ll& y) {            // a x + b y = gcd(a, b), a, b >= 0
+    if (!b) { x = 1; y = 0; return a; }
+    ll g = ext_gcd(b, a % b, y, x);
+    y -= a / b * x;
+    return g;
+}
+pair<ll, ll> crt(ll a, ll m, ll b, ll n) {        // x = a mod m, x = b mod n -> {x, lcm}; {0, 0} if impossible
+    ll x, y, g = ext_gcd(m, n, x, y);
+    if ((b - a) % g) return {0, 0};
+    ll l = m / g * n, k = (ll)((__int128)((b - a) / g) * x % (n / g));
+    ll r = (ll)((a + (__int128)m * k) % l);
+    return {r < 0 ? r + l : r, l};
+}
+bool is_prime(ll n) {                             // exact below 2^63
+    if (n < 2 || n % 2 == 0) return n == 2;
+    auto power = [&](ll b, ll e) { ll r = 1; for (b %= n; e; e /= 2, b = (__int128)b * b % n) if (e & 1) r = (__int128)r * b % n; return r; };
+    int s = countr_zero((unsigned long long)(n - 1));
+    for (ll a : {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37}) {
+        if (a % n == 0) return true;
+        ll x = power(a, (n - 1) >> s);
+        if (x == 1 || x == n - 1) continue;
+        int i = 1;
+        for (; i < s && x != n - 1; i++) x = (__int128)x * x % n;
+        if (x != n - 1) return false;
     }
-};
+    return true;
+}
 ```
+
+## Geometry
+
+[Vectors](/math/geometry/vectors) · [Convex hull](/math/geometry/convex-hull)
+
+```cpp filename="geometry.hpp"
+struct Pt { ll x, y; auto operator<=>(const Pt&) const = default; };
+ll cross(Pt o, Pt a, Pt b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }   // > 0: left turn
+vector<Pt> convex_hull(vector<Pt> p) {            // counter-clockwise, no three in a line. O(n log n)
+    sort(p.begin(), p.end());
+    p.erase(unique(p.begin(), p.end()), p.end());
+    if (p.size() < 3) return p;
+    vector<Pt> h;
+    for (int round = 0; round < 2; round++) {
+        size_t start = h.size();
+        for (Pt q : p) {
+            while (h.size() >= start + 2 && cross(h[h.size() - 2], h.back(), q) <= 0) h.pop_back();
+            h.push_back(q);
+        }
+        h.pop_back();
+        reverse(p.begin(), p.end());
+    }
+    return h;
+}
+```
+
+## More
+
+Longer pieces are on their own pages: [treap](/ds/balanced-bst/treap), [HLD](/ds/graph-structures/hld), [centroid decomposition](/ds/graph-structures/centroid), [Li Chao tree](/ds/segment-tree/lichao-tree), [Aho–Corasick](/ds/trie/aho-corasick), [min cost flow](/graphs/flows-matchings), [persistent segment tree](/ds/persistence/persistent-segment-tree).

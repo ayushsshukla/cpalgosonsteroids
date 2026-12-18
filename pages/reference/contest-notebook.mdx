@@ -1,0 +1,108 @@
+---
+title: "Contest Workflow & Debugging"
+description: "What to do before, during and after a contest, and how to find a bug without guessing"
+---
+
+
+# Contest Workflow & Debugging
+
+Much of a contest result does not depend on algorithms. It depends on reading carefully, testing, and not panicking.
+
+## During the contest
+
+1. **Read the statement twice.** Note the limits. Work through the samples *by hand*.
+2. **Say the problem in one sentence.** If you cannot, you have not understood it yet.
+3. **Find any correct solution,** no matter how slow. It often shows the way to the fast one.
+4. **Estimate the running time** with the [limits table](/reference/cheat-sheets).
+5. **Try to break your idea** for two minutes before you write any code. Use tiny cases: $n = 1$, all equal, sorted, reversed.
+6. **Write it.** Then read it once from top to bottom before you run it.
+7. **Test** the samples, then the edge cases.
+
+**Stuck for 20 minutes?** Try in turn: a smaller version of the problem; brute force and a look at the answers; the opposite question; sorting by something; what an optimal solution must look like. Then look at another problem.
+
+## Wrong answer: a checklist
+
+1. **Overflow?** `int` times `int` is an `int`. `1 << 40` is wrong, `1LL << 40` is right.
+2. **Reset between test cases?** Arrays, counters, adjacency lists.
+3. **Array bounds?** Sizes $n$ or $n + 1$, 0-based or 1-based.
+4. **Equal elements?** `<` or `<=`.
+5. **$n = 1$? An empty range? No edges? Zero?**
+6. **Is infinity large enough?** And does infinity plus something overflow?
+7. **Negative numbers with `%`?** In C++, `-3 % 5` is `-3`.
+8. **The comparison function:** for equal elements it must return `false`. Otherwise `sort` may crash.
+9. **Output format:** `YES` or `Yes`, number of digits, indices from 1.
+10. **Have you read the problem correctly?** "Subarray" or "subsequence", "distinct", "directed".
+
+## Runtime error
+
+Compile with checks. They find most of these errors in seconds:
+
+```bash
+g++ -std=c++20 -g -O1 -Wall -Wextra -Wshadow -fsanitize=address,undefined -D_GLIBCXX_DEBUG a.cpp -o a
+```
+
+- `address` finds access outside of arrays.
+- `undefined` finds overflow of signed integers and bad shifts.
+- `_GLIBCXX_DEBUG` checks iterators, `vector` indices and comparison functions.
+
+Other causes: recursion too deep (about $10^5$ levels can be too many on some judges), or dividing by zero.
+
+## Time limit exceeded
+
+1. **Is there an endless loop?** Binary search with `lo = mid`?
+2. **Count the steps** for the largest input. Is it really $O(n \log n)$?
+3. **Copies.** Pass vectors by reference: `const vector<int>&`.
+4. **Input and output:** fast `cin`, no `endl`.
+5. **`unordered_map`:** [attacked](/ds/associative/custom-hash)?
+6. **`memset` or a new large vector in every test case?** With $10^4$ tests this costs $10^4 \times$ the size.
+
+## Stress testing
+
+This is the most useful technique on this page. Write a *slow but surely correct* solution and a generator for small random inputs. Then let the computer look for a difference.
+
+```bash
+g++ -O2 -std=c++20 sol.cpp -o sol && g++ -O2 -std=c++20 slow.cpp -o slow && g++ -O2 -std=c++20 gen.cpp -o gen
+for ((i = 1; ; i++)); do
+    ./gen $i > in
+    ./sol < in > out1
+    ./slow < in > out2
+    if ! cmp -s out1 out2; then echo "difference at test $i"; cat in; break; fi
+done
+```
+
+```cpp
+// gen.cpp: small numbers on purpose. Bugs show up with n <= 6, and then you can follow them by hand.
+#include <bits/stdc++.h>
+using namespace std;
+int main(int argc, char** argv) {
+    mt19937 rng(atoi(argv[1]));
+    auto r = [&](int a, int b) { return a + (int)(rng() % (b - a + 1)); };
+    int n = r(1, 6);
+    cout << n << '\n';
+    for (int i = 0; i < n; i++) cout << r(1, 5) << ' ';
+    cout << '\n';
+}
+```
+
+**Useful random inputs.** Small values, so that equal elements occur. Random trees: the parent of $i$ is random in $[1, i-1]$. Also test a path and a star. For long paths, choose the parent in $[\max(1, i-3), i-1]$.
+
+If no difference appears in thousands of small tests, then the cause is the size: overflow, time or memory. Run the largest input.
+
+## After the contest
+
+This is where most of the learning happens.
+
+1. **Solve the next problem,** the one you almost had. Try without help first.
+2. **Read the editorial only until you get the next idea.** Then close it and continue alone.
+3. **Write the code yourself.** Reading is not enough.
+4. **Read another person's short solution.** You will often find a neater way.
+5. **Write down one sentence:** "I should have seen … because …"
+
+Keep these sentences in a list, and read it before contests. Patterns of your own mistakes are worth more than any list of tips.
+
+## How to train
+
+- Solve problems **slightly above** your level, about 100 to 300 rating points. If you solve everything, they are too easy. If you need the editorial each time, they are too hard.
+- Think for 30 to 60 minutes before you look at the solution.
+- Mix two kinds: topic training to learn a tool, and random problems to learn *when* to use it.
+- Take part in contests regularly, and do virtual ones as well.

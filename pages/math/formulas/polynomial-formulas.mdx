@@ -1,0 +1,97 @@
+---
+title: "Polynomial & FFT Formulas"
+description: "Power series, interpolation, Newton's method, transforms and generating functions"
+---
+
+
+# Polynomial & FFT Formulas
+
+## Known power series
+
+| Series | Closed form |
+|--|--|
+| $\sum_n x^n$ | $\dfrac1{1-x}$ |
+| $\sum_n c^n x^n$ | $\dfrac1{1 - cx}$ |
+| $\sum_n \binom{n+k-1}{k-1} x^n$ | $\dfrac1{(1-x)^k}$ |
+| $\sum_n \binom kn x^n$ | $(1+x)^k$ |
+| $\sum_n n x^n$ | $\dfrac{x}{(1-x)^2}$ |
+| $\sum_n x^n / n!$ | $e^x$ |
+| $\sum_{n \ge 1} x^n / n$ | $-\ln(1-x)$ |
+| $\sum_{n \ge 1} (-1)^{n+1} x^n / n$ | $\ln(1+x)$ |
+| $\sum_n C_n x^n$ (Catalan) | $\dfrac{1 - \sqrt{1-4x}}{2x}$ |
+| $\sum_n \binom{2n}n x^n$ | $\dfrac1{\sqrt{1-4x}}$ |
+| $\sum_n F_n x^n$ (Fibonacci) | $\dfrac{x}{1 - x - x^2}$ |
+| $\sum_n p(n) x^n$ (partitions) | $\prod_{k \ge 1} \dfrac1{1 - x^k}$ |
+| $\sum_n B_n x^n / n!$ (Bell) | $e^{e^x - 1}$ |
+| $\sum_n D_n x^n / n!$ (derangements) | $\dfrac{e^{-x}}{1-x}$ |
+
+## Operations on generating functions
+
+| On sequences | Ordinary $A(x) = \sum a_n x^n$ | Exponential $A(x) = \sum a_n \frac{x^n}{n!}$ |
+|--|--|--|
+| shift $a_{n+1}$ | $(A(x) - a_0)/x$ | $A'(x)$ |
+| $n \cdot a_n$ | $x A'(x)$ | $x A'(x)$ |
+| prefix sums | $A(x)/(1-x)$ | |
+| product $AB$ | $c_n = \sum_k a_k b_{n-k}$ | $c_n = \sum_k \binom nk a_k b_{n-k}$ |
+| sequence of objects | $1/(1-A)$ | $1/(1-A)$ |
+| set of objects | Euler transform | $e^A$ |
+| connected objects | | $\ln A$ |
+
+Euler transform: $\prod_{n \ge 1} (1 - x^n)^{-a_n} = \exp\left( \sum_{k \ge 1} A(x^k)/k \right)$.
+
+## Newton's method
+
+Each step doubles the number of correct coefficients. All of these take $O(n \log n)$. See [Formal Power Series](/math/polynomials/formal-power-series).
+
+| Wanted | Step | Condition |
+|--|--|--|
+| $G = 1/F$ | $G \leftarrow G(2 - FG)$ | $f_0 \ne 0$ |
+| $G = \sqrt F$ | $G \leftarrow \frac12 (G + F/G)$ | $f_0$ is a square |
+| $G = \ln F$ | $G = \int F'/F$ | $f_0 = 1$ |
+| $G = e^F$ | $G \leftarrow G(1 - \ln G + F)$ | $f_0 = 0$ |
+| $G = F^k$ | $e^{k \ln F}$ | $f_0 = 1$ |
+
+**Without FFT, $O(n^2)$:**
+
+$$G = \frac1F:\; g_n = -\frac1{f_0} \sum_{k=1}^n f_k g_{n-k} \qquad G = e^F:\; n g_n = \sum_{k=1}^n k f_k g_{n-k} \qquad G = F^m:\; n f_0 g_n = \sum_{k=1}^n (km - n + k) f_k g_{n-k}$$
+
+## Interpolation
+
+[Lagrange](/math/polynomials/lagrange-interpolation), from $n + 1$ points: $\displaystyle f(x) = \sum_{i=0}^n y_i \prod_{j \ne i} \frac{x - x_j}{x_i - x_j}$
+
+For $x_i = i$, $0 \le i \le n$, in $O(n)$:
+
+$$f(x) = \sum_{i=0}^n y_i\, (-1)^{n-i}\, \frac{\prod_{j \ne i} (x - j)}{i!\,(n-i)!}$$
+
+## DFT
+
+With $\omega$ a primitive $n$-th root of unity:
+
+$$\hat a_k = \sum_{j=0}^{n-1} a_j\, \omega^{jk} \qquad a_j = \frac1n \sum_{k=0}^{n-1} \hat a_k\, \omega^{-jk}$$
+
+| Fact | |
+|--|--|
+| $\sum_{j=0}^{n-1} \omega^{jk} = n$ if $n \mid k$, else 0 | basis of all of this |
+| the product of transforms | is the transform of the **cyclic** convolution |
+| ordinary product of lengths $n$ and $m$ | use a size $\ge n + m - 1$ |
+| $\sum_i a_i b_{i+k}$ | reverse $a$, then multiply |
+| coefficients with $n \equiv r \pmod m$ | $\frac1m \sum_{j} \omega_m^{-jr} A(\omega_m^j)$ |
+| $jk = \binom{j+k}2 - \binom j2 - \binom k2$ | [chirp-z](/math/polynomials/chirp-z) |
+
+## Moduli for NTT
+
+| $p$ | Largest size | Root |
+|--|--|--|
+| 998244353 | $2^{23}$ | 3 |
+| 167772161 | $2^{25}$ | 3 |
+| 469762049 | $2^{26}$ | 3 |
+
+For any other modulus, use these three and combine the results with [Garner](/math/advanced-number-theory/garner).
+
+## Facts
+
+- A polynomial of degree $d$ other than zero has at most $d$ roots in a field.
+- **Vieta:** for $x^n + c_{n-1} x^{n-1} + \dots + c_0$ with roots $r_i$: $\sum r_i = -c_{n-1}$ and $\prod r_i = (-1)^n c_0$.
+- **Newton's identities** with $p_k = \sum r_i^k$ and elementary symmetric $e_k$: $k\, e_k = \sum_{i=1}^{k} (-1)^{i-1} e_{k-i}\, p_i$.
+- **Taylor shift:** $f(x + c)$ has the coefficients $b_k = \frac1{k!} \sum_{i \ge k} a_i\, i!\, \frac{c^{i-k}}{(i-k)!}$. One convolution.
+- **Lagrange inversion:** if $F(G(x)) = x$, then $[x^n] G = \frac1n [x^{n-1}] \left( \dfrac{x}{F(x)} \right)^n$.

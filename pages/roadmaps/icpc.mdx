@@ -1,0 +1,72 @@
+---
+title: "ICPC Roadmap"
+description: "Three people, one computer, five hours. How to divide topics, train as a team and prepare the notebook"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# ICPC Roadmap
+
+An ICPC contest differs from Codeforces: 10 to 13 problems, no partial points, one computer for three people, printed notes allowed. Broad knowledge counts, and so does teamwork.
+
+## What appears
+
+In regional contests you can expect roughly: two or three easy problems, four or five medium ones that need standard techniques, and the rest hard. These areas appear practically always:
+
+| Area | Must know | For the top places |
+|--|--|--|
+| Data structures | [segment tree with lazy](/ds/segment-tree/lazy-propagation), [DSU](/ds/dsu/classic) | [HLD](/ds/graph-structures/hld), [persistence](/ds/persistence), [treap](/ds/balanced-bst/treap) |
+| Graphs | [shortest paths, MST](/graphs/shortest-paths-mst), [SCC](/graphs/connectivity), [flow, matching](/graphs/flows-matchings) | min cost flow, general matching, cut modelling |
+| DP | [all base patterns](/dp), [bitmask](/dp/state-space) | [hull trick, divide and conquer](/math/optimization) |
+| Geometry | [vectors](/math/geometry/vectors), [hull](/math/geometry/convex-hull), [intersections](/math/geometry/segment-intersection), [area](/math/geometry/polygon-area) | [half-planes](/math/geometry/half-plane-intersection), [circles](/math/geometry/circles), [3D](/math/geometry/3d-geometry) |
+| Number theory | [sieve](/math/number-theory/primes-sieve), [CRT](/math/number-theory/crt), [$\varphi$](/math/number-theory/euler-phi) | [Pollard](/math/number-theory/pollard-rho), [Möbius](/math/number-theory/mobius) |
+| Counting | [binomials](/math/combinatorics/binomial-coefficients), [inclusion–exclusion](/math/combinatorics/inclusion-exclusion) | [Burnside](/math/combinatorics/burnside), [NTT](/math/polynomials/ntt) |
+| Strings | [Z, prefix function](/ds/strings/prefix-z), [hashing](/ds/strings/rolling-hash), [trie](/ds/trie/basic-trie) | [suffix array](/ds/strings/suffix-array), [Aho–Corasick](/ds/trie/aho-corasick) |
+| Games and probability | [Grundy](/math/game-theory/sprague-grundy), [expected value](/math/probability/expected-value) | systems of equations |
+
+**Geometry** is much more common here than on Codeforces. At least one person should train it seriously: [Geometry Roadmap](/roadmaps/geometry-mastery).
+
+## Dividing topics
+
+Everyone needs the first column. Divide the second:
+
+| Person | Possible focus |
+|--|--|
+| 1 | data structures, strings, long implementations |
+| 2 | mathematics, counting, games |
+| 3 | graphs, flows, geometry |
+
+For each topic, a second person should know enough to help. Otherwise one illness decides the contest.
+
+## Training phases
+
+**First: individually.** Everyone works through the [Intermediate](/roadmaps/intermediate) and [Advanced](/roadmaps/advanced) roadmaps and plays Codeforces.
+
+**Then: as a team, weekly.** One full contest of five hours, with **one** computer and the printed notebook. Old regional contests are on [Kattis](https://open.kattis.com/) and in the [Codeforces gym](https://codeforces.com/gyms). Choose sets from your own region first, as styles differ.
+
+**After each contest.** Solve everything the winning team solved. Talk for 15 minutes about where time was lost: waiting for the computer? a misread statement? three people on one problem?
+
+**Finally: the [notebook](/reference/icpc-notebook).** Finish it at least a month before, then use it in training.
+
+## Strategy in short
+
+1. Divide the problems for reading. All of them are read within 90 minutes.
+2. Easy ones first: a solved problem costs its *time*.
+3. Think on paper. The computer is for typing.
+4. Debug on printouts.
+5. Follow the scoreboard.
+6. In the last hour, all work on one problem.
+
+Details: [Building an ICPC Notebook](/reference/icpc-notebook).
+
+## Practice with the typical techniques
+
+<ProblemTable problems={[
+  { name: "Download Speed", platform: "CSES", link: "https://cses.fi/problemset/task/1694", difficulty: "—", concepts: [], why: "Flow from the notebook: how fast can you type it?", tier: "standard" },
+  { name: "Polygon Area", platform: "CSES", link: "https://cses.fi/problemset/task/2191", difficulty: "—", concepts: [], why: "Cross product.", tier: "standard" },
+  { name: "Minimum Euclidean Distance", platform: "CSES", link: "https://cses.fi/problemset/task/2194", difficulty: "—", concepts: [], why: "Geometry with sorting.", tier: "standard" },
+  { name: "Finding Patterns", platform: "CSES", link: "https://cses.fi/problemset/task/2102", difficulty: "—", concepts: [], why: "Aho\u2013Corasick or a suffix array.", tier: "standard" },
+  { name: "Counting Necklaces", platform: "CSES", link: "https://cses.fi/problemset/task/2209", difficulty: "—", concepts: [], why: "Burnside.", tier: "standard" },
+  { name: "Grundy's Game", platform: "CSES", link: "https://cses.fi/problemset/task/2207", difficulty: "—", concepts: [], why: "Values by brute force.", tier: "standard" },
+  { name: "Task Assignment", platform: "CSES", link: "https://cses.fi/problemset/task/2129", difficulty: "—", concepts: [], why: "Assignment with costs.", tier: "advanced" }
+]} />

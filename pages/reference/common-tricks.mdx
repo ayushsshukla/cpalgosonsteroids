@@ -1,0 +1,154 @@
+---
+title: "Common Tricks"
+description: "Small ideas that turn up again and again. Each one with an example"
+---
+
+
+# Common Tricks
+
+Each trick is explained in a few sentences. Follow the link for details.
+
+## Changing the question
+
+**Binary search on the answer.** "What is the smallest $x$ such that …?" is often hard, while "is $x$ enough?" is easy. If a larger $x$ never makes it worse, use binary search.
+
+```cpp filename="first_true.hpp"
+// Smallest x in [lo, hi] with ok(x); returns hi + 1 if there is none. ok must go from false to true once.
+template <class F>
+ll first_true(ll lo, ll hi, F ok) {
+    hi++;
+    while (lo < hi) {
+        ll mid = lo + (hi - lo) / 2;
+        if (ok(mid)) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+```
+
+**Count the opposite.** "At least one …" is everything minus "none".
+
+**Exactly $k$ = at most $k$ − at most $k-1$.** "At most $k$ different values" works with two pointers. "Exactly $k$" does not.
+
+**Sum over contributions.** Do not go through all subarrays and compute a value for each. Go through the *elements* and ask in how many subarrays each one counts. The sum of all subarray sums is $\sum a_i \cdot i \cdot (n - i + 1)$.
+
+**Read backwards.** Deletions become insertions. Then a [DSU](/ds/dsu/classic) is enough.
+
+**Answer queries offline.** Sort them by right end, and move through the array once. See [range queries](/ds/range-queries).
+
+**Fix one, find the others.** In a triple $(i, j, k)$, fix the *middle* one.
+
+**Transform the condition.** $a_j - a_i = j - i$ becomes $a_j - j = a_i - i$: now each side depends on one index, and a map is enough.
+
+## Arrays
+
+**Differences.** "Add $x$ to a range", many times, then read all: [difference array](/ds/basic/prefix-difference).
+
+**Two pointers.** If the right end only moves forward when the left one does, then all windows take $O(n)$ in total.
+
+```cpp filename="two_pointers.hpp"
+// Number of subarrays with sum <= s. Values >= 0. O(n).
+ll count_subarrays(const vector<ll>& a, ll s) {
+    ll sum = 0, count = 0;
+    for (size_t l = 0, r = 0; r < a.size(); r++) {
+        sum += a[r];
+        while (sum > s && l <= r) sum -= a[l++];
+        count += r - l + 1;
+    }
+    return count;
+}
+```
+
+**Nearest smaller element.** [Monotone stack](/ds/basic/stacks), $O(n)$. Solves "for each element, in which range is it the minimum?"
+
+**Compress coordinates.** If only the order matters, replace values by their [ranks](/ds/foundations/coordinate-compression).
+
+**Double a circular array.** Write it twice and look at windows of length $n$.
+
+**Median.** To find the largest possible median, use binary search on $x$. Replace $a_i$ by $+1$ if $a_i \ge x$, else $-1$. The median is at least $x$ if the sum is positive.
+
+**Absolute values.** $|x| + |y| = \max(x+y,\, x-y,\, -x+y,\, -x-y)$. For the largest Manhattan distance, look at $x + y$ and $x - y$ separately.
+
+## Numbers
+
+**Only $2\sqrt n$ different values of $\lfloor n/i \rfloor$.** [Group](/math/foundations/floor-ceil) equal ones.
+
+**Loop over multiples.** `for d: for m = d, 2d, 3d, …` costs only $O(n \log n)$.
+
+**Ceiling.** For positive integers, $\lceil a/b \rceil$ is `(a + b - 1) / b`.
+
+**Sum ≤ $S$ means few different values.** If numbers add up to $S$, there are at most $\sqrt{2S}$ different ones.
+
+**A gcd changes rarely.** Going through prefixes, the gcd changes at most $\log_2 A$ times, as it at least halves. The same holds for "and" and "or": at most one change per bit.
+
+**Parity.** If nothing else comes to mind, look at values modulo 2. Colour a grid like a chessboard.
+
+## Counting and randomness
+
+**Random hash of a set.** Give each value a random 64-bit number. The xor of a set is its fingerprint. This answers "do these two ranges contain the same set?" See [hashing](/math/probability/hashing-probability).
+
+**Random choice.** If at least half of all elements are good, then 30 random picks find a good one almost surely.
+
+**Pigeonhole.** Among $n$ integers there is always a non-empty group whose sum is divisible by $n$. Look at prefix sums.
+
+## Graphs and trees
+
+**Extra nodes.** "Everyone in group $G$ can reach each other for cost 1": one new node per group, in place of $|G|^2$ edges.
+
+**Layers.** "You may use one free ticket": take the graph twice. Using the ticket goes from layer 0 to layer 1.
+
+**Multi-source BFS.** "Distance to the nearest …": put all sources into the queue at the start.
+
+**Subtree = range.** With [Euler tour](/ds/graph-structures/hld) numbers, a subtree is a range of an array.
+
+**Small to large.** When merging sets, always move the elements of the *smaller* one. Each element moves at most $\log_2 n$ times. See [DSU on trees](/ds/dsu/dsu-on-trees).
+
+**Diameter.** The node farthest from any node $v$ is an end of the diameter.
+
+## DP
+
+**Swap value and state.** If the capacity is $10^9$ but the total value is at most $10^5$, compute "least weight for value $v$".
+
+**Only the last row.** If $dp[i]$ depends on $dp[i-1]$ only, keep two rows.
+
+**Order the items first.** If there is a best order by an exchange argument, sort by it, then use a knapsack.
+
+**Look for convexity** when it is too slow: [Optimization Techniques](/math/optimization).
+
+## C++
+
+```cpp filename="cpp_tricks.hpp"
+// Sort indices by value.
+vector<int> order_by_value(const vector<ll>& a) {
+    vector<int> id(a.size());
+    iota(id.begin(), id.end(), 0);
+    stable_sort(id.begin(), id.end(), [&](int x, int y) { return a[x] < a[y]; });
+    return id;
+}
+
+// Ranks 0..k-1 of the values.
+vector<int> compress(const vector<ll>& a) {
+    vector<ll> v = a;
+    sort(v.begin(), v.end());
+    v.erase(unique(v.begin(), v.end()), v.end());
+    vector<int> r;
+    for (ll x : a) r.push_back(lower_bound(v.begin(), v.end(), x) - v.begin());
+    return r;
+}
+
+// A random generator that cannot be predicted by hackers.
+inline mt19937_64 rng(chrono::steady_clock::now().time_since_epoch().count());
+inline ll random_in(ll l, ll r) { return uniform_int_distribution<ll>(l, r)(rng); }
+
+// A recursive lambda without std::function.
+inline ll sum_to(ll n) {
+    auto f = [](auto&& self, ll k) -> ll { return k ? k + self(self, k - 1) : 0; };
+    return f(f, n);
+}
+```
+
+- `ios::sync_with_stdio(false); cin.tie(nullptr);` makes input several times faster. Do not mix with `scanf` afterwards.
+- Write `'\n'`, not `endl`.
+- `__lg(x)` is $\lfloor \log_2 x \rfloor$ for $x \gt 0$.
+- `nth_element` finds the $k$-th smallest in $O(n)$ on average.
+- `next_permutation` starts from the **sorted** order.
+- For floor division of negative numbers see [Floor & Ceil](/math/foundations/floor-ceil).

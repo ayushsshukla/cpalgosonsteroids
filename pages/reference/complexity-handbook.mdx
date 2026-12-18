@@ -1,164 +1,129 @@
 ---
-title: Complexity Handbook
-description: Time and space complexity for every algorithm and data structure in CP
+title: "Complexity Handbook"
+description: "Running time and memory of the algorithms on this site, in one place"
 ---
+
 
 # Complexity Handbook
 
-Complete complexity reference. Every algorithm, every data structure.
+"Amortized" means: on average over a long row of operations. "Expected" means: on average over random choices. $A$ stands for the size of the alphabet.
 
----
+## Containers of the C++ library
 
-## Data Structures
+| Container | Find | Insert | Delete | Remark |
+|--|--|--|--|--|
+| `vector` | $O(1)$ by index, $O(n)$ by value | $O(1)$ amortized at the end | $O(1)$ at the end | $O(n)$ in the middle |
+| `deque` | $O(1)$ by index | $O(1)$ at both ends | $O(1)$ at both ends | |
+| `priority_queue` | $O(1)$ for the top | $O(\log n)$ | $O(\log n)$ for the top | build in $O(n)$ |
+| `set`, `map` | $O(\log n)$ | $O(\log n)$ | $O(\log n)$ | sorted; neighbours in $O(1)$ amortized |
+| `unordered_map` | $O(1)$ expected | $O(1)$ expected | $O(1)$ expected | $O(n)$ if [attacked](/ds/associative/custom-hash) |
+| [order statistics tree](/ds/associative/policy-based) | $O(\log n)$ | $O(\log n)$ | $O(\log n)$ | rank and $k$-th |
 
-### Basic Structures
+## Ranges
 
-| Structure | Access | Search | Insert | Delete | Space |
-|-----------|--------|--------|--------|--------|-------|
-| Array | O(1) | O(n) | O(n) | O(n) | O(n) |
-| Dynamic array (vector) | O(1) | O(n) | O(1) amort | O(n) | O(n) |
-| Linked list | O(n) | O(n) | O(1) | O(1) | O(n) |
-| Stack | O(n) | O(n) | O(1) | O(1) | O(n) |
-| Queue | O(n) | O(n) | O(1) | O(1) | O(n) |
-| Deque | O(1) | O(n) | O(1) amort | O(1) amort | O(n) |
+| Structure | Build | Query | Update | Memory |
+|--|--|--|--|--|
+| [prefix sums](/ds/basic/prefix-difference) | $O(n)$ | $O(1)$ | $O(n)$ | $O(n)$ |
+| [sparse table](/ds/sparse/sparse-table) | $O(n \log n)$ | $O(1)$ | – | $O(n \log n)$ |
+| [Fenwick tree](/ds/fenwick/classic-bit) | $O(n)$ | $O(\log n)$ | $O(\log n)$ | $O(n)$ |
+| [segment tree](/ds/segment-tree/basic) | $O(n)$ | $O(\log n)$ | $O(\log n)$, [ranges too](/ds/segment-tree/lazy-propagation) | $O(n)$ |
+| [segment tree beats](/ds/segment-tree/segment-tree-beats) | $O(n)$ | $O(\log n)$ | $O(\log n)$ amortized for chmin; $O(\log^2 n)$ with range add | $O(n)$ |
+| [merge sort tree](/ds/segment-tree/merge-sort-tree) | $O(n \log n)$ | $O(\log^2 n)$ | – | $O(n \log n)$ |
+| [persistent segment tree](/ds/persistence/persistent-segment-tree) | $O(n \log n)$ | $O(\log n)$ | $O(\log n)$ per version | $O(n \log n)$ |
+| [blocks](/ds/sqrt/sqrt-decomposition) | $O(n)$ | $O(\sqrt n)$ | $O(1)$ to $O(\sqrt n)$ | $O(n)$ |
+| [Mo](/ds/sqrt/mos-algorithm) | – | $O(n \sqrt q)$ in total | [with updates](/ds/sqrt/mos-updates) $O(n^{5/3})$ | $O(n)$ |
 
-### Associative Structures
+## Other structures
 
-| Structure | Insert | Delete | Search | Successor | Space |
-|-----------|--------|--------|--------|-----------|-------|
-| Hash map | O(1) avg | O(1) avg | O(1) avg | O(n) | O(n) |
-| Balanced BST (RB/AVL) | O(log n) | O(log n) | O(log n) | O(log n) | O(n) |
-| Treap | O(log n) exp | O(log n) exp | O(log n) exp | O(log n) exp | O(n) |
-| Skip list | O(log n) exp | O(log n) exp | O(log n) exp | O(log n) exp | O(n log n) |
+| Structure | Cost per operation |
+|--|--|
+| [DSU](/ds/dsu/classic) | $O(\alpha(n))$ amortized |
+| [DSU with undo](/ds/dsu/rollback-dsu) | $O(\log n)$ |
+| [treap](/ds/balanced-bst/treap) | $O(\log n)$ expected |
+| [splay tree](/ds/balanced-bst/splay), [link-cut tree](/ds/graph-structures/link-cut-tree) | $O(\log n)$ amortized |
+| [AVL tree](/ds/balanced-bst/avl) | $O(\log n)$ |
+| [binary heap](/ds/heap/binary-heap) | $O(\log n)$ |
+| [Li Chao tree](/ds/segment-tree/lichao-tree) | line $O(\log C)$, segment $O(\log^2 C)$ |
+| [van Emde Boas tree](/ds/advanced/van-emde-boas) | $O(\log \log U)$ |
 
-### Range Query Structures
+## Graphs
 
-| Structure | Build | Point Update | Range Query | Range Update | Space |
-|-----------|-------|--------------|-------------|--------------|-------|
-| Prefix sum | O(n) | O(n) rebuild | O(1) | O(n) rebuild | O(n) |
-| Fenwick tree | O(n) | O(log n) | O(log n) | O(log n)* | O(n) |
-| Segment tree | O(n) | O(log n) | O(log n) | O(n log n)† | O(n) |
-| Seg tree + lazy | O(n) | O(log n) | O(log n) | O(log n) | O(n) |
-| Sparse table | O(n log n) | — | O(1)‡ | — | O(n log n) |
-| Sqrt decomp | O(n) | O(1) | O(√n) | O(√n) | O(n) |
+| Task | Algorithm | Time |
+|--|--|--|
+| visit everything | [BFS, DFS](/graphs/connectivity) | $O(n + m)$ |
+| strong components, bridges, 2-SAT | [DFS](/graphs/connectivity) | $O(n + m)$ |
+| shortest paths | [Dijkstra](/graphs/shortest-paths-mst) | $O(m \log n)$ |
+| with negative edges | [Bellman–Ford](/graphs/shortest-paths-mst) | $O(nm)$ |
+| all pairs | [Floyd–Warshall](/graphs/shortest-paths-mst) | $O(n^3)$ |
+| spanning tree | [Kruskal](/graphs/shortest-paths-mst) | $O(m \log m)$ |
+| directed spanning tree | [Edmonds](/graphs/shortest-paths-mst) | $O(nm)$, or $O(m \log n)$ |
+| maximum flow | [Dinic](/graphs/flows-matchings) | $O(n^2 m)$; with unit edges $O(m \sqrt m)$ |
+| bipartite matching | [Hopcroft–Karp](/graphs/flows-matchings) | $O(m \sqrt n)$ |
+| assignment | [Hungarian algorithm](/graphs/flows-matchings) | $O(n^3)$ |
+| minimum cost flow $F$ | [successive shortest paths](/graphs/flows-matchings) | $O(F \, m \log n)$ |
+| matching in any graph | [Blossom](/graphs/flows-matchings) | $O(n^3)$ |
+| LCA | [binary lifting](/graphs/trees) | $O(n \log n)$, then $O(\log n)$ |
+| path queries on trees | [HLD](/ds/graph-structures/hld) | $O(\log^2 n)$ |
 
-*With difference array trick. †Without lazy. ‡Idempotent only.
+## Strings
 
-### Tree Structures
+| Task | Algorithm | Time |
+|--|--|--|
+| find a word | [prefix function, Z](/ds/strings/prefix-z) | $O(n + m)$ |
+| compare substrings | [hashing](/ds/strings/rolling-hash) | $O(n)$, then $O(1)$ |
+| find many words | [Aho–Corasick](/ds/trie/aho-corasick) | $O(\text{total} \cdot A + n + \text{hits})$ |
+| palindromes | [Manacher](/ds/strings/manacher) | $O(n)$ |
+| suffix array | [doubling](/ds/strings/suffix-array) | $O(n \log n)$ |
+| LCP array | [Kasai](/ds/strings/lcp-array) | $O(n)$ |
+| suffix automaton | [online](/ds/strings/suffix-automaton) | $O(n \cdot A)$ or $O(n \log A)$ |
 
-| Structure | Build | Path Query | Subtree Query | Update | Space |
-|-----------|-------|------------|---------------|--------|-------|
-| Euler tour | O(n) | — | O(1) | O(log n) | O(n) |
-| Binary lifting (LCA) | O(n log n) | O(log n) | — | — | O(n log n) |
-| HLD + seg tree | O(n) | O(log² n) | O(log n) | O(log² n) | O(n) |
-| Centroid decomp | O(n log n) | O(log² n) | — | — | O(n log n) |
-| Link-cut tree | O(n) | O(log n) amort | O(log n) | O(log n) | O(n) |
+## Numbers
 
-### Advanced Structures
+| Task | Algorithm | Time |
+|--|--|--|
+| gcd | [Euclid](/math/foundations/gcd-lcm) | $O(\log n)$ |
+| power | [squaring](/math/foundations/fast-exponentiation) | $O(\log n)$ |
+| all primes up to $n$ | [sieve](/math/number-theory/primes-sieve) | $O(n \log \log n)$ or $O(n)$ |
+| is $n$ prime? ($n \lt 2^{64}$) | [Miller–Rabin](/math/number-theory/miller-rabin) | $O(\log n)$ multiplications |
+| factorise | [trial division](/math/number-theory/prime-factorization) | $O(\sqrt n)$ |
+| factorise up to $10^{18}$ | [Pollard's rho](/math/number-theory/pollard-rho) | $O(n^{1/4})$ expected |
+| discrete logarithm | [baby steps, giant steps](/math/number-theory/discrete-log) | $O(\sqrt p)$ |
+| number of primes up to $n$ | [Min_25 style](/math/advanced-number-theory/min25-sieve) | $O(n^{3/4} / \log n)$ |
 
-| Structure | Insert | Delete | Query | Space |
-|-----------|--------|--------|-------|-------|
-| Persistent seg tree | O(log n) | — | O(log n) | O(n log n) |
-| Wavelet tree | O(n log n) build | — | O(log n) | O(n log n) |
-| Suffix array | O(n log n) | — | O(m log n) | O(n) |
-| Suffix automaton | O(n) | — | O(m) | O(n) |
-| Van Emde Boas | O(log log U) | O(log log U) | O(log log U) | O(U) |
+## Algebra
 
----
+| Task | Algorithm | Time |
+|--|--|--|
+| linear system, determinant | [elimination](/math/linear-algebra/gaussian-elimination) | $O(n^3)$ |
+| the same with bits | [bitsets](/math/linear-algebra/gf2) | $O(n^3 / 64)$ |
+| product of polynomials | [FFT](/math/polynomials/fft), [NTT](/math/polynomials/ntt) | $O(n \log n)$ |
+| inverse, logarithm, exponential | [Newton](/math/polynomials/formal-power-series) | $O(n \log n)$ |
+| values at $n$ points | [multipoint evaluation](/math/polynomials/multipoint-eval) | $O(n \log^2 n)$ |
+| convolution for and, or, xor | [transforms](/math/polynomials/or-and-xor-conv) | $O(2^k k)$ |
+| subset convolution | [by size](/math/polynomials/subset-convolution) | $O(2^k k^2)$ |
+| $n$-th term of order $k$ | [polynomials](/math/sequences/characteristic-polynomial) | $O(k^2 \log n)$ |
 
-## Sorting Algorithms
+## Geometry
 
-| Algorithm | Best | Average | Worst | Space | Stable |
-|-----------|------|---------|-------|-------|--------|
-| Bubble sort | O(n) | O(n²) | O(n²) | O(1) | Yes |
-| Insertion sort | O(n) | O(n²) | O(n²) | O(1) | Yes |
-| Merge sort | O(n log n) | O(n log n) | O(n log n) | O(n) | Yes |
-| Quicksort | O(n log n) | O(n log n) | O(n²) | O(log n) | No |
-| Heapsort | O(n log n) | O(n log n) | O(n log n) | O(1) | No |
-| Radix sort | O(n·d) | O(n·d) | O(n·d) | O(n+k) | Yes |
-| Counting sort | O(n+k) | O(n+k) | O(n+k) | O(k) | Yes |
+| Task | Time |
+|--|--|
+| [convex hull](/math/geometry/convex-hull) | $O(n \log n)$ |
+| [closest pair](/math/geometry/closest-pair) | $O(n \log n)$ |
+| [farthest pair](/math/geometry/rotating-calipers) | $O(n)$ after the hull |
+| [half-plane intersection](/math/geometry/half-plane-intersection) | $O(n \log n)$ |
+| [Minkowski sum](/math/geometry/minkowski-sum) of convex polygons | $O(n + m)$ |
+| [point in convex polygon](/math/geometry/point-in-polygon) | $O(\log n)$ |
 
----
+## Useful sums
 
-## Graph Algorithms
+| Sum | Result | Seen in |
+|--|--|--|
+| $1 + 2 + 4 + \dots + n$ | $O(n)$ | doubling, growing vectors |
+| $n + n/2 + n/3 + \dots + 1$ | $O(n \log n)$ | looping over all multiples |
+| $\sum_p n/p$ over primes | $O(n \log \log n)$ | sieve |
+| $T(n) = 2T(n/2) + O(n)$ | $O(n \log n)$ | merge sort |
+| $T(n) = 2T(n/2) + O(n \log n)$ | $O(n \log^2 n)$ | CDQ with a Fenwick tree |
+| $T(n) = T(n/2) + O(n)$ | $O(n)$ | finding the $k$-th element |
+| submasks of all masks | $O(3^n)$ | [subset DP](/math/bitmask/submask-enumeration) |
 
-| Algorithm | Time | Space | Notes |
-|-----------|------|-------|-------|
-| BFS | O(V+E) | O(V) | — |
-| DFS | O(V+E) | O(V) | — |
-| Dijkstra (binary heap) | O((V+E) log V) | O(V) | No negative edges |
-| Dijkstra (Fibonacci heap) | O(E + V log V) | O(V) | Theoretical only |
-| Bellman-Ford | O(VE) | O(V) | Negative edges OK |
-| Floyd-Warshall | O(V³) | O(V²) | All pairs |
-| Kruskal MST | O(E log E) | O(V) | — |
-| Prim MST (heap) | O(E log V) | O(V) | — |
-| Tarjan SCC | O(V+E) | O(V) | — |
-| Hopcroft-Karp matching | O(E√V) | O(V) | Bipartite |
-| Dinic's max flow | O(V²E) | O(V+E) | General |
-| Dinic's (unit capacities) | O(E√V) | O(V+E) | — |
-
----
-
-## String Algorithms
-
-| Algorithm | Preprocessing | Query | Space |
-|-----------|---------------|-------|-------|
-| KMP | O(m) pattern | O(n) text | O(m) |
-| Z-function | O(n) | — | O(n) |
-| Aho-Corasick | O(Σ·m) | O(n + occ) | O(Σ·m) |
-| Suffix array | O(n log n) | O(m log n) | O(n) |
-| Suffix automaton | O(n) | O(m) | O(n) |
-| Polynomial hash | O(n) | O(1) per range | O(n) |
-| Manacher | O(n) | O(1) | O(n) |
-
----
-
-## Mathematical Algorithms
-
-| Algorithm | Time | Space | Notes |
-|-----------|------|-------|-------|
-| GCD (Euclidean) | O(log min(a,b)) | O(1) | — |
-| Extended GCD | O(log min(a,b)) | O(1) | — |
-| Modular inverse (Fermat) | O(log p) | O(1) | p prime |
-| Sieve of Eratosthenes | O(n log log n) | O(n) | — |
-| Linear sieve | O(n) | O(n) | + SPF table |
-| Trial division | O(√n) | O(1) | — |
-| Pollard rho | O(n^{1/4}) exp | O(1) | — |
-| Miller-Rabin (k rounds) | O(k log² n) | O(1) | — |
-| Baby-step Giant-step | O(√p) | O(√p) | — |
-| Matrix multiplication | O(n³) | O(n²) | n×n matrices |
-| Matrix exponentiation | O(n³ log k) | O(n²) | — |
-| FFT/NTT | O(n log n) | O(n) | — |
-| Formal power series ops | O(n log n) | O(n) | Inv, log, exp, sqrt |
-
----
-
-## DP Optimizations
-
-| Technique | Condition | Before | After |
-|-----------|-----------|--------|-------|
-| Prefix max/min array | monotone structure | O(n²) | O(n) |
-| Convex Hull Trick | linear cost, monotone | O(n²) | O(n) or O(n log n) |
-| Li Chao tree | linear cost, any order | O(n²) | O(n log n) |
-| Divide & Conquer DP | opt monotone | O(n²) | O(n log n) |
-| Knuth optimization | quadrangle inequality | O(n³) | O(n²) |
-| Aliens trick | convex cost function | n/a | reduces k-partition to unconstrained |
-| SMAWK algorithm | Monge matrix | O(n²) | O(n) |
-| SOS DP | subset sum | O(3^n) | O(n·2^n) |
-
----
-
-## Space Complexities
-
-| Structure | Nodes | Per Node | Total |
-|-----------|-------|----------|-------|
-| Segment tree (recursive) | 4n | O(1) | O(n) |
-| Segment tree (iterative) | 2n | O(1) | O(n) |
-| Sparse table | n log n | O(1) | O(n log n) |
-| Persistent seg tree | n log n new per update | O(1) | O(n log n) |
-| Suffix array | n | O(1) | O(n) |
-| Suffix automaton | 2n | O(Σ) | O(n·Σ) |
-| Trie (standard) | n·m | O(Σ) | O(n·m·Σ) |
-| Balanced BST | n | O(1) | O(n) |
-| HLD | n | O(1) | O(n) |
-| LCT | n | O(1) | O(n) |
+More: [Complexity](/ds/foundations/complexity).

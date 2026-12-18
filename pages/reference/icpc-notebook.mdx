@@ -1,0 +1,60 @@
+---
+title: "Building an ICPC Notebook"
+description: "What to put on 25 printed pages, how to prepare it as a team, and how to share one computer"
+---
+
+
+# Building an ICPC Notebook
+
+At ICPC contests, a team has one computer, five hours and no internet. A printed notebook is allowed, at most regionals with a limit such as 25 pages. Check the rules of your region, because details differ.
+
+## Principles
+
+1. **Only code you have tested.** Each piece must have solved at least one real problem. An error in the notebook costs an hour.
+2. **Only code you understand.** You will need to change it.
+3. **Short, but readable.** Somebody has to type it.
+4. **Each piece states** what it computes, its running time, whether indices start at 0 or 1, and how to call it.
+5. **The same style everywhere,** with the same short names for types.
+
+## What to include
+
+| Topic | Contents | Where |
+|--|--|--|
+| Start | header, compile command, stress test script | [Templates](/reference/templates), [Workflow](/reference/contest-notebook) |
+| Data structures | [Fenwick](/ds/fenwick/classic-bit), [lazy segment tree](/ds/segment-tree/lazy-propagation), [DSU with undo](/ds/dsu/rollback-dsu), [treap](/ds/balanced-bst/treap), [Li Chao](/ds/segment-tree/lichao-tree), [order statistics](/ds/associative/policy-based) | 4 pages |
+| Graphs | [SCC, 2-SAT, bridges](/graphs/connectivity), [Dinic, matching, min cost flow](/graphs/flows-matchings), [HLD](/ds/graph-structures/hld), [centroids](/ds/graph-structures/centroid) | 5 pages |
+| Strings | [Z, prefix function](/ds/strings/prefix-z), [suffix array](/ds/strings/suffix-array), [Aho–Corasick](/ds/trie/aho-corasick), [Manacher](/ds/strings/manacher), [hashing](/ds/strings/rolling-hash) | 3 pages |
+| Numbers | [extended Euclid](/math/foundations/gcd-lcm), [CRT](/math/number-theory/crt), [sieve](/math/number-theory/primes-sieve), [Miller–Rabin](/math/number-theory/miller-rabin), [Pollard](/math/number-theory/pollard-rho) | 2 pages |
+| Algebra | [NTT](/math/polynomials/ntt), [elimination](/math/linear-algebra/gaussian-elimination), [matrix power](/math/linear-algebra/matrix-exponentiation), [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) | 3 pages |
+| Geometry | [vectors](/math/geometry/vectors), [intersections](/math/geometry/segment-intersection), [hull](/math/geometry/convex-hull), [circles](/math/geometry/circles), [half-planes](/math/geometry/half-plane-intersection) | 4 pages |
+| Formulas | [formula sheets](/math/formulas) | 2 pages |
+| Checklist | [wrong answer checklist](/reference/contest-notebook) | half a page |
+
+**Leave out** what everyone can write in two minutes (binary search, BFS), and what has never been needed in your region.
+
+A well-known model is [KACTL](https://github.com/kth-competitive-programming/kactl) from KTH Stockholm. Use it to see how short and clean code can be. Still, build your own: you learn the contents by making it.
+
+## Before the contest
+
+- **Type everything in once** from paper, with a clock. You will find the errors, and know how long it takes.
+- **Agree who knows what.** For every topic, one person is the first choice and another one can help.
+- **Practise with one computer.** Five full sets of five hours are worth more than fifty single evenings.
+- Use the practice session to test the compiler version, `__int128`, `bits/stdc++.h`, the recursion depth, the speed of the judge and the keyboard layout.
+
+## During the contest
+
+**First 15 minutes.** Divide the problems among you, and read. One person writes the header. Whoever finds an easy problem says so at once.
+
+**The computer is the bottleneck.** Think and write on paper. Go to the keyboard when the solution is clear. If you do not find a bug within a few minutes, *print* the code and leave the computer to someone else.
+
+**Read every problem.** At least one person reads each, within the first 90 minutes. And watch the scoreboard: it shows which problems are easy.
+
+**Explain before coding.** Tell your solution to a teammate in two sentences. Many errors are found right there.
+
+**Penalty.** Each solved problem costs its time in minutes plus 20 for every wrong attempt before. So solve easy problems first. But unsolved problems cost nothing: in the last hour, trying is worth it.
+
+**The last hour.** All three work together on *one* problem, the closest one. Do not start a new one with 30 minutes left, unless all others are hopeless.
+
+## Afterwards
+
+Solve the remaining problems within a week, and improve the notebook while you still remember what was missing.

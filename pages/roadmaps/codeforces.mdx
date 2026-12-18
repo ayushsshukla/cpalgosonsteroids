@@ -1,0 +1,64 @@
+---
+title: "Codeforces Roadmap"
+description: "What matters at each rating, how to choose problems, and how to play a round"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Codeforces Roadmap
+
+## What limits you at each level
+
+| Rating | Usually missing | Work on |
+|--|--|--|
+| below 1200 | speed and accuracy on simple problems | 100 problems rated 800 to 1200; [Beginner](/roadmaps/beginner) |
+| 1200–1400 | greedy reasoning, sorting, simple number theory | problems B and C; [common tricks](/reference/common-tricks) |
+| 1400–1600 | binary search on the answer, DP, constructive ideas | [DP basics](/dp/foundations), prefix sums with maps |
+| 1600–1900 | standard structures and graph algorithms | [Intermediate](/roadmaps/intermediate), segment trees |
+| 1900–2100 | combinations of two techniques, counting | [Advanced](/roadmaps/advanced), combinatorics |
+| 2100–2400 | harder observations, trees, optimised DP | Advanced steps 2 to 5, Div. 1 C and D |
+| above 2400 | depth | [Expert](/roadmaps/expert) |
+
+Codeforces rounds reward **observations** more than heavy algorithms. Up to about 1900, most problems need only sorting, prefix sums, greedy, DP and simple number theory.
+
+## A weekly plan
+
+| Share | What |
+|--|--|
+| about half | problems 100 to 300 points above your rating, any topic |
+| about a quarter | one topic, with a page from this site |
+| about a quarter | one contest (live or virtual) and solving the next problem afterwards |
+
+Solving the problem you *nearly* solved in the round is the best single exercise. It is exactly at your limit.
+
+## During a round
+
+1. **Solve A and B carefully.** A wrong attempt costs more than a minute of thinking.
+2. **Read C and D** before you decide. Look at the number of solves.
+3. **In Div. 2, problems are worth more the earlier you solve them.** But one more problem is worth more than speed.
+4. **Do not change problems every five minutes.** Give one at least 20.
+5. **Test edge cases** before submitting: $n = 1$, all equal, maximum values.
+6. After "pretests passed": if you have time, ask whether `unordered_map` or `sort` on your comparison [could be hacked](/ds/associative/custom-hash).
+
+Differences between formats: Div. 2 and Div. 1 have hacks and points that fall with time. Educational rounds, Div. 3 and Div. 4 count solved problems and penalty time, with an open hacking phase afterwards.
+
+## Common mistakes in training
+
+- **Only easy problems.** They feel good and teach little.
+- **Editorials after five minutes.** You learn what the solution is, not how to find it.
+- **Only topics.** In the contest, nobody tells you that it is a DP problem.
+- **Watching the rating.** It goes up and down by 50 to 100 points from chance alone. Look at it every three months.
+
+## Problems worth your time
+
+Each is simple to state and has one good idea:
+
+<ProblemTable problems={[
+  { name: "Binary String To Subsequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1399/D", difficulty: "1500", concepts: ["constructive algorithms", "data structures"], why: "Assign greedily.", tier: "warmup" },
+  { name: "Three Blocks Palindrome (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1335/E1", difficulty: "1700", concepts: ["binary search", "brute force"], why: "Fix the middle part.", tier: "standard" },
+  { name: "Directing Edges", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1385/E", difficulty: "2000", concepts: ["constructive algorithms", "dfs and similar"], why: "Direct the edges along an order.", tier: "standard" },
+  { name: "Number of Subsequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1426/F", difficulty: "2000", concepts: ["combinatorics", "dp"], why: "Count with a small DP.", tier: "standard" },
+  { name: "Compress Words", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1200/E", difficulty: "2000", concepts: ["brute force", "hashing"], why: "Prefix function.", tier: "standard" },
+  { name: "Kefa and Dishes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/580/D", difficulty: "1800", concepts: ["bitmasks", "dp"], why: "Bitmask DP.", tier: "standard" },
+  { name: "The Fair Nut and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Convex hull trick.", tier: "standard" }
+]} />

@@ -1,86 +1,49 @@
 ---
-title: Learning Roadmaps
-description: Structured paths from beginner to ICPC World Finals and IOI level
+title: "Learning Roadmaps"
+description: "What to learn, and in which order. Choose by your present level or by your goal"
 ---
 
-import { LearningPath } from '../../components/LearningPath'
+import { Callout } from '../../components/Callout'
 
 # Learning Roadmaps
 
-Choose your path based on your goal and current level.
+There is too much to learn everything at once. A roadmap tells you what comes *next*, and what can wait.
 
----
+## By level
 
-## Paths Overview
+| You can solve … | Start with |
+|--|--|
+| nothing yet, but you can write simple programs | [Beginner](/roadmaps/beginner) |
+| most problems rated up to 1200 | [Intermediate](/roadmaps/intermediate) |
+| most problems rated up to 1600 | [Advanced](/roadmaps/advanced) |
+| most problems rated up to 2100 | [Expert](/roadmaps/expert) |
 
-| Path | Duration | Goal |
-|------|----------|------|
-| [Beginner](/roadmaps/beginner) | 4–6 weeks | First contest, Codeforces Div.4/3 |
-| [Intermediate](/roadmaps/intermediate) | 3–4 months | Codeforces Expert (1600+) |
-| [Advanced](/roadmaps/advanced) | 6–12 months | Codeforces Master (2000+) |
-| [Expert](/roadmaps/expert) | 1–2 years | Codeforces Grandmaster / ICPC WF |
-| [ICPC](/roadmaps/icpc) | 8–12 months | ICPC Regional / World Finals |
-| [Codeforces](/roadmaps/codeforces) | variable | CF rating-focused |
-| [IOI / Olympiad](/roadmaps/olympiad) | 1–2 years | IOI Gold/Silver |
-| [FFT Mastery](/roadmaps/fft-mastery) | 4–6 weeks | Polynomials & convolutions specialist |
-| [Geometry Mastery](/roadmaps/geometry-mastery) | 4–6 weeks | Computational geometry specialist |
-| [Game Theory](/roadmaps/game-theory-mastery) | 2–3 weeks | Game theory specialist |
+Ratings are those of the [Codeforces problem set](https://codeforces.com/problemset). Not sure? Try five random problems of one rating. If you solve four without help, go one level up.
 
----
+## By goal
 
-## Quick Self-Assessment
+| Goal | Roadmap |
+|--|--|
+| raise your Codeforces rating | [Codeforces](/roadmaps/codeforces) |
+| a team contest | [ICPC](/roadmaps/icpc) |
+| school olympiads up to the IOI | [Olympiad](/roadmaps/olympiad) |
 
-**Can you solve Codeforces 1200 problems?** → Start [Beginner](/roadmaps/beginner)
+## One topic in depth
 
-**Can you solve Codeforces 1600 problems?** → Start [Intermediate](/roadmaps/intermediate)
+| Topic | Roadmap |
+|--|--|
+| polynomials, NTT, generating functions | [Polynomials & FFT](/roadmaps/fft-mastery) |
+| points, hulls, precision | [Geometry](/roadmaps/geometry-mastery) |
+| Nim, Grundy values, games with scores | [Game Theory](/roadmaps/game-theory-mastery) |
 
-**Can you solve Codeforces 2000 problems?** → Start [Advanced](/roadmaps/advanced)
+## How to use a roadmap
 
-**Targeting ICPC?** → Follow [ICPC Roadmap](/roadmaps/icpc) regardless of CF rating
+1. **Read one page.** Work through its example by hand.
+2. **Write the code yourself** without looking.
+3. **Solve the warm-up and two standard problems** at the end of the page. Leave the advanced ones for later.
+4. **Go on.** Do not wait until you know a topic perfectly. You will come back.
+5. **Once a week,** solve random problems without knowing the topic. This trains the hardest skill: *recognising* what to use.
 
----
-
-## Mathematics Roadmaps
-
-<LearningPath
-  title="Core Mathematics (All Levels)"
-  steps={[
-    { title: "Modular Arithmetic", href: "/math/foundations/modular-arithmetic", difficulty: "beginner", time: "2h", description: "mod, inverse, CRT — backbone of 40% of problems" },
-    { title: "GCD & LCM", href: "/math/foundations/gcd-lcm", difficulty: "beginner", time: "1h" },
-    { title: "Fast Exponentiation", href: "/math/foundations/fast-exponentiation", difficulty: "beginner", time: "1h" },
-    { title: "Primes & Sieves", href: "/math/number-theory/primes-sieve", difficulty: "easy", time: "2h" },
-    { title: "Euler Phi & Multiplicative Functions", href: "/math/number-theory/euler-phi", difficulty: "medium", time: "2h" },
-    { title: "Combinatorics Basics", href: "/math/combinatorics/binomial-coefficients", difficulty: "medium", time: "3h" },
-    { title: "Inclusion-Exclusion", href: "/math/combinatorics/inclusion-exclusion", difficulty: "medium", time: "2h" },
-    { title: "Matrix Exponentiation", href: "/math/linear-algebra/matrix-exponentiation", difficulty: "medium", time: "3h" },
-    { title: "Expected Value DP", href: "/math/probability/expected-value", difficulty: "medium", time: "2h" },
-    { title: "Game Theory — Nim & Sprague-Grundy", href: "/math/game-theory/sprague-grundy", difficulty: "medium", time: "3h" },
-    { title: "SOS DP & Bitmask Math", href: "/math/bitmask/sos-dp", difficulty: "medium", time: "2h" },
-    { title: "Convex Hull Trick", href: "/math/optimization/convex-hull-trick", difficulty: "hard", time: "4h" },
-    { title: "FFT & NTT", href: "/math/polynomials/fft", difficulty: "hard", time: "6h" },
-  ]}
-/>
-
----
-
-## Data Structures Roadmaps
-
-<LearningPath
-  title="Core Data Structures (All Levels)"
-  steps={[
-    { title: "Prefix Sums & Difference Arrays", href: "/ds/basic/prefix-difference", difficulty: "beginner", time: "1h" },
-    { title: "Monotonic Stack & Queue", href: "/ds/basic/stacks", difficulty: "easy", time: "2h" },
-    { title: "Fenwick Tree (BIT)", href: "/ds/fenwick/classic-bit", difficulty: "easy", time: "2h" },
-    { title: "Segment Tree", href: "/ds/segment-tree/basic", difficulty: "medium", time: "3h" },
-    { title: "Lazy Propagation", href: "/ds/segment-tree/lazy-propagation", difficulty: "medium", time: "3h" },
-    { title: "Sparse Table (RMQ)", href: "/ds/sparse/sparse-table", difficulty: "easy", time: "1h" },
-    { title: "Union-Find (DSU)", href: "/ds/dsu/classic", difficulty: "easy", time: "2h" },
-    { title: "Trie", href: "/ds/trie/basic-trie", difficulty: "medium", time: "2h" },
-    { title: "Policy-Based Structures (PBDS)", href: "/ds/associative/policy-based", difficulty: "medium", time: "1h" },
-    { title: "Suffix Array", href: "/ds/strings/suffix-array", difficulty: "hard", time: "5h" },
-    { title: "Mo's Algorithm", href: "/ds/sqrt/mos-algorithm", difficulty: "medium", time: "3h" },
-    { title: "Heavy-Light Decomposition", href: "/ds/graph-structures/hld", difficulty: "hard", time: "5h" },
-    { title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree", difficulty: "hard", time: "4h" },
-    { title: "Treap / Implicit Treap", href: "/ds/balanced-bst/treap", difficulty: "hard", time: "5h" },
-  ]}
-/>
+<Callout type="tip" title="Solving beats reading">
+Spend at least twice as much time solving as reading. If you have read five pages and solved nothing, stop reading.
+</Callout>

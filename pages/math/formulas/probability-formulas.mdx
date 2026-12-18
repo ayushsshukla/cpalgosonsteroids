@@ -1,0 +1,84 @@
+---
+title: "Probability Formulas"
+description: "Basic rules, expectation, variance, distributions and waiting times"
+---
+
+
+# Probability Formulas
+
+## Rules
+
+| Rule | Formula |
+|--|--|
+| complement | $P(\bar A) = 1 - P(A)$ |
+| union | $P(A \cup B) = P(A) + P(B) - P(A \cap B)$ |
+| conditional | $P(A \mid B) = P(A \cap B) / P(B)$ |
+| independent | $P(A \cap B) = P(A) P(B)$ |
+| total probability | $P(A) = \sum_i P(A \mid B_i) P(B_i)$ |
+| Bayes | $P(B \mid A) = P(A \mid B) P(B) / P(A)$ |
+| union bound | $P(\bigcup A_i) \le \sum P(A_i)$ |
+
+## Expectation and variance
+
+| Rule | Condition |
+|--|--|
+| $E[X + Y] = E[X] + E[Y]$ | **always**, even if dependent |
+| $E[XY] = E[X] E[Y]$ | independent |
+| $E[X] = \sum_{k \ge 1} P(X \ge k)$ | values $0, 1, 2, \dots$ |
+| $E[X] = \sum_i P(B_i)\, E[X \mid B_i]$ | cases |
+| $\text{Var}(X) = E[X^2] - E[X]^2$ | always |
+| $\text{Var}(aX + b) = a^2 \text{Var}(X)$ | always |
+| $\text{Var}(X + Y) = \text{Var}(X) + \text{Var}(Y)$ | independent |
+| $E[X^2] = \sum_i P(A_i) + 2 \sum_{i \lt j} P(A_i \cap A_j)$ | $X$ counts how many $A_i$ occur |
+
+Explanation: [Expected Value](/math/probability/expected-value).
+
+## Distributions
+
+| Name | $P(X = k)$ | Mean | Variance |
+|--|--|--|--|
+| one trial with chance $p$ | $p$ for $k = 1$ | $p$ | $p(1-p)$ |
+| binomial: successes in $n$ trials | $\binom nk p^k (1-p)^{n-k}$ | $np$ | $np(1-p)$ |
+| geometric: trials until the first success | $(1-p)^{k-1} p$ | $1/p$ | $(1-p)/p^2$ |
+| hypergeometric: $n$ draws, $K$ of $N$ are good | $\binom Kk \binom{N-K}{n-k} / \binom Nn$ | $nK/N$ | |
+| Poisson: rare events | $e^{-\lambda} \lambda^k / k!$ | $\lambda$ | $\lambda$ |
+| uniform on $1..n$ | $1/n$ | $(n+1)/2$ | $(n^2-1)/12$ |
+| uniform on $[a, b]$ | – | $(a+b)/2$ | $(b-a)^2/12$ |
+
+## Known expected values
+
+| Question | Answer |
+|--|--|
+| trials until success | $1/p$ |
+| until $r$ successes | $r/p$ |
+| until $k$ successes **in a row** | $\dfrac{1 - p^k}{(1-p)\,p^k}$; fair coin: $2^{k+1} - 2$ |
+| [coupon collector](/math/probability/coupon-collector), $n$ types | $n(1 + \frac12 + \dots + \frac1n)$ |
+| fixed points of a random permutation | 1 |
+| cycles of a random permutation | $1 + \frac12 + \dots + \frac1n$ |
+| inversions of a random permutation | $n(n-1)/4$ |
+| smallest of $k$ random numbers from $[0, 1]$ | $\frac{1}{k+1}$; the $i$-th smallest: $\frac{i}{k+1}$ |
+| smallest of a random $k$-subset of $1..n$ | $\frac{n+1}{k+1}$ |
+| largest of $k$ dice rolls with $n$ sides | $\sum_{i=1}^n \left(1 - \left(\frac{i-1}{n}\right)^k\right)$ |
+| different values in $k$ draws from $n$ | $n\left(1 - (1 - \frac1n)^k\right)$ |
+| draws until the first repetition, $n$ values | about $\sqrt{\pi n / 2}$ |
+
+## Random walks
+
+| Question | Answer |
+|--|--|
+| [gambler's ruin](/math/probability/random-walks): reach $n$ before 0 from $k$, fair | $k/n$ |
+| the same, with $q/p = r \ne 1$ | $\dfrac{1 - r^k}{1 - r^n}$ |
+| expected duration, fair | $k(n-k)$ |
+| average distance from the start after $n$ steps on a line | about $\sqrt{2n/\pi}$ |
+| expected time to return to $v$ in an undirected graph | $2m/\deg(v)$ |
+
+## Bounds
+
+| Name | Formula |
+|--|--|
+| Markov ($X \ge 0$) | $P(X \ge a) \le E[X]/a$ |
+| Chebyshev | $P(\lvert X - \mu \rvert \ge k\sigma) \le 1/k^2$ |
+| Hoeffding, mean of $n$ values in $[0, 1]$ | $P(\lvert \bar X - \mu \rvert \ge t) \le 2e^{-2nt^2}$ |
+| useful | $(1 - p)^n \le e^{-pn}$ |
+
+**Birthday bound.** With $n$ possible hashes and $k$ items, the chance of a collision is about $\dfrac{k^2}{2n}$. So $10^5$ strings need far more than $10^{10}$ possible hashes. See [Hashing](/math/probability/hashing-probability).

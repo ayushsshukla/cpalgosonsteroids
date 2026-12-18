@@ -1,0 +1,67 @@
+---
+title: "Game Theory Formulas"
+description: "Who wins, with Grundy values of the best-known games"
+---
+
+
+# Game Theory Formulas
+
+## Basics
+
+The player who cannot move loses, unless stated otherwise.
+
+| | |
+|--|--|
+| losing position | every move leads to a winning one |
+| winning position | some move leads to a losing one |
+| [Grundy value](/math/game-theory/sprague-grundy) | $g(v) = \text{mex}\{g(u) : v \to u\}$, the smallest missing value |
+| losing | exactly if $g = 0$ |
+| sum of independent games | $g = g_1 \oplus g_2 \oplus \cdots$ |
+
+## Nim and variants
+
+| Game | The player to move **loses** if |
+|--|--|
+| [Nim](/math/game-theory/nim) | $a_1 \oplus \dots \oplus a_n = 0$ |
+| Nim, last move loses (misère) | some pile $\ge 2$: xor is 0. All piles $\le 1$: odd number of piles |
+| at most $k$ per move | $\bigoplus (a_i \bmod (k+1)) = 0$ |
+| [staircase Nim](/math/game-theory/staircase-nim) | xor of the **odd** steps is 0 |
+| Moore: change up to $k$ piles | in each bit, the number of ones is divisible by $k + 1$ |
+| [Wythoff](/math/game-theory/wythoff): one pile, or equally from both | $(\lfloor k\varphi \rfloor, \lfloor k\varphi^2 \rfloor)$ for some $k$ |
+| Fibonacci Nim: at most twice the last move | $n$ is a Fibonacci number |
+| Euclid: subtract a multiple of the smaller from the larger ($a \ge b \gt 0$) | $a/b \lt \varphi$ (and $a \ne b$) |
+| Chomp, $n \times m$ | only $1 \times 1$: otherwise the first player wins |
+
+**Winning move in Nim:** let $x$ be the xor. Choose a pile with $a_i \oplus x \lt a_i$ and reduce it to $a_i \oplus x$.
+
+## Grundy values of some games
+
+| Game on $n$ | Value |
+|--|--|
+| take any number from a pile | $n$ |
+| take 1 to $k$ | $n \bmod (k+1)$ |
+| take at most half, $\lfloor n/2 \rfloor$ | $n$ even: $n/2$; $n$ odd: $g((n-1)/2)$ |
+| take any, or split into two non-empty piles (Lasker) | $n \equiv 3 \pmod 4$: $n + 1$; $n \equiv 0$, $n \gt 0$: $n - 1$; else $n$ |
+| divide $n$ by a prime (power) | number of prime factors with multiplicity (for a single prime per move) |
+| [green Hackenbush](/math/game-theory/green-hackenbush), tree | $g(v) = \bigoplus_{c} (g(c) + 1)$ |
+| Dawson's Kayles | period 34, with exceptions up to $n = 52$ |
+| Kayles | period 12, with exceptions up to $n = 70$ |
+
+Calculate the first values by [brute force](/math/game-theory/grundy-graphs) and look for a period.
+
+## Arguments
+
+| Argument | Use |
+|--|--|
+| [Strategy stealing](/math/game-theory/strategy-stealing) | the first player wins if an extra move never hurts |
+| Symmetry | answer each move with its mirror image |
+| Parity | the number of moves is fixed, or can be controlled |
+| Pairing | split positions into pairs; the second player completes the pair |
+
+**Moving a token on an undirected graph without revisiting nodes:** the first player wins exactly if every maximum matching contains the start node.
+
+## With scores
+
+$$f(v) = \max_{v \to u} \bigl( \text{gain} - f(u) \bigr)$$
+
+where $f$ is the score of the player to move minus that of the other. See [Game DP](/math/game-theory/game-dp).

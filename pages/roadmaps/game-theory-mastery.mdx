@@ -1,0 +1,76 @@
+---
+title: "Game Theory Roadmap"
+description: "Who wins if both play perfectly? From simple parity to sums of games"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Game Theory Roadmap
+
+Game problems need little theory. Most of them fall to one of three approaches: a simple argument (symmetry, parity), a table of winning positions, or Grundy numbers.
+
+**You need:** [xor](/math/bitmask/bit-operations) and [basic DP](/dp/foundations).
+
+## Step 1: winning and losing positions
+
+[Basics](/math/game-theory/basics): a position is losing if every move leads to a winning one. For small games, this is a simple DP. Print the table and look for a pattern.
+
+<ProblemTable problems={[
+  { name: "Stick Game", platform: "CSES", link: "https://cses.fi/problemset/task/1729", difficulty: "—", concepts: [], why: "A table.", tier: "warmup" },
+  { name: "1-2-K Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1194/D", difficulty: "1700", concepts: ["games", "math"], why: "A pattern with one exception.", tier: "standard" }
+]} />
+## Step 2: Nim
+
+[Nim](/math/game-theory/nim): the xor of all piles decides. Learn the proof as well, as it shows how to find the winning move. Then [staircase Nim](/math/game-theory/staircase-nim).
+
+<ProblemTable problems={[
+  { name: "Nim Game I", platform: "CSES", link: "https://cses.fi/problemset/task/1730", difficulty: "—", concepts: [], why: "Xor.", tier: "warmup" },
+  { name: "Nim Game II", platform: "CSES", link: "https://cses.fi/problemset/task/1098", difficulty: "—", concepts: [], why: "At most three per move.", tier: "standard" },
+  { name: "Stair Game", platform: "CSES", link: "https://cses.fi/problemset/task/1099", difficulty: "—", concepts: [], why: "Only odd steps count.", tier: "standard" }
+]} />
+## Step 3: Grundy numbers
+
+[Sprague–Grundy](/math/game-theory/sprague-grundy): every impartial game behaves like a Nim pile. So independent games can be added with xor. See also [games on graphs](/math/game-theory/grundy-graphs) and [composite games](/math/game-theory/composite-games).
+
+<ProblemTable problems={[
+  { name: "Grundy's Game", platform: "CSES", link: "https://cses.fi/problemset/task/2207", difficulty: "—", concepts: [], why: "Splitting piles.", tier: "standard" },
+  { name: "Another Game", platform: "CSES", link: "https://cses.fi/problemset/task/2208", difficulty: "—", concepts: [], why: "Think in pairs of moves.", tier: "standard" },
+  { name: "Attack on Red Kingdom", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1312/F", difficulty: "2500", concepts: ["games", "two pointers"], why: "Find the period.", tier: "standard" },
+  { name: "Tree-Tac-Toe ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1110/G", difficulty: "3100", concepts: ["constructive algorithms", "games"], why: "A game on a tree.", tier: "advanced" }
+]} />
+## Step 4: arguments without tables
+
+[Strategy stealing and symmetry](/math/game-theory/strategy-stealing), [Wythoff's game](/math/game-theory/wythoff), [green Hackenbush](/math/game-theory/green-hackenbush).
+
+Ask in this order:
+
+1. Can the second player copy every move (symmetry)?
+2. Is the number of moves always even or always odd?
+3. Can somebody win at once, or force a small repeating situation?
+
+<ProblemTable problems={[
+  { name: "Tokitsukaze, CSL and Stone Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1190/B", difficulty: "1800", concepts: ["games"], why: "Parity, with special cases.", tier: "standard" },
+  { name: "Thanos Nim", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1147/C", difficulty: "2000", concepts: ["games"], why: "Balance both sides.", tier: "standard" }
+]} />
+## Step 5: games with scores
+
+Here the question is "by how much", not "who". Use a DP on (my score − your score): [Game DP](/math/game-theory/game-dp).
+
+<ProblemTable problems={[
+  { name: "Removal Game", platform: "CSES", link: "https://cses.fi/problemset/task/1097", difficulty: "—", concepts: [], why: "Intervals.", tier: "standard" }
+]} />
+## Step 6: rare
+
+[Partizan games](/math/game-theory/partizan-games), where the players have different moves.
+
+## Recognising the type
+
+| Sign | Approach |
+|--|--|
+| several independent piles or components | Grundy numbers and xor |
+| one small state | table of winning positions |
+| large numbers, simple rules | compute small cases, find the pattern |
+| points are collected | minimax with differences |
+| "optimal play" with a goal other than winning | think greedily about both sides |
+
+**Reference:** [Game theory formulas](/math/formulas/game-theory-formulas).

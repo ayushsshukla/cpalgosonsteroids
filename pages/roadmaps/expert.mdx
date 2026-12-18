@@ -1,0 +1,75 @@
+---
+title: "Expert Roadmap"
+description: "For problems from about 2200 upwards. Choose by your gaps, not from top to bottom"
+---
+
+import { ProblemTable } from '../../components/ProblemTable'
+
+# Expert Roadmap
+
+**You need:** the [Advanced Roadmap](/roadmaps/advanced), reliably.
+
+From here on there is no fixed order. Find out what your last unsolved problems needed, and learn that. The lists are sorted by how often each topic appears in contests.
+
+## Optimization
+
+| Topic | Typical sign |
+|--|--|
+| [Aliens trick](/math/optimization/aliens-trick) | "exactly $k$", and $k$ is large |
+| [Slope trick](/math/optimization/slope-trick) | costs $\lvert x - a \rvert$ and huge values |
+| [Li Chao tree](/ds/segment-tree/lichao-tree) | lines on segments, in any order |
+| [Monge arrays](/math/optimization/monge-arrays) | why monotone split points exist |
+| [Min-plus convolution](/math/optimization/min-plus-convolution) | merging convex functions |
+| [Dynamic DP](/dp/dynamic-dp) | a tree DP with changing weights |
+
+## Data structures
+
+| Topic | Typical sign |
+|--|--|
+| [Persistent segment tree](/ds/persistence/persistent-segment-tree) | queries on old versions |
+| [Segment tree beats](/ds/segment-tree/segment-tree-beats) | $a_i = \min(a_i, x)$ on ranges |
+| [Implicit treap](/ds/balanced-bst/implicit-treap) | cut, paste, reverse |
+| [Virtual trees](/ds/graph-structures/virtual-trees) | many queries, each with a few nodes |
+| [Link-cut tree](/ds/graph-structures/link-cut-tree) | a forest that changes |
+| [Offline connectivity](/ds/dsu/offline-connectivity) | edges are added and removed |
+| [Suffix automaton](/ds/strings/suffix-automaton) | all substrings at once |
+| [Palindromic tree](/ds/strings/palindromic-tree) | all palindromes at once |
+
+## Algebra and counting
+
+| Topic | Typical sign |
+|--|--|
+| [NTT](/math/polynomials/ntt), [generating functions](/math/combinatorics/generating-functions) | modulo 998244353 |
+| [Power series](/math/polynomials/formal-power-series) | inverse, exp, log |
+| [Subset convolution](/math/polynomials/subset-convolution) | split a set into two parts |
+| [Burnside](/math/combinatorics/burnside) | "up to rotation" |
+| [Matrix-tree theorem](/math/linear-algebra/matrix-tree) | count spanning trees |
+| [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) | brute force for small $n$ is possible |
+| [Summatory functions](/math/advanced-number-theory/du-jiao-sieve) | sums up to $10^{11}$ |
+
+## Graphs
+
+| Topic | Typical sign |
+|--|--|
+| [Minimum cost flow](/graphs/flows-matchings) | assignment with costs |
+| [Modelling with cuts](/graphs/flows-matchings) | choose for each item, with penalties |
+| [General matching](/graphs/flows-matchings) | pairs in a graph that is not bipartite |
+| [Directed spanning tree](/graphs/shortest-paths-mst) | cheapest way to reach all from a root |
+| [Chordal graphs and others](/graphs/niche-concepts) | special structure |
+
+## How to train at this level
+
+- **Solve problems 200 to 400 points above your rating,** and give them time: an hour or two.
+- **Look for the idea, not the name.** Hard problems mostly need an observation that turns them into something known.
+- **Prove things.** At least in outline. It shows you which condition you really use.
+- **Keep a list** of ideas you missed, in one sentence each.
+- **Virtual contests** for speed, and Div. 1 rounds, AtCoder Regular and Grand Contests for depth. AtCoder problems need little theory and much thinking, which makes them a good counterweight.
+
+<ProblemTable problems={[
+  { name: "Gosha is hunting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/739/E", difficulty: "3000", concepts: ["brute force", "data structures"], why: "Aliens trick.", tier: "advanced" },
+  { name: "A New Beginning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1534/G", difficulty: "3300", concepts: ["data structures", "dp"], why: "Slope trick.", tier: "advanced" },
+  { name: "The Child and Binary Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/E", difficulty: "3100", concepts: ["combinatorics", "divide and conquer"], why: "Power series.", tier: "advanced" },
+  { name: "Stranger Trees", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/917/D", difficulty: "2600", concepts: ["dp", "math"], why: "Matrix-tree theorem and polynomials.", tier: "advanced" },
+  { name: "Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1442/D", difficulty: "2800", concepts: ["data structures", "divide and conquer"], why: "Divide and conquer, and convexity.", tier: "advanced" },
+  { name: "Just Add an Edge", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1616/G", difficulty: "3500", concepts: ["dfs and similar", "dp"], why: "Counting with paths.", tier: "advanced" }
+]} />

@@ -1,0 +1,129 @@
+---
+title: "2D Fenwick Tree"
+description: "Change one cell of a grid and sum any rectangle, and what to do when the grid is too large to store"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# 2D Fenwick Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Classic Fenwick Tree", href: "/ds/fenwick/classic-bit" }, { title: "2D Prefix Sums", href: "/ds/basic/prefix-difference" }]} />
+
+**The problem.** A grid of numbers changes one cell at a time, and between changes you are asked for sums of rectangles.
+
+## One loop inside another
+
+In one dimension, the block at position $i$ covers `i & -i` elements ending at $i$. In two dimensions, the block at $(i, j)$ covers the rectangle that is the $i$-block of rows by the $j$-block of columns.
+
+Updating and reading work as before, but along both axes. Each needs at most $\log n \cdot \log m$ steps, about 100 for a $1000 \times 1000$ grid.
+
+The rectangle formula is the same "cut two strips, add the corner back" as for [2D prefix sums](/ds/basic/prefix-difference).
+
+```cpp filename="fenwick2d.hpp"
+// Cells (1..n, 1..m). Both operations O(log n * log m).
+struct Fenwick2D {
+    int n, m;
+    vector<vector<ll>> t;
+    Fenwick2D(int n, int m) : n(n), m(m), t(n + 1, vector<ll>(m + 1)) {}
+
+    void add(int x, int y, ll v) {
+        for (int i = x; i <= n; i += i & -i)
+            for (int j = y; j <= m; j += j & -j) t[i][j] += v;
+    }
+    ll prefix(int x, int y) const {               // rectangle (1,1)..(x,y)
+        ll s = 0;
+        for (int i = x; i > 0; i -= i & -i)
+            for (int j = y; j > 0; j -= j & -j) s += t[i][j];
+        return s;
+    }
+    ll sum(int x1, int y1, int x2, int y2) const {
+        return prefix(x2, y2) - prefix(x1 - 1, y2) - prefix(x2, y1 - 1) + prefix(x1 - 1, y1 - 1);
+    }
+};
+```
+
+<Callout type="warning" title="Start the inner loop fresh each time">
+Use separate loop variables, as above. A common bug is to modify `y` itself in the inner loop. After the first row it has run past the end, and the remaining rows are skipped.
+</Callout>
+
+## Rectangle updates, point queries
+
+The difference trick carries over. Adding $v$ to a rectangle changes the 2D difference array at four corners:
+
+| corner | change |
+|--|--|
+| $(x_1, y_1)$ | $+v$ |
+| $(x_1, y_2 + 1)$ | $-v$ |
+| $(x_2 + 1, y_1)$ | $-v$ |
+| $(x_2 + 1, y_2 + 1)$ | $+v$ |
+
+The value at a cell is then `prefix(x, y)`. Doing rectangle updates *and* rectangle sums needs four trees, by the same splitting argument as the [one-dimensional case](/ds/fenwick/range-range).
+
+## When coordinates are huge
+
+With $10^5$ points and coordinates up to $10^9$ you cannot store the grid. Coordinate compression alone still leaves $10^5 \times 10^5$ cells.
+
+If you know all the points in advance, note that the row block $i$ only ever receives the points that fall inside it. So for each $i$, collect the $y$-values it will receive, sort them, and build a small one-dimensional tree over just those. Every point lands in at most $\log n$ rows, so total memory is $O(n \log n)$.
+
+```cpp filename="fenwick2d_sparse.hpp"
+// 2D Fenwick tree over points known in advance. Memory O(n log n), operations O(log^2 n).
+struct SparseFenwick2D {
+    vector<int> xs;
+    vector<vector<int>> ys;                       // ys[i]: sorted y-values that row block i can receive
+    vector<vector<ll>> t;
+
+    SparseFenwick2D(vector<pair<int, int>> pts) {
+        for (auto [x, y] : pts) xs.push_back(x);
+        sort(xs.begin(), xs.end());
+        xs.erase(unique(xs.begin(), xs.end()), xs.end());
+        ys.resize(xs.size() + 1);
+        t.resize(xs.size() + 1);
+        sort(pts.begin(), pts.end(), [](auto& p, auto& q) { return p.second < q.second; });
+        for (auto [x, y] : pts)
+            for (int i = row(x); i < (int)ys.size(); i += i & -i)
+                if (ys[i].empty() || ys[i].back() != y) ys[i].push_back(y);
+        for (int i = 1; i < (int)ys.size(); i++) t[i].resize(ys[i].size() + 1);
+    }
+    int row(int x) const { return upper_bound(xs.begin(), xs.end(), x) - xs.begin(); }   // last x-value <= x
+
+    void add(int x, int y, ll v) {                // (x, y) must be one of the given points
+        for (int i = row(x); i < (int)ys.size(); i += i & -i) {
+            int j = upper_bound(ys[i].begin(), ys[i].end(), y) - ys[i].begin();
+            for (; j < (int)t[i].size(); j += j & -j) t[i][j] += v;
+        }
+    }
+    ll prefix(int x, int y) const {               // any x and y: total over points with px <= x, py <= y
+        ll s = 0;
+        for (int i = row(x); i > 0; i -= i & -i) {
+            int j = upper_bound(ys[i].begin(), ys[i].end(), y) - ys[i].begin();
+            for (; j > 0; j -= j & -j) s += t[i][j];
+        }
+        return s;
+    }
+};
+```
+
+## Do you need two dimensions?
+
+Often not. If nothing changes between queries, sort by $x$ and sweep with a *one*-dimensional tree ([Pattern 4](/ds/fenwick/bit-applications)). That is shorter and faster. Use a 2D tree when updates and queries are really mixed, or when the sweep is already used for a third condition.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Forest Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1739", difficulty: "—", concepts: [], why: "The dense version, exactly as above.", tier: "warmup" },
+  { name: "Intersection of Permutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1093/E", difficulty: "2400", concepts: ["data structures"], why: "Two permutations and swaps: points move, rectangles are counted. Fits the sparse version.", tier: "standard" },
+  { name: "The Untended Antiquity", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/869/E", difficulty: "2400", concepts: ["data structures", "hashing"], why: "Rectangle updates with random hashes to test whether two cells are separated.", tier: "standard" },
+  { name: "Iahub and Xors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/341/D", difficulty: "2500", concepts: ["data structures"], why: "Rectangle XOR update and rectangle XOR sum.", tier: "advanced" },
+  { name: "Point Add Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_rectangle_sum", difficulty: "—", concepts: [], why: "Huge coordinates with points known in advance.", tier: "advanced" }
+]} />
+## Where to go next
+
+Compare with the [2D segment tree](/ds/segment-tree/2d-segtree), which also handles minimums. To ask about older states of the data, read [Persistent BIT](/ds/fenwick/persistent-bit).
+
+**Further reading:** [cp-algorithms: 2D Fenwick Tree](https://cp-algorithms.com/data_structures/fenwick.html) · [USACO Guide: 2D Range Queries](https://usaco.guide/plat/2DRQ)

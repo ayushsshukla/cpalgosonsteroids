@@ -1,0 +1,89 @@
+---
+title: "Persistent BIT"
+description: "Ask for a prefix sum as it was at any earlier moment, by letting every block remember its own history"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent BIT
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Classic Fenwick Tree", href: "/ds/fenwick/classic-bit" }]} />
+
+**The problem.** Changes arrive one after another. At any point someone may ask: "what was the sum of positions $l$ to $r$ **after the $k$-th change**?"
+
+Copying the whole tree after each change would need $O(nq)$ memory.
+
+## Let each block keep a diary
+
+One change touches only about $\log n$ blocks. All the others stay as they were. So instead of copying everything, each block writes down a line whenever *it* changes: "since change number $k$, my value is $s$".
+
+To read a block as of change $k$, look in its diary for the last line dated $k$ or earlier. Dates are increasing, so binary search finds it.
+
+```cpp filename="persistent_fenwick.hpp"
+// Every change gets the next version number 1, 2, 3, ...; version 0 is all zeros.
+// add: O(log n). sum at any version: O(log n * log q). Memory O(n + q log n).
+struct PersistentFenwick {
+    int n, version = 0;
+    vector<vector<pair<int, ll>>> diary;          // diary[i]: {version, value of block i since then}
+    PersistentFenwick(int n) : n(n), diary(n + 1, {{0, 0}}) {}
+
+    int add(int i, ll v) {
+        version++;
+        for (; i <= n; i += i & -i) diary[i].push_back({version, diary[i].back().second + v});
+        return version;
+    }
+    ll prefix(int i, int ver) const {
+        ll s = 0;
+        for (; i > 0; i -= i & -i) {
+            auto it = upper_bound(diary[i].begin(), diary[i].end(), make_pair(ver, LLONG_MAX));
+            s += prev(it)->second;                // the last line dated <= ver
+        }
+        return s;
+    }
+    ll sum(int l, int r, int ver) const { return prefix(r, ver) - prefix(l - 1, ver); }
+};
+```
+
+You can look at any old version, but only change the newest one. This is called **partial persistence**. If you must also change old versions, creating branches of history, use a [persistent segment tree](/ds/persistence/persistent-segment-tree).
+
+## A use you might not expect
+
+Take an array that never changes. Insert its elements one by one into a tree indexed by *value*, so version $k$ holds the first $k$ elements. Then
+
+$$\text{how many of } a_l \dots a_r \text{ are} \le x \;=\; \text{prefix}(x, r) - \text{prefix}(x, l - 1)$$
+
+This answers range-counting questions **online**, that is, without knowing the queries in advance.
+
+## Should you use it?
+
+| Situation | Better tool |
+|--|--|
+| All queries known in advance | sort by version and use a normal Fenwick tree |
+| Need the $k$-th smallest in a range | [persistent segment tree](/ds/persistence/persistent-segment-tree) or [wavelet tree](/ds/segment-tree/wavelet-tree) |
+| Need to modify old versions | persistent segment tree |
+| Online counting with short code | this page |
+
+## Common mistakes
+
+1. **Several changes that belong to one version.** If a "version" contains many additions, keep your own map from your version number to the tree's.
+2. **Forgetting the initial line `{0, 0}`.** Without it, a query before a block's first change has nothing to find.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "Needs copies that can be *changed*. See why this page is not enough.", tier: "standard" },
+  { name: "Static Range Frequency", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_frequency", difficulty: "—", concepts: [], why: "Count occurrences of one value in a range.", tier: "standard" },
+  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: [], why: "Count by value over versions, then search.", tier: "standard" },
+  { name: "Army Creation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Count elements in a range whose \"previous link\" falls before l, online.", tier: "advanced" },
+  { name: "Destiny", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/840/D", difficulty: "2500", concepts: ["data structures", "probabilities"], why: "Range questions on frequency, online.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have finished the Fenwick family. Next is the [segment tree](/ds/segment-tree), which gives up a little simplicity to handle almost any operation.
+
+**Further reading:** [OI Wiki: Fenwick tree](https://oi-wiki.org/ds/fenwick/)

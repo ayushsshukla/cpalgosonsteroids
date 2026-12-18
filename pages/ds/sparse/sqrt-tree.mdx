@@ -1,0 +1,120 @@
+---
+title: "Sqrt Tree"
+description: "O(1) range queries for any associative operation with only O(n log log n) preparation"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Sqrt Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Disjoint Sparse Table", href: "/ds/sparse/disjoint-sparse-table" }]} />
+
+The [disjoint sparse table](/ds/sparse/disjoint-sparse-table) splits each segment into **two** halves, so it needs $\log_2 n$ levels. What if we split into more parts at once? Fewer levels would mean less preparation.
+
+## Split into √n blocks
+
+Take a segment of $n$ elements and cut it into about $\sqrt n$ blocks of about $\sqrt n$ elements. Prepare three things:
+
+- `pre[i]`: the result from the start of $i$'s block up to $i$
+- `suf[i]`: the result from $i$ to the end of its block
+- `between[a][b]`: the result over whole blocks $a$ to $b$
+
+There are $\sqrt n \cdot \sqrt n = n$ pairs of blocks, so all three tables have size $O(n)$.
+
+A range whose ends lie in **different** blocks is now three lookups:
+
+$$\text{suf}[l] \;\cdot\; \text{between}[\,\cdots] \;\cdot\; \text{pre}[r]$$
+
+A range inside a *single* block is handled by doing the same thing within that block. This is the recursion.
+
+## Why there are so few levels
+
+Segment sizes go $n \to \sqrt n \to \sqrt{\sqrt n} \to \cdots$. In terms of bits, each step halves the number of bits: 20 → 10 → 5 → 3 → 2. So the number of levels is about $\log_2 \log_2 n$. For a million elements that is 4 or 5, against 20 for the disjoint table.
+
+Each level costs $O(n)$ to prepare, for $O(n \log \log n)$ in total.
+
+## Choosing the level instantly
+
+If block sizes are powers of two, the top bit of `l ^ r` tells us the smallest aligned segment holding both ends, just as before. We prepare a tiny array that maps this bit to the level where the two ends share a segment but not a block.
+
+```cpp filename="sqrt_tree.hpp"
+// Any associative op, fixed array. Build O(n log log n), query O(1).
+template <class T, class Op>
+struct SqrtTree {
+    struct Level { int seg, blk; vector<T> pre, suf, between; };   // segment and block sizes, as bit counts
+    int n;
+    vector<T> a;
+    Op op;
+    vector<Level> levels;
+    vector<int> level_of;                         // top differing bit -> level
+
+    SqrtTree(const vector<T>& v, Op op) : n(v.size()), a(v), op(op) {
+        int bits = 1;
+        while ((1 << bits) < n) bits++;
+        level_of.assign(bits, 0);
+        for (int seg = bits; seg > 1; seg = (seg + 1) / 2) {
+            int blk = (seg + 1) / 2;
+            for (int h = blk; h < seg; h++) level_of[h] = levels.size();
+            build(seg, blk, 1 << bits);
+        }
+    }
+    void build(int seg, int blk, int cap) {
+        Level L{seg, blk, a, a, vector<T>(cap, a[0])};
+        for (int i = 1; i < n; i++)
+            if (i & ((1 << blk) - 1)) L.pre[i] = op(L.pre[i - 1], a[i]);
+        for (int i = n - 2; i >= 0; i--)
+            if ((i + 1) & ((1 << blk) - 1)) L.suf[i] = op(a[i], L.suf[i + 1]);
+        int per = 1 << (seg - blk);               // blocks per segment
+        for (int s = 0; s < n; s += 1 << seg)
+            for (int x = 0; x < per && s + (x << blk) < n; x++)
+                for (int y = x; y < per && s + (y << blk) < n; y++) {
+                    const T& whole = L.suf[s + (y << blk)];        // result of the entire block y
+                    T& cell = L.between[s + x * per + y];
+                    cell = x == y ? whole : op(L.between[s + x * per + y - 1], whole);
+                }
+        levels.push_back(move(L));
+    }
+    T query(int l, int r) const {                 // inclusive, 0-indexed
+        if (l == r) return a[l];
+        if (l + 1 == r) return op(a[l], a[r]);
+        const Level& L = levels[level_of[__lg(l ^ r)]];
+        int s = l >> L.seg << L.seg, per = 1 << (L.seg - L.blk);
+        int x = (l - s) >> L.blk, y = (r - s) >> L.blk;
+        T res = L.suf[l];
+        if (y - x > 1) res = op(res, L.between[s + (x + 1) * per + y - 1]);
+        return op(res, L.pre[r]);
+    }
+};
+```
+
+## Updates
+
+Changing one element affects one block per level, plus that segment's `between` table. The table at the top level has $n$ entries, so a direct update costs $O(n)$. The full version of the structure stores `between` as another small sqrt tree over the $\sqrt n$ block results, which brings an update down to $O(\sqrt n)$. The article linked below covers this and range updates.
+
+## Is it worth using?
+
+| | preparation, $n = 10^6$ | query |
+|--|--|--|
+| disjoint sparse table | about $20n$ combinations | 1 combination |
+| sqrt tree | about $12n$ to $15n$ combinations | 2 combinations |
+| segment tree | $n$ combinations | up to about 40 |
+
+In contests the disjoint table is simpler and almost always good enough. The sqrt tree is a beautiful example of **splitting into √n parts recursively**, an idea you will meet again in the [van Emde Boas tree](/ds/advanced/van-emde-boas).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subarray Sum Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/3226", difficulty: "—", concepts: [], why: "An associative merge that is not idempotent.", tier: "standard" },
+  { name: "Static RMQ", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/staticrmq", difficulty: "—", concepts: [], why: "Use it to check your implementation.", tier: "standard" },
+  { name: "New Year and Old Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/750/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Expensive combinations on a fixed array.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Cartesian Tree & RMQ](/ds/sparse/cartesian-rmq) specialises in minimums and gets preparation down to $O(n)$.
+
+**Further reading:** [cp-algorithms: Sqrt Tree](https://cp-algorithms.com/data_structures/sqrt-tree.html)

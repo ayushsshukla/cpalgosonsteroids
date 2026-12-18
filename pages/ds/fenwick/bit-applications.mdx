@@ -1,0 +1,157 @@
+---
+title: "BIT Applications & Patterns"
+description: "Five contest patterns built on one small tree. Inversions, counting smaller elements, increasing subsequences, distinct values in a range, and offline sorting of queries"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# BIT Applications & Patterns
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Classic Fenwick Tree", href: "/ds/fenwick/classic-bit" }, { title: "Coordinate Compression", href: "/ds/foundations/coordinate-compression" }]} />
+
+Most problems do not say "range sum with updates". They hide it. One idea unlocks nearly all of them:
+
+<Callout type="tip" title="Index the tree by value, not by position">
+Let position $x$ of the tree mean "how many elements **with value $x$** have I seen so far?". Then `prefix(x)` is the number of elements seen so far that are at most $x$.
+</Callout>
+
+Process the array in some order and insert elements as you go. At each moment the tree describes exactly the elements you have already passed.
+
+## Pattern 1: inversions
+
+Count pairs $i \lt j$ with $a_i \gt a_j$, i.e. pairs in the wrong order. This is also the minimum number of adjacent swaps needed to sort the array.
+
+Go left to right. When $a_j$ arrives, the larger elements before it number "seen so far" minus "seen so far with value at most $a_j$".
+
+Trace on `[3, 1, 2]`: 3 arrives, nothing before it. 1 arrives, one larger element (3). 2 arrives, one larger element (3). Total 2.
+
+```cpp filename="compress.hpp"
+// Replace values by ranks 1..m, where equal values get equal ranks. Returns m.
+int compress(vector<int>& a) {
+    vector<int> s = a;
+    sort(s.begin(), s.end());
+    s.erase(unique(s.begin(), s.end()), s.end());
+    for (int& x : a) x = lower_bound(s.begin(), s.end(), x) - s.begin() + 1;
+    return s.size();
+}
+```
+
+```cpp filename="inversions.hpp"
+// Pairs i < j with a[i] > a[j]. O(n log n).
+ll inversions(vector<int> a) {
+    Fenwick f(compress(a));
+    ll count = 0;
+    for (int i = 0; i < (int)a.size(); i++) {
+        count += i - f.prefix(a[i]);              // seen so far, minus those <= a[i]
+        f.add(a[i], 1);
+    }
+    return count;
+}
+```
+
+Running the same loop from right to left gives "how many smaller elements lie to my right". Combining both directions counts triples.
+
+## Pattern 2: best chain so far
+
+**Maximum-weight increasing subsequence.** Each element has a weight. Choose a strictly increasing subsequence with the largest total weight.
+
+Let $dp_i$ be the best total of a subsequence ending at $i$. Then $dp_i = w_i + \max dp_j$ over earlier $j$ with a smaller value.
+
+"The maximum over all values below $x$" is a *prefix maximum*. A Fenwick tree cannot do range maximum in general, but it **can** do prefix maximum when stored numbers only ever increase. No subtraction is needed, because the range always starts at 1.
+
+```cpp filename="weighted_lis.hpp"
+// Largest total weight of a strictly increasing subsequence (weights >= 0). O(n log n).
+ll weighted_lis(vector<int> a, const vector<ll>& w) {
+    int m = compress(a);
+    vector<ll> t(m + 1);                          // Fenwick tree with max instead of +
+    ll best = 0;
+    for (int i = 0; i < (int)a.size(); i++) {
+        ll dp = w[i];
+        ll before = 0;
+        for (int x = a[i] - 1; x > 0; x -= x & -x) before = max(before, t[x]);
+        dp += before;
+        for (int x = a[i]; x <= m; x += x & -x) t[x] = max(t[x], dp);
+        best = max(best, dp);
+    }
+    return best;
+}
+```
+
+With all weights 1 this is the ordinary LIS. To *count* increasing subsequences, use a normal sum tree: $dp_i = 1 + \sum dp_j$.
+
+## Pattern 3: sort the questions too
+
+If all queries are known in advance, you may answer them in any order you like. This is called working **offline**. Choose the order that keeps the tree simple.
+
+**Distinct values in a range.** For many pairs $(l, r)$: how many different values occur in $a_l \dots a_r$?
+
+Sort the queries by $r$ and sweep $r$ to the right. For each value, mark only its **last** occurrence so far with a 1 and everything else with 0. A value occurs in $[l, r]$ exactly when its last occurrence up to $r$ is at least $l$. So the answer is the number of marks from $l$ to $r$.
+
+When $a_r$ arrives, remove the old mark of this value and place a new one at $r$.
+
+```cpp filename="distinct_offline.hpp"
+// For each query (l, r), 1-based inclusive: number of distinct values. O((n + q) log n).
+vector<int> distinct_in_ranges(vector<int> a, const vector<pair<int, int>>& queries) {
+    int n = a.size(), m = compress(a);
+    vector<vector<int>> at(n + 1);                // queries grouped by right end
+    for (int i = 0; i < (int)queries.size(); i++) at[queries[i].second].push_back(i);
+    Fenwick f(n);
+    vector<int> last(m + 1), ans(queries.size());
+    for (int r = 1; r <= n; r++) {
+        int v = a[r - 1];
+        if (last[v]) f.add(last[v], -1);
+        f.add(r, 1);
+        last[v] = r;
+        for (int i : at[r]) ans[i] = f.sum(queries[i].first, r);
+    }
+    return ans;
+}
+```
+
+## Pattern 4: points inside rectangles
+
+Given points and many rectangles, count the points in each. Sweep $x$ from left to right, inserting points into a tree indexed by $y$. A rectangle $[x_1, x_2] \times [y_1, y_2]$ is "count at time $x_2$" minus "count just before time $x_1$", each restricted to $[y_1, y_2]$. So every rectangle becomes two queries.
+
+Many problems are this one in disguise. "How many positions in $[l, r]$ hold a value at most $x$?" is a rectangle question where position is one axis and value is the other.
+
+## Pattern 5: simulate removals
+
+Keep a tree with a 1 at every position that is still present. The [k-th element walk](/ds/fenwick/classic-bit) then finds "the $k$-th remaining element" in $O(\log n)$. It solves Josephus-style problems and rebuilding a permutation from its inversion counts.
+
+## How to recognise these problems
+
+| Phrase in the statement | Pattern |
+|--|--|
+| "pairs with $i \lt j$ and …" | 1: sweep by position, index by value |
+| "minimum adjacent swaps" | 1 |
+| "longest" or "number of" increasing … | 2 |
+| queries given up front, hard to answer in order | 3 |
+| two independent inequality conditions | 4 |
+| three inequality conditions | sort by one, then use [CDQ divide and conquer](/dp/speedups) or a [2D tree](/ds/fenwick/2d-bit) |
+| "the $k$-th remaining" | 5 |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Nested Ranges Count", platform: "CSES", link: "https://cses.fi/problemset/task/2169", difficulty: "—", concepts: [], why: "Sort intervals by one end, count by the other.", tier: "warmup" },
+  { name: "Collecting Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/2216", difficulty: "—", concepts: [], why: "Think in terms of positions of values.", tier: "warmup" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "Pattern 3, exactly as above.", tier: "standard" },
+  { name: "Increasing Subsequence II", platform: "CSES", link: "https://cses.fi/problemset/task/1748", difficulty: "—", concepts: [], why: "Count the subsequences: Pattern 2 with sums.", tier: "standard" },
+  { name: "Moving Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1311/F", difficulty: "1900", concepts: ["data structures", "divide and conquer"], why: "Pairs of moving points. Reduce it to counting by value.", tier: "standard" },
+  { name: "Infinite Inversions", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/540/E", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Inversions on a huge sequence where most positions are untouched.", tier: "standard" },
+  { name: "String Reversal", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1430/E", difficulty: "1900", concepts: ["data structures", "greedy"], why: "Minimum adjacent swaps to reverse a string.", tier: "standard" },
+  { name: "Mishka and Interesting sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/703/D", difficulty: "2100", concepts: ["data structures"], why: "XOR of values that occur an even number of times. Pattern 3 plus a neat XOR identity.", tier: "advanced" },
+  { name: "REQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/594/D", difficulty: "2500", concepts: ["data structures", "number theory"], why: "Products of primes in a range, offline by last occurrence.", tier: "advanced" },
+  { name: "Nested Segments", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/652/D", difficulty: "1800", concepts: ["data structures", "sortings"], why: "Nested segments, output per segment.", tier: "advanced" }
+]} />
+## Where to go next
+
+[2D Fenwick Tree](/ds/fenwick/2d-bit) handles Pattern 4 when the points change over time. For queries you cannot sort this way, see [Mo's algorithm](/ds/sqrt/mos-algorithm).
+
+**Further reading:** [USACO Guide: Point Update Range Sum](https://usaco.guide/gold/PURS) · [USACO Guide: Offline Range Queries](https://usaco.guide/plat/RURQ)

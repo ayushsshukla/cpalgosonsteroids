@@ -1,0 +1,153 @@
+---
+title: "DSU on Trees (Small-to-Large)"
+description: "Collect information about every subtree at once by always pouring the smaller container into the larger one"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# DSU on Trees (Small-to-Large)
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }, { title: "Trees", href: "/graphs/trees" }]} />
+
+**The problem.** Every node of a rooted tree has a colour. For *every* node, how many different colours occur in its subtree?
+
+Collecting the colours separately for each node costs $O(n^2)$ on a long chain. We want to reuse the children's results.
+
+## Pour the small bucket into the large one
+
+Each child hands up a `set` with the colours of its subtree. The parent must combine them.
+
+When combining two buckets, do not pour both into a new one. Keep the larger, and pour the smaller into it.
+
+<Callout type="theorem" title="Why this is fast">
+Every time an element is poured, it ends up in a bucket at least twice as large as the one it left. A bucket never exceeds $n$ elements, so no element is poured more than $\log_2 n$ times. All merges together move at most $n \log_2 n$ elements.
+</Callout>
+
+It is the same argument that keeps the trees in [union-find](/ds/dsu/classic) shallow.
+
+```cpp filename="small_to_large.hpp"
+// Distinct colours in every subtree (root 0). O(n log^2 n) with set.
+vector<int> subtree_distinct(const vector<vector<int>>& g, const vector<int>& colour) {
+    int n = g.size();
+    vector<int> ans(n), parent(n, -1), order = {0};
+    for (int i = 0; i < (int)order.size(); i++)   // parents come before children
+        for (int v : g[order[i]])
+            if (v != parent[order[i]]) { parent[v] = order[i]; order.push_back(v); }
+    vector<set<int>> bucket(n);
+    for (int i = n - 1; i >= 0; i--) {
+        int u = order[i];
+        bucket[u].insert(colour[u]);
+        ans[u] = bucket[u].size();
+        if (i == 0) break;
+        auto &mine = bucket[u], &up = bucket[parent[u]];
+        if (mine.size() > up.size()) swap(mine, up);      // O(1): only pointers are swapped
+        for (int c : mine) up.insert(c);
+        mine.clear();
+    }
+    return ans;
+}
+```
+
+`swap` on containers does not copy anything. That is essential.
+
+## The version with one shared array
+
+Sets are slow, and some questions need a plain array of counts. This variant, often called **sack**, uses a single global count array for the whole tree.
+
+Call the child with the largest subtree the **heavy child**. For each node $u$:
+
+1. Solve all the other (light) children first. After each one, **erase** its elements from the array.
+2. Solve the heavy child and **keep** its elements.
+3. Add $u$ itself and, once more, all elements of the light subtrees.
+4. The array now describes exactly the subtree of $u$. Read off the answer.
+
+A node is re-added once for each light edge on the way up to the root. Crossing a light edge at least doubles the subtree size, so there are at most $\log_2 n$ such edges, and the total is $O(n \log n)$ additions.
+
+Written out using DFS numbering, so that each subtree is a range of positions:
+
+```cpp filename="sack.hpp"
+// For every node: sum of the colours that occur most often in its subtree (root 0). Colours in 0..V-1. O(n log n).
+vector<ll> dominant_colour_sums(const vector<vector<int>>& g, const vector<int>& colour, int V) {
+    int n = g.size();
+    vector<int> size(n, 1), heavy(n, -1), in(n), at(n), cnt(V);
+    vector<ll> ans(n);
+    int timer = 0, best = 0;
+    ll sum = 0;
+    auto number = [&](auto&& self, int u, int p) -> void {
+        in[u] = timer; at[timer++] = u;
+        for (int v : g[u]) if (v != p) {
+            self(self, v, u);
+            size[u] += size[v];
+            if (heavy[u] == -1 || size[v] > size[heavy[u]]) heavy[u] = v;
+        }
+    };
+    number(number, 0, -1);
+    auto add = [&](int u) {
+        int c = ++cnt[colour[u]];
+        if (c > best) { best = c; sum = 0; }
+        if (c == best) sum += colour[u];
+    };
+    auto solve = [&](auto&& self, int u, int p, bool keep) -> void {
+        for (int v : g[u]) if (v != p && v != heavy[u]) self(self, v, u, false);
+        if (heavy[u] != -1) self(self, heavy[u], u, true);
+        add(u);
+        for (int v : g[u]) if (v != p && v != heavy[u])
+            for (int i = in[v]; i < in[v] + size[v]; i++) add(at[i]);
+        ans[u] = sum;
+        if (!keep) {
+            for (int i = in[u]; i < in[u] + size[u]; i++) cnt[colour[at[i]]] = 0;
+            best = 0; sum = 0;
+        }
+    };
+    solve(solve, 0, -1, false);
+    return ans;
+}
+```
+
+Note that nothing is ever removed one at a time, only everything at once. So the sack also works for quantities like "most common value", where single removals are awkward.
+
+The recursion is as deep as the tree. For a chain of $10^6$ nodes you need a large stack or an iterative version.
+
+## Which version?
+
+| Situation | Use |
+|--|--|
+| Merge `set`, `map` or sorted data | first version |
+| Answer depends on counts in an array | sack |
+| Subtree sums only | plain DFS, nothing special |
+| Merging segment trees indexed by value | segment tree merging, $O(n \log n)$ without the size rule |
+| Subtree queries **with updates** | DFS numbering plus a [Fenwick tree](/ds/fenwick/classic-bit) |
+
+## Merging by depth: even cheaper
+
+If the bucket is indexed by *depth* (for example "how many nodes at each distance below me"), merge the shallower into the deeper. Each merge costs the shorter height, and the total is only $O(n)$. This variant is known as long-path decomposition.
+
+## Common mistakes
+
+1. **Passing containers by value.** One hidden copy per node brings back $O(n^2)$.
+2. **Using the bucket of a child after it has been merged.** It was swapped or cleared. Record answers before merging.
+3. **Choosing by number of nodes when the bucket holds something else.** Compare the sizes of the containers themselves.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Colors", platform: "CSES", link: "https://cses.fi/problemset/task/1139", difficulty: "—", concepts: [], why: "The first version, exactly.", tier: "warmup" },
+  { name: "Lomsat gelral", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/E", difficulty: "2300", concepts: ["data structures", "dfs and similar"], why: "The sack, exactly.", tier: "standard" },
+  { name: "Blood Cousins", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/208/E", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Count cousins: nodes at a given depth in a subtree.", tier: "standard" },
+  { name: "Blood Cousins Return", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/246/E", difficulty: "2400", concepts: ["binary search", "data structures"], why: "Distinct names at a given depth in a subtree.", tier: "standard" },
+  { name: "Dominant Indices", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1009/F", difficulty: "2300", concepts: ["data structures", "dsu"], why: "Merge by depth.", tier: "standard" },
+  { name: "Tree Requests", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/570/D", difficulty: "2200", concepts: ["binary search", "bitmasks"], why: "Can the letters at a depth form a palindrome? Parity masks.", tier: "advanced" },
+  { name: "XOR Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1709/E", difficulty: "2400", concepts: ["bitmasks", "data structures"], why: "XOR along paths: merge sets with a shared offset.", tier: "advanced" },
+  { name: "Arpa\u2019s letter-marked tree and Mehrdad\u2019s Dokhtar-kosh paths", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/741/D", difficulty: "2900", concepts: ["data structures", "dfs and similar"], why: "Longest path that can be rearranged to a palindrome.", tier: "killer" }
+]} />
+## Where to go next
+
+[DSU with Rollback](/ds/dsu/rollback-dsu) teaches union-find to undo.
+
+**Further reading:** [USACO Guide: Small-To-Large Merging](https://usaco.guide/plat/merging) · [Codeforces blog: Sack (DSU on tree)](https://codeforces.com/blog/entry/44351)

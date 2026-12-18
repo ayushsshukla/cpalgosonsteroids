@@ -1,0 +1,113 @@
+---
+title: "Bipartite DSU"
+description: "Handle facts of the form \"these two are on opposite sides\", and find the first moment they become impossible"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bipartite DSU
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }]} />
+
+**The problem.** People must be split into two teams. Facts arrive one at a time: "$a$ and $b$ are on **different** teams". After each fact, can a valid split still exist?
+
+In graph language: edges are added one by one, and we want to know whether the graph is still **bipartite**, that is, whether it has no cycle of odd length.
+
+If all edges were known at the start, a single BFS that colours nodes alternately would do. The structures here handle edges as they arrive.
+
+## Way 1: two copies of everyone
+
+For each person $a$, create two nodes: "$a$ is on team 0" and "$a$ is on team 1". A fact then links statements that imply each other.
+
+| Fact | Unite |
+|--|--|
+| $a$ and $b$ are on different teams | $(a, 0)$ with $(b, 1)$, and $(a, 1)$ with $(b, 0)$ |
+| $a$ and $b$ are on the same team | $(a, 0)$ with $(b, 0)$, and $(a, 1)$ with $(b, 1)$ |
+
+If $(a, 0)$ and $(a, 1)$ ever land in the same group, then "$a$ is on team 0" implies "$a$ is on team 1". That is a contradiction, and no split exists.
+
+```cpp filename="double_dsu.hpp"
+// Facts about two teams, using 2n nodes of an ordinary DSU.
+struct TwoTeams {
+    int n;
+    DSU d;
+    bool ok = true;
+    TwoTeams(int n) : n(n), d(2 * n) {}
+    void different(int a, int b) { d.unite(a, b + n); d.unite(a + n, b); ok = ok && !d.same(a, a + n); }
+    void equal(int a, int b) { d.unite(a, b); d.unite(a + n, b + n); ok = ok && !d.same(a, a + n); }
+};
+```
+
+It is easy to remember and hard to get wrong. It also extends to three roles with $3n$ nodes, as in "A beats B, B beats C, C beats A".
+
+## Way 2: store which side of the leader you are on
+
+This is a [weighted DSU](/ds/dsu/weighted-dsu) in which the weight is one bit: 0 for "same team as my parent", 1 for "other team". Bits along the path combine with XOR.
+
+Use it when you need information **per component**, such as how many people are on each side.
+
+```cpp filename="parity_dsu.hpp"
+// DSU with one bit per node, and the number of members on each side of every component.
+struct ParityDSU {
+    vector<int> p, side;                          // side[x]: 1 if x is opposite its parent
+    vector<array<int, 2>> cnt;                    // at a leader: members on its own side / the other side
+    vector<char> bad;                             // at a leader: this component has an odd cycle
+    ParityDSU(int n) : p(n, -1), side(n), cnt(n, {1, 0}), bad(n) {}
+
+    int find(int x) {
+        if (p[x] < 0) return x;
+        int parent = p[x], root = find(parent);
+        if (parent != root) side[x] ^= side[parent];
+        return p[x] = root;
+    }
+    // diff = 1: a and b are on different sides; diff = 0: same side. False on contradiction.
+    bool unite(int a, int b, int diff) {
+        int A = find(a), B = find(b);
+        int s = side[a] ^ side[b] ^ diff;         // relation between the two leaders
+        if (A == B) { if (s) bad[A] = 1; return s == 0; }
+        if (-p[A] < -p[B]) swap(A, B);
+        p[A] += p[B];
+        p[B] = A;
+        side[B] = s;
+        cnt[A][0] += cnt[B][s];
+        cnt[A][1] += cnt[B][s ^ 1];
+        bad[A] |= bad[B];
+        return true;
+    }
+    int smaller_side(int x) { int r = find(x); return min(cnt[r][0], cnt[r][1]); }
+};
+```
+
+No sign has to be flipped when swapping `A` and `B`, because "opposite" reads the same in both directions.
+
+## Example: at most how many liars?
+
+Each person is always honest or always a liar. "$a$ says $b$ is honest" means $a$ and $b$ are of the *same* kind: either both are honest, or $a$ lies and $b$ is a liar too. "$a$ says $b$ is a liar" means they are of *different* kinds.
+
+In each component, one side is honest and the other lies, and we may choose which. So the maximum number of liars is the sum over components of the larger side.
+
+## When edges also disappear
+
+Once an odd cycle appears, it stays, as long as edges are only added. If edges can be removed, combine this page with [rollback](/ds/dsu/rollback-dsu) and the [segment tree over time](/ds/dsu/offline-connectivity). For rollback, drop the path compression and compute `side` by walking up.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Building Teams", platform: "CSES", link: "https://cses.fi/problemset/task/1668", difficulty: "—", concepts: [], why: "All edges known: BFS colouring is enough.", tier: "warmup" },
+  { name: "The Number of Imposters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1594/D", difficulty: "1700", concepts: ["constructive algorithms", "dfs and similar"], why: "The liars example, exactly.", tier: "standard" },
+  { name: "The Door Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/776/D", difficulty: "2000", concepts: ["2-sat", "dfs and similar"], why: "Each door has two switches: \"same\" and \"different\" facts.", tier: "standard" },
+  { name: "Prefix Enlightenment", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1290/C", difficulty: "2400", concepts: ["dfs and similar", "dsu"], why: "Minimum number of presses, with counts per side.", tier: "standard" },
+  { name: "Dividing Kingdom II", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/687/D", difficulty: "2500", concepts: ["brute force", "data structures"], why: "Add edges from heaviest to lightest until an odd cycle appears.", tier: "standard" },
+  { name: "Bipartite Checking", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/F", difficulty: "2500", concepts: ["data structures", "dsu"], why: "Edges with lifetimes: is the graph bipartite at each moment?", tier: "advanced" },
+  { name: "Team-Building", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1444/C", difficulty: "2500", concepts: ["data structures", "dfs and similar"], why: "Are two groups together still bipartite? Uses rollback.", tier: "advanced" }
+]} />
+## Where to go next
+
+[DSU on Trees](/ds/dsu/dsu-on-trees) takes "small joins large" in a different direction.
+
+**Further reading:** [cp-algorithms: DSU, parity of the path length](https://cp-algorithms.com/data_structures/disjoint_set_union.html)

@@ -1,0 +1,86 @@
+---
+title: "Range Update, Point Query"
+description: "Add a value to a whole range and read any single element, by storing changes instead of values"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Update, Point Query
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Classic Fenwick Tree", href: "/ds/fenwick/classic-bit" }, { title: "Difference Arrays", href: "/ds/basic/prefix-difference" }]} />
+
+**The problem.** Requests are now reversed:
+
+- add $v$ to every position from $l$ to $r$
+- report the value at position $i$
+
+The classic tree would need one `add` per element of the range. That is too slow.
+
+## Store the changes
+
+A [difference array](/ds/basic/prefix-difference) turns "add $v$ to a range" into two small edits: $+v$ where the range begins, and $-v$ just after it ends. The value at position $i$ is then the sum of all changes up to $i$.
+
+That is a **prefix sum over an array that keeps changing**, which is precisely what a Fenwick tree does. So keep the difference array inside one.
+
+| Request | On the difference array |
+|--|--|
+| add $v$ to $l..r$ | `add(l, v)` and `add(r + 1, -v)` |
+| value at $i$ | `prefix(i)` |
+
+```cpp filename="range_add_point.hpp"
+// Positions 1..n, all values start at 0. Both operations O(log n).
+struct RangeAddPoint {
+    int n;
+    vector<ll> t;
+    RangeAddPoint(int n) : n(n), t(n + 2) {}
+    void add_at(int i, ll v) { for (; i <= n; i += i & -i) t[i] += v; }
+
+    void add(int l, int r, ll v) {                // a[l..r] += v
+        add_at(l, v);
+        add_at(r + 1, -v);                        // does nothing when r == n
+    }
+    ll get(int i) const {                         // a[i]
+        ll s = 0;
+        for (; i > 0; i -= i & -i) s += t[i];
+        return s;
+    }
+};
+```
+
+**Trace.** With $n = 6$: add 5 to 2..4, then add 1 to 3..6. The changes are $+5$ at 2, $-5$ at 5, $+1$ at 3. (The $-1$ would be at 7, outside the array.) The value at 4 is $5 + 1 = 6$. The value at 5 is $5 + 1 - 5 = 1$.
+
+If the array does not start at zero, keep the original values in a separate array and return `a[i] + get(i)`.
+
+## A useful view: counting what covers a point
+
+With $v = 1$, `get(i)` is the number of added ranges that cover $i$. So the structure also answers "how many of the intervals so far contain this point?".
+
+## Updating subtrees
+
+Number the nodes of a rooted tree in the order a DFS first reaches them. Each subtree is then a contiguous range of numbers. So "add $v$ to everyone below node $u$" is one range update, and "value of node $u$" is one point query. Many tree problems reduce to this page after that renumbering.
+
+## Common mistakes
+
+1. **Forgetting `r + 1`.** Without the closing change, the addition leaks to the end of the array.
+2. **Mixing up meanings.** Here `prefix(i)` is *one element*, not a sum of elements. If you need sums as well, go to the [next page](/ds/fenwick/range-range).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Range Update Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1651", difficulty: "—", concepts: [], why: "Exactly this page.", tier: "warmup" },
+  { name: "Subtree Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1137", difficulty: "—", concepts: [], why: "The mirrored version on a tree: point update, subtree sum.", tier: "standard" },
+  { name: "Little Girl and Maximum Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/276/C", difficulty: "1500", concepts: ["data structures", "greedy"], why: "Count how often each index is used. A plain difference array is enough.", tier: "standard" },
+  { name: "Propagating tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/383/C", difficulty: "2000", concepts: ["data structures", "dfs and similar"], why: "Subtree updates where the sign alternates with depth.", tier: "standard" },
+  { name: "Valera and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/369/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Count segments that contain at least one query point, offline.", tier: "advanced" },
+  { name: "Iahub and Xors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/341/D", difficulty: "2500", concepts: ["data structures"], why: "The 2D XOR version of the range\u2013range idea.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Range Update, Range Query](/ds/fenwick/range-range) adds range sums using a second tree.
+
+**Further reading:** [cp-algorithms: Fenwick Tree, range operations](https://cp-algorithms.com/data_structures/fenwick.html)

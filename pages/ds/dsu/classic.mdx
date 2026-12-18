@@ -1,10 +1,8 @@
 ---
-title: Union-Find (DSU)
-description: Disjoint Set Union with path compression and union by rank — near O(1) per operation
+title: "Union-Find (DSU)"
+description: "Merge groups and test membership in almost constant time. Why the naive version is slow, the two fixes, and the patterns that use it"
 ---
 
-import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -12,323 +10,140 @@ import { ProblemTable } from '../../../components/ProblemTable'
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-easy">Easy</span>
-  <span className="badge badge-easy">Core DS</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Arrays", href: "/ds/basic/arrays" },
-  { title: "Trees Basics", href: "/ds/foundations" }
-]} />
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
 
-## Why This Topic Matters
+**The problem.** There are $n$ people. From time to time you learn that two of them are friends. At any moment you may be asked: are $a$ and $b$ connected through some chain of friends?
 
-DSU (Disjoint Set Union), also known as Union-Find, solves the **dynamic connectivity** problem: maintain a partition of $n$ elements as you merge groups, and answer "are $a$ and $b$ in the same group?" in near $O(1)$.
+You could run a search through the graph for each question, but that costs $O(n)$ every time.
 
-Used in: Kruskal's MST, offline LCA, offline graph connectivity, social network problems, grid problems.
+## Every group elects a leader
 
-**Contest relevance**: Appears constantly in Codeforces Div.2 C/D, USACO Silver/Gold, CSES. Every competitive programmer must know this.
+Give each group one leader. Two people are in the same group exactly when they have the same leader.
 
----
+Each person stores one number, their **parent**: somebody in the group who is closer to the leader. The leader is their own parent. To find your leader, keep asking "who is your parent?" until someone answers "me".
 
-## Learning Objectives
-
-- Implement DSU with path compression and union by rank/size
-- Prove the near-$O(1)$ amortized complexity via inverse Ackermann function
-- Apply DSU to connectivity, MST, cycle detection problems
-- Understand weighted DSU for relative information
-
----
-
-## Intuition
-
-Represent each set as a **rooted tree**. Each element points to its parent. The root is the **representative** of the set.
-
-- **Find**: follow parent pointers to root → O(tree height)
-- **Union**: make root of one tree point to root of other → O(1) after find
-
-**Problem**: without optimization, trees can degenerate into chains — $O(n)$ per find.
-
-**Solution**: two optimizations together give near-$O(1)$:
-1. **Path compression**: after finding root, make every node on the path point directly to root.
-2. **Union by rank/size**: always attach smaller tree under root of larger tree.
-
----
-
-## Implementation
+To merge two groups, let one leader report to the other. One number changes.
 
 ```cpp
+int find(int x) { return p[x] == x ? x : find(p[x]); }
+void unite(int a, int b) { p[find(a)] = find(b); }
+```
+
+This is correct. But if you are unlucky, the chain becomes $1 \to 2 \to 3 \to \cdots \to n$, and `find(1)` takes $n$ steps.
+
+## Two fixes
+
+**Small joins large.** Always let the leader of the *smaller* group report to the leader of the larger. Your distance to the leader grows only when your group is the smaller one, and then your group at least doubles. A group cannot double more than $\log_2 n$ times, so no chain is longer than $\log_2 n$.
+
+**Path compression.** After walking up to find the leader, point everybody you passed on the way directly to the leader. The next search from any of them takes one step.
+
+```cpp filename="dsu.hpp"
 struct DSU {
-    vector<int> parent, rank_;
-    int components;
-
-    DSU(int n) : parent(n), rank_(n, 0), components(n) {
-        iota(parent.begin(), parent.end(), 0);
-    }
-
-    int find(int x) {
-        if (parent[x] != x) parent[x] = find(parent[x]);  // path compression
-        return parent[x];
-    }
-
-    bool unite(int x, int y) {
-        x = find(x); y = find(y);
-        if (x == y) return false;
-        if (rank_[x] < rank_[y]) swap(x, y);
-        parent[y] = x;
-        if (rank_[x] == rank_[y]) rank_[x]++;
-        components--;
+    vector<int> p;                                // p[x] < 0: x is a leader and -p[x] is the group size
+    int groups;
+    DSU(int n) : p(n, -1), groups(n) {}
+    int find(int x) { return p[x] < 0 ? x : p[x] = find(p[x]); }      // with path compression
+    bool same(int a, int b) { return find(a) == find(b); }
+    int size(int x) { return -p[find(x)]; }
+    bool unite(int a, int b) {                    // returns false if they were already together
+        a = find(a);
+        b = find(b);
+        if (a == b) return false;
+        if (-p[a] < -p[b]) swap(a, b);            // a is the larger group
+        p[a] += p[b];
+        p[b] = a;
+        groups--;
         return true;
-    }
-
-    bool connected(int x, int y) { return find(x) == find(y); }
-};
-```
-
-### Union by Size (Alternative)
-
-```cpp
-struct DSU {
-    vector<int> parent, size;
-    int components;
-
-    DSU(int n) : parent(n), size(n, 1), components(n) {
-        iota(parent.begin(), parent.end(), 0);
-    }
-
-    int find(int x) {
-        while (parent[x] != x) {
-            parent[x] = parent[parent[x]];  // path halving (iterative)
-            x = parent[x];
-        }
-        return x;
-    }
-
-    bool unite(int x, int y) {
-        x = find(x); y = find(y);
-        if (x == y) return false;
-        if (size[x] < size[y]) swap(x, y);
-        parent[y] = x;
-        size[x] += size[y];
-        components--;
-        return true;
-    }
-
-    int get_size(int x) { return size[find(x)]; }
-};
-```
-
-**Path halving** is an alternative to full path compression: make every other node on the path point to its grandparent. Equally fast in practice, avoids recursion stack.
-
----
-
-## Complexity Analysis
-
-<Callout type="theorem" title="Complexity Theorem">
-With both path compression and union by rank/size, each operation takes $O(\alpha(n))$ amortized, where $\alpha$ is the **inverse Ackermann function**.
-
-For all practical purposes, $\alpha(n) \leq 4$ for any $n$ you'll ever encounter (including $n = 10^{80}$).
-
-This is essentially $O(1)$ per operation.
-</Callout>
-
-<Callout type="proof">
-The proof uses a potential function argument. The key idea: path compression reduces future path lengths, and the amortized cost accounts for this reduction. The Ackermann function grows so fast that its inverse is essentially constant.
-
-Without rank but with path compression alone: $O(\log n)$ amortized.
-Without compression but with union by rank: $O(\log n)$ worst case.
-Both together: $O(\alpha(n))$ amortized.
-</Callout>
-
-<ComplexityTable rows={[
-  { operation: "Build", time: "O(n)", space: "O(n)" },
-  { operation: "Find (with path compression)", time: "O(α(n)) amortized", space: "O(1)" },
-  { operation: "Union", time: "O(α(n)) amortized", space: "O(1)" },
-  { operation: "Connected query", time: "O(α(n)) amortized", space: "O(1)" },
-  { operation: "m operations on n elements", time: "O((n + m) α(n))", space: "O(n)" },
-]} />
-
----
-
-## Weighted DSU
-
-Store additional information along edges. Classic example: **relative values**.
-
-**Problem**: elements have relative offsets. `relate(a, b, d)` means `val[b] - val[a] = d`. Answer queries `diff(a, b)`.
-
-```cpp
-struct WeightedDSU {
-    vector<int> parent;
-    vector<long long> weight;  // weight[x] = val[x] - val[find(x)]
-
-    WeightedDSU(int n) : parent(n), weight(n, 0) {
-        iota(parent.begin(), parent.end(), 0);
-    }
-
-    pair<int, long long> find(int x) {
-        if (parent[x] == x) return {x, 0};
-        auto [root, w] = find(parent[x]);
-        parent[x] = root;
-        weight[x] += w;
-        return {root, weight[x]};
-    }
-
-    // Declare: val[b] - val[a] = d
-    bool relate(int a, int b, long long d) {
-        auto [ra, wa] = find(a);
-        auto [rb, wb] = find(b);
-        if (ra == rb) {
-            // Already connected: check consistency
-            return wb - wa == d;
-        }
-        parent[ra] = rb;
-        weight[ra] = wb - wa - d;  // val[ra] - val[rb] = ?
-        return true;
-    }
-
-    // Query: val[b] - val[a] = ?
-    // Returns {true, diff} if connected
-    pair<bool, long long> diff(int a, int b) {
-        auto [ra, wa] = find(a);
-        auto [rb, wb] = find(b);
-        if (ra != rb) return {false, 0};
-        return {true, wb - wa};
     }
 };
 ```
 
----
+One array is enough. A leader has no parent to store, so its slot holds the group size as a negative number.
 
-## Bipartite DSU
+## How fast is it?
 
-Track whether a graph (built incrementally with `add_edge`) is bipartite.
+With both fixes, $m$ operations take $O(m \cdot \alpha(n))$ time. Here $\alpha$ is the inverse Ackermann function, which grows so slowly that it is at most 4 for any input that could exist. Treat it as a constant.
 
-```cpp
-struct BipartiteDSU {
-    vector<int> parent, dist;  // dist[x] = parity of x relative to root
+The proof is long; see the references. With only *one* of the two fixes you still get $O(\log n)$, which also passes in practice. Remember this, because the [rollback version](/ds/dsu/rollback-dsu) has to give up path compression.
 
-    BipartiteDSU(int n) : parent(n), dist(n, 0) {
-        iota(parent.begin(), parent.end(), 0);
-    }
+## Pattern 1: does this edge create a cycle?
 
-    pair<int, int> find(int x) {
-        if (parent[x] == x) return {x, 0};
-        auto [root, d] = find(parent[x]);
-        dist[x] ^= d;
-        parent[x] = root;
-        return {root, dist[x]};
-    }
+`unite` returns `false` when both ends were already connected. In a graph, that means this edge closes a cycle.
 
-    // Add edge (u, v) of given parity (0 = same side, 1 = different)
-    // Returns false if contradiction (odd cycle)
-    bool add_edge(int u, int v, int parity = 1) {
-        auto [ru, du] = find(u);
-        auto [rv, dv] = find(v);
-        if (ru == rv) return (du ^ dv) == parity;
-        parent[ru] = rv;
-        dist[ru] = du ^ dv ^ parity;
-        return true;
-    }
+This gives **Kruskal's algorithm** for a minimum spanning tree: sort the edges by weight, and take each edge for which `unite` returns `true`.
 
-    bool same_side(int u, int v) {
-        auto [ru, du] = find(u);
-        auto [rv, dv] = find(v);
-        return ru == rv && (du ^ dv) == 0;
-    }
-};
-```
-
----
-
-## Common Patterns
-
-### Kruskal's MST
-
-```cpp
-sort(edges.begin(), edges.end());  // sort by weight
-DSU dsu(n);
-long long mst_cost = 0;
-for (auto [w, u, v] : edges) {
-    if (dsu.unite(u, v)) mst_cost += w;
+```cpp filename="kruskal.hpp"
+// Total weight of a minimum spanning tree, or -1 if the graph is not connected. O(m log m).
+ll kruskal(int n, vector<array<int, 3>> edges) {  // {weight, u, v}
+    sort(edges.begin(), edges.end());
+    DSU d(n);
+    ll total = 0;
+    for (auto [w, u, v] : edges)
+        if (d.unite(u, v)) total += w;
+    return d.groups == 1 ? total : -1;
 }
 ```
 
-### Offline LCA (Tarjan's Algorithm)
+## Pattern 2: play time backwards
 
-```cpp
-// Process DFS; when DFS from u finishes, unite u with its parent
-// When processing query (u, v) and v is already visited: LCA = find(v)
+DSU cannot delete edges. But if all deletions are known in advance, start from the final graph and process the operations in reverse. Every deletion becomes an insertion.
+
+The same applies to thresholds. "For each $x$, how many groups exist if we use only edges of weight at most $x$?" Sort by weight and add edges one by one.
+
+## Pattern 3: skip what is finished
+
+You must paint ranges of a wall, and each cell keeps its *first* colour. Painting a cell twice is wasted work.
+
+Let `find(i)` mean "the first unpainted cell at position $i$ or later". After painting cell $i$, unite it with $i + 1$. Each cell is then visited once over all operations, no matter how many ranges overlap.
+
+```cpp filename="next_free.hpp"
+// Each operation {l, r, c} paints the still-unpainted cells of [l, r]. Returns the final colours (0 = none).
+vector<int> paint_once(int n, const vector<array<int, 3>>& ops) {
+    vector<int> colour(n), next(n + 1);
+    iota(next.begin(), next.end(), 0);
+    auto find = [&](int x) {
+        while (next[x] != x) x = next[x] = next[next[x]];
+        return x;
+    };
+    for (auto [l, r, c] : ops)
+        for (int i = find(l); i <= r; i = find(i)) { colour[i] = c; next[i] = i + 1; }
+    return colour;
+}
 ```
 
-### Grid Connectivity
+If the *last* colour should win, process the operations in reverse.
 
-```cpp
-// Map 2D coordinates to 1D: node(r, c) = r * cols + c
-DSU dsu(rows * cols);
-for each adjacent pair (r1,c1), (r2,c2) with same value:
-    dsu.unite(node(r1,c1), node(r2,c2));
-```
+Here the direction of each link has a meaning, so we cannot use "small joins large". Path compression alone gives $O(\log n)$, which is fine.
 
-### Counting Components
+## Storing more about each group
 
-```cpp
-DSU dsu(n);
-for (auto [u, v] : edges) dsu.unite(u, v);
-cout << dsu.components << "\n";
-```
+Anything you can combine can be stored at the leader: the sum, minimum, maximum, number of edges, a list of members. Combine the two values inside `unite`, at the moment `b` is attached to `a`.
 
----
+## Common mistakes
 
-## Common Mistakes
+1. **Comparing `p[a] == p[b]` instead of `find(a) == find(b)`.** Parents are not leaders.
+2. **Updating data at `a` before replacing it by its leader.** Always call `find` first.
+3. **Uniting a group with itself.** Without the early return, the size is doubled.
+4. **Deep recursion.** With union by size, depth is at most about 20. If you drop it, write `find` as a loop.
 
-1. **Calling `find` without path compression**: correct but slow for large inputs.
-2. **Union by rank forgetting to increment rank**: only increment when ranks are equal.
-3. **Not initializing parent**: `parent[i] = i` for all `i`.
-4. **0-indexed vs 1-indexed confusion**: be consistent.
-5. **Weighted DSU wrong weight direction**: define weight carefully before coding.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Road Construction",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1676",
-    difficulty: "1000",
-    concepts: ["DSU", "connectivity"],
-    why: "Canonical DSU problem",
-    tier: "warmup"
-  },
-  {
-    name: "Building Teams",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1668",
-    difficulty: "1200",
-    concepts: ["bipartite DSU", "2-coloring"],
-    tier: "warmup"
-  },
-  { name: "Path Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1213/G", difficulty: "1800", concepts: ["divide and conquer", "dsu", "graphs"], tier: "standard" },
-  { name: "Roads not only in Berland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/25/D", difficulty: "1900", concepts: ["dsu", "graphs", "trees"], tier: "standard" },
-  { name: "Dividing Kingdom II", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/687/D", difficulty: "2500", concepts: ["brute force", "data structures", "dsu"], tier: "killer" },
-  { name: "Unionfind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/unionfind", difficulty: "—", concepts: ["union-find", "judge your template"], tier: "warmup" },
-  { name: "The Number of Imposters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1594/D", difficulty: "1700", concepts: ["constructive algorithms", "dfs and similar", "dp"], tier: "standard" }
+  { name: "Unionfind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/unionfind", difficulty: "—", concepts: [], why: "Test your template.", tier: "warmup" },
+  { name: "Road Construction", platform: "CSES", link: "https://cses.fi/problemset/task/1676", difficulty: "—", concepts: [], why: "Number of groups and the largest size after each edge.", tier: "warmup" },
+  { name: "Roads not only in Berland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/25/D", difficulty: "1900", concepts: ["dsu", "graphs"], why: "Find redundant edges and reuse them to connect groups.", tier: "warmup" },
+  { name: "Road Reparation", platform: "CSES", link: "https://cses.fi/problemset/task/1675", difficulty: "—", concepts: [], why: "Kruskal, exactly as above.", tier: "standard" },
+  { name: "Path Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1213/G", difficulty: "1800", concepts: ["divide and conquer", "dsu"], why: "Sort queries and edges by weight.", tier: "standard" },
+  { name: "Destroying Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/722/C", difficulty: "1600", concepts: ["data structures", "dsu"], why: "Delete elements one by one: play time backwards.", tier: "standard" },
+  { name: "Vessels", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/371/D", difficulty: "1800", concepts: ["data structures", "dsu"], why: "Water flowing down to the next non-full vessel: Pattern 3.", tier: "standard" },
+  { name: "Road Reform", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1468/J", difficulty: "1800", concepts: ["dsu", "graphs"], why: "Minimum spanning tree with a twist on the largest edge.", tier: "standard" },
+  { name: "Cheap Robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1253/F", difficulty: "2500", concepts: ["binary search", "dsu"], why: "Reduce distances to edge weights, then apply Kruskal.", tier: "advanced" },
+  { name: "Restructuring Company", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/566/D", difficulty: "1900", concepts: ["data structures", "dsu"], why: "Merge two people, or a whole range of people.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Weighted DSU](/ds/dsu/weighted-dsu) stores how members *relate* to each other, not only that they are connected.
 
-## Related Topics
-
-- [DSU with Rollback](/ds/dsu/rollback-dsu) — undo operations for offline DC
-- [Persistent DSU](/ds/dsu/persistent-dsu) — versioned DSU
-- [DSU on Trees](/ds/dsu/dsu-on-trees) — small-to-large merging
-- [Offline Dynamic Connectivity](/ds/dynamic-connectivity/offline-connectivity)
-
----
-
-## References
-
-1. cp-algorithms — [Disjoint Set Union](https://cp-algorithms.com/data_structures/disjoint_set_union.html)
-2. USACO Guide — [DSU](https://usaco.guide/gold/dsu)
-3. Tarjan — *Efficiency of a good but not linear set union algorithm* (1975)
-4. Fredman, Saks — *The cell probe complexity of dynamic data structures* (1989)
+**Further reading:** [cp-algorithms: Disjoint Set Union](https://cp-algorithms.com/data_structures/disjoint_set_union.html) · [USACO Guide: DSU](https://usaco.guide/gold/dsu) · R. E. Tarjan, *Efficiency of a Good But Not Linear Set Union Algorithm*, 1975

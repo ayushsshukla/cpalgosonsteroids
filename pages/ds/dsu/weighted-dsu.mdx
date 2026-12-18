@@ -1,0 +1,106 @@
+---
+title: "Weighted DSU"
+description: "Learn facts like \"b is 5 more than a\", combine them, answer questions about any two related values, and detect contradictions"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Weighted DSU
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }]} />
+
+**The problem.** There are $n$ unknown numbers $x_1, \dots, x_n$. You receive facts such as $x_b - x_a = 5$, and questions such as "what is $x_7 - x_2$?". The answer may be "not known yet", and a new fact may contradict the earlier ones.
+
+## Measure everything from the leader
+
+A group in [union-find](/ds/dsu/classic) now means: all differences inside it are known. Pick the leader as the reference point, and store for each member how far it is from the leader.
+
+Think of heights. You do not know anyone's height above sea level, but you know Anna is 3 above the leader and Ben is 8 above. So Ben is 5 above Anna, and the leader's own height does not matter.
+
+Each person stores the difference to their **parent**: `d[x]` = (value of `x`) − (value of `p[x]`). Walking up and adding these gives the difference to the leader. Path compression does the same job as before and fixes the stored numbers on the way.
+
+## Merging two groups
+
+A new fact says $x_b - x_a = w$. Let $A$ and $B$ be the leaders of $a$ and $b$, and let $d_a = x_a - x_A$ and $d_b = x_b - x_B$ be known.
+
+We attach $B$ below $A$, so we need $x_B - x_A$:
+
+$$x_B - x_A = (x_b - d_b) - (x_a - d_a) = w + d_a - d_b$$
+
+If it is better to attach $A$ below $B$, use the negative of that.
+
+```cpp filename="weighted_dsu.hpp"
+struct WeightedDSU {
+    vector<int> p;                                // negative: leader, with the size
+    vector<ll> d;                                 // value[x] - value[p[x]]; 0 for leaders
+    WeightedDSU(int n) : p(n, -1), d(n) {}
+
+    int find(int x) {
+        if (p[x] < 0) return x;
+        int parent = p[x], root = find(parent);   // afterwards d[parent] is relative to the root
+        if (parent != root) d[x] += d[parent];
+        return p[x] = root;
+    }
+    // Record value[b] - value[a] = w. Returns false if this contradicts what is known.
+    bool unite(int a, int b, ll w) {
+        int A = find(a), B = find(b);
+        ll diff = w + d[a] - d[b];                // value[B] - value[A]
+        if (A == B) return diff == 0;
+        if (-p[A] < -p[B]) { swap(A, B); diff = -diff; }
+        p[A] += p[B];
+        p[B] = A;
+        d[B] = diff;
+        return true;
+    }
+    // value[b] - value[a], or nothing if unknown.
+    optional<ll> difference(int a, int b) {
+        if (find(a) != find(b)) return nullopt;
+        return d[b] - d[a];
+    }
+};
+```
+
+**Trace.** Fact: $x_2 - x_1 = 5$, so 2 goes under 1 with $d_2 = 5$. Fact: $x_3 - x_2 = 2$. The leader of 2 is 1 and $d_2 = 5$, so 3 goes under 1 with $d_3 = 2 + 5 - 0 = 7$. Now $x_3 - x_2 = 7 - 5 = 2$, as it should be. If someone claims $x_3 - x_1 = 6$, the check finds $6 + 0 - 7 = -1 \ne 0$, a contradiction.
+
+## More than differences
+
+Any relation that can be **chained** and **reversed** works the same way:
+
+| Fact | Chain two steps by | Reverse by |
+|--|--|--|
+| $b$ is $w$ more than $a$ | adding | negating |
+| $b = a \oplus w$ | XOR | nothing (it undoes itself) |
+| $b$ is $w$ times $a$ | multiplying | dividing |
+| $b$ is $w$ steps after $a$ in a cycle of length $k$ | adding mod $k$ | negating mod $k$ |
+
+With $k = 2$, the last row says "same side or opposite side". That case is so common that it has [its own page](/ds/dsu/bipartite-dsu).
+
+## Range sums in disguise
+
+"The sum of elements $l$ to $r$ is $w$" does not look like a difference, until you write it with [prefix sums](/ds/basic/prefix-difference): $P_r - P_{l-1} = w$. The unknowns are now $P_0, \dots, P_n$ and every statement is a difference. Many "which of these statements is a lie?" problems are solved this way.
+
+## Common mistakes
+
+1. **Reading `d[a]` before calling `find(a)`.** Until then it is relative to the parent, not to the leader.
+2. **Losing the sign when swapping.** If you attach the other way round, the difference must be negated.
+3. **Evaluation order.** In `find`, finish the recursive call before reading `d[parent]`.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Unionfind with Potential", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/unionfind_with_potential", difficulty: "—", concepts: [], why: "The template, with contradictions.", tier: "warmup" },
+  { name: "The Third Letter", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1850/H", difficulty: "1700", concepts: ["dfs and similar", "dsu"], why: "Positions on a line, with conflicting statements.", tier: "warmup" },
+  { name: "Deduction Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1044/D", difficulty: "2400", concepts: ["data structures", "dsu"], why: "XOR on ranges, with prefixes and compression.", tier: "standard" },
+  { name: "XOR, Tree, and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1788/F", difficulty: "2500", concepts: ["bitmasks", "constructive algorithms"], why: "Recover values from XOR facts and minimise the total XOR.", tier: "standard" },
+  { name: "Unionfind with Potential (Non-Commutative Group)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/unionfind_with_potential_non_commutative_group", difficulty: "—", concepts: [], why: "Relations where order matters. Derive the formula again, carefully.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bipartite DSU](/ds/dsu/bipartite-dsu) is the same idea with only two possible weights.
+
+**Further reading:** [cp-algorithms: DSU, storing the distance to the leader](https://cp-algorithms.com/data_structures/disjoint_set_union.html)

@@ -1,0 +1,137 @@
+---
+title: "Sqrt Buckets"
+description: "Treat small things and large things differently. The heavy–light split by size, and the fact that only √n different sizes fit"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Sqrt Buckets
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Classic Sqrt Decomposition", href: "/ds/sqrt/sqrt-decomposition" }]} />
+
+On the previous page we split an array by position. Here we split **things by size**, using two simple facts. Suppose sizes add up to $n$.
+
+<Callout type="theorem" title="Two facts">
+1. At most $\sqrt n$ things have size larger than $\sqrt n$. Otherwise they would add up to more than $n$.
+2. There are at most about $\sqrt{2n}$ **different** sizes, because $1 + 2 + \cdots + k \le n$ forces $k \lt \sqrt{2n}$.
+</Callout>
+
+Call a thing **heavy** if it is larger than $\sqrt n$ and **light** otherwise. Heavy things are few, so you can afford a lot of work for each. Light things are small, so you can afford to go through them completely.
+
+## Fact 1 at work: steps through an array
+
+Queries $(s, k)$ ask for $a_s + a_{s+k} + a_{s+2k} + \cdots$ up to the end of the array.
+
+- If $k \ge \sqrt n$, the walk has at most $\sqrt n$ stops. Just do it.
+- If $k \lt \sqrt n$, the walk may be long, but there are only $\sqrt n$ such values of $k$. Precompute suffix sums for each one.
+
+Storing a table for every small $k$ takes $n\sqrt n$ memory. Going **offline** avoids it: group queries by $k$ and reuse a single array.
+
+```cpp filename="step_sums.hpp"
+// For each query (s, k), k >= 1: a[s] + a[s+k] + a[s+2k] + ... O((n + q) sqrt n) time, O(n) memory.
+vector<ll> step_sums(const vector<int>& a, const vector<pair<int, int>>& queries) {
+    int n = a.size(), B = sqrt(n) + 1;
+    vector<ll> ans(queries.size()), suf(n);
+    vector<vector<int>> by_step(B);
+    for (int i = 0; i < (int)queries.size(); i++) {
+        auto [s, k] = queries[i];
+        if (k < B) by_step[k].push_back(i);
+        else for (int j = s; j < n; j += k) ans[i] += a[j];            // few stops
+    }
+    for (int k = 1; k < B; k++) {
+        if (by_step[k].empty()) continue;
+        for (int j = n - 1; j >= 0; j--) suf[j] = a[j] + (j + k < n ? suf[j + k] : 0);
+        for (int i : by_step[k]) ans[i] = suf[queries[i].first];
+    }
+    return ans;
+}
+```
+
+## Fact 1 at work: counting triangles
+
+In a graph with $m$ edges, count the triples of nodes that are all connected.
+
+Point every edge from the endpoint with the smaller degree to the one with the larger degree, breaking ties by index. Now no node has more than about $\sqrt{2m}$ *outgoing* edges: each of its out-neighbours has at least as large a degree, and the degrees sum to $2m$.
+
+Each triangle is found once, from the node where two of its edges start.
+
+```cpp filename="triangles.hpp"
+// Number of triangles in a simple undirected graph. O(m sqrt m).
+ll count_triangles(int n, const vector<pair<int, int>>& edges) {
+    vector<int> deg(n), mark(n, -1);
+    for (auto [u, v] : edges) { deg[u]++; deg[v]++; }
+    vector<vector<int>> out(n);
+    for (auto [u, v] : edges) {
+        if (make_pair(deg[u], u) > make_pair(deg[v], v)) swap(u, v);
+        out[u].push_back(v);
+    }
+    ll count = 0;
+    for (int u = 0; u < n; u++) {
+        for (int v : out[u]) mark[v] = u;
+        for (int v : out[u])
+            for (int w : out[v]) count += mark[w] == u;
+    }
+    return count;
+}
+```
+
+## Fact 2 at work: subset sums
+
+Item weights add up to $S$. Which totals can be formed by choosing some of the items?
+
+The usual [knapsack](/dp/foundations) costs (number of items) × $S$, which may be $S^2$. But there are only about $\sqrt{2S}$ *different* weights. Handle equal weights together: for each weight $w$ with $c$ copies, keep track of how many copies were used to reach each total.
+
+```cpp filename="subset_sums.hpp"
+// reach[t] = can some items sum to t? O(S sqrt S), where S is the total weight.
+vector<char> subset_sums(const vector<int>& weights) {
+    int S = accumulate(weights.begin(), weights.end(), 0);
+    vector<int> cnt(S + 1);
+    for (int w : weights) cnt[w]++;
+    vector<char> reach(S + 1);
+    reach[0] = 1;
+    for (int w = 1; w <= S; w++) {
+        if (!cnt[w]) continue;
+        vector<int> used(S + 1);                  // fewest copies of w needed to reach t
+        for (int t = w; t <= S; t++)
+            if (!reach[t] && reach[t - w] && used[t - w] < cnt[w]) {
+                reach[t] = 1;
+                used[t] = used[t - w] + 1;
+            }
+    }
+    return reach;
+}
+```
+
+This appears whenever component sizes are involved: "can you split the connected components into two groups with these totals?".
+
+## Signs that this is the intended solution
+
+- The statement says "the sum of all … does not exceed $2 \cdot 10^5$".
+- Queries name two *sets*, and you could loop over the smaller one.
+- Limits around $10^5$ with a time limit of several seconds.
+
+For pairs of sets: loop over the smaller and look up in the larger. If you also remember the answers to repeated pairs, the total is $O(n \sqrt q)$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Remainder Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1207/F", difficulty: "2100", concepts: ["brute force", "data structures"], why: "Fact 1 with updates: small moduli are precomputed, large ones walked.", tier: "standard" },
+  { name: "Time to Raid Cowavans", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/103/D", difficulty: "2100", concepts: ["brute force", "data structures"], why: "Step sums with a tight memory limit. The offline trick above.", tier: "standard" },
+  { name: "Subset Sums", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/348/C", difficulty: "2500", concepts: ["brute force", "data structures"], why: "Heavy and light sets with updates.", tier: "standard" },
+  { name: "Array Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/797/E", difficulty: "2000", concepts: ["brute force", "data structures"], why: "Small steps precomputed, large steps walked.", tier: "standard" },
+  { name: "School Excursion", platform: "CSES", link: "https://cses.fi/problemset/task/1706", difficulty: "—", concepts: [], why: "Subset sums of component sizes.", tier: "standard" },
+  { name: "Similar Sets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1468/M", difficulty: "2300", concepts: ["data structures", "graphs"], why: "Find two sets sharing two elements.", tier: "advanced" },
+  { name: "PolandBall and Gifts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/755/F", difficulty: "2600", concepts: ["bitmasks", "dp"], why: "Fact 2 on cycle lengths of a permutation.", tier: "advanced" },
+  { name: "You Are Given a Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1039/D", difficulty: "2800", concepts: ["data structures", "dp"], why: "Short and long paths: balance a greedy against binary search.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Mo's Algorithm](/ds/sqrt/mos-algorithm) uses the same balance to choose a good *order* for queries.
+
+**Further reading:** [cp-algorithms: Sqrt Decomposition](https://cp-algorithms.com/data_structures/sqrt_decomposition.html) · [USACO Guide: Square Root Decomposition](https://usaco.guide/plat/sqrt)

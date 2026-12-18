@@ -1,67 +1,30 @@
 ---
-title: Disjoint Set Structures
-description: Union-Find variants from classic to DSU on trees
+title: "Disjoint Set Structures"
+description: "Keep track of which things belong together while groups are merged, and everything that can be built on top of that"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
 # Disjoint Set Structures
 
-<TopicGrid>
-  <TopicCard
-    title="Union-Find (DSU)"
-    href="/ds/dsu/classic"
-    description="Classic DSU with path compression and union by rank. Near O(1)."
-    difficulty="easy"
-    time="2h"
-    tags={["path compression", "union by rank", "O(α)"]}
-  />
-  <TopicCard
-    title="Weighted DSU"
-    href="/ds/dsu/weighted-dsu"
-    description="Store relative values along edges. XOR, sum, difference relationships."
-    difficulty="medium"
-    time="2h"
-    tags={["weighted", "relative values", "XOR"]}
-  />
-  <TopicCard
-    title="Bipartite DSU"
-    href="/ds/dsu/bipartite-dsu"
-    description="Track parity/color along edges. 2-colorability check."
-    difficulty="medium"
-    time="1h"
-    tags={["bipartite", "parity", "2-coloring"]}
-  />
-  <TopicCard
-    title="DSU with Rollback"
-    href="/ds/dsu/rollback-dsu"
-    description="Undo union operations. Required for offline dynamic connectivity."
-    difficulty="hard"
-    time="2h"
-    tags={["rollback", "offline", "dynamic connectivity"]}
-  />
-  <TopicCard
-    title="Persistent DSU"
-    href="/ds/dsu/persistent-dsu"
-    description="Version-based DSU using persistent arrays."
-    difficulty="hard"
-    time="3h"
-    tags={["persistent", "versions"]}
-  />
-  <TopicCard
-    title="DSU on Trees (Small-to-Large)"
-    href="/ds/dsu/dsu-on-trees"
-    description="Heavy-light merging for subtree queries. O(n log n) total."
-    difficulty="hard"
-    time="3h"
-    tags={["small-to-large", "subtree", "O(n log n)"]}
-  />
-  <TopicCard
-    title="Offline Dynamic Connectivity"
-    href="/ds/dsu/offline-connectivity"
-    description="Handle edge additions AND deletions offline using rollback DSU."
-    difficulty="expert"
-    time="4h"
-    tags={["dynamic", "delete", "offline"]}
-  />
-</TopicGrid>
+You have $n$ things, each alone in its own group. Two operations follow:
+
+- **unite** the groups of $a$ and $b$
+- ask whether $a$ and $b$ are in the **same group**
+
+The structure for this is called **union-find** or **DSU** (disjoint set union). It takes about fifteen lines, is nearly as fast as reading an array, and appears all over graph problems.
+
+Its limitation: groups can be merged, but not split. Several pages below are about getting around that.
+
+## Read in this order
+
+| Page | What it adds |
+|--|--|
+| [Union-Find](/ds/dsu/classic) | The structure itself. Start here |
+| [Weighted DSU](/ds/dsu/weighted-dsu) | Remember *differences* between members: "b is 5 more than a" |
+| [Bipartite DSU](/ds/dsu/bipartite-dsu) | Remember *opposites*: "a and b are on different teams" |
+| [DSU on Trees](/ds/dsu/dsu-on-trees) | Merge small into large, to collect data about every subtree |
+| [DSU with Rollback](/ds/dsu/rollback-dsu) | Undo the most recent union |
+| [Offline Dynamic Connectivity](/ds/dsu/offline-connectivity) | Edges that appear *and* disappear |
+| [Persistent DSU](/ds/persistence/persistent-dsu) | Ask about any earlier moment |
+
+The first page is essential for everyone. The second and third are small steps from it. The rest is advanced.

@@ -1,0 +1,109 @@
+---
+title: "Fischer–Heun RMQ"
+description: "Range minimum with linear preparation and constant-time queries, in a version short enough to use in a contest"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Fischer–Heun RMQ
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Sparse Table", href: "/ds/sparse/sparse-table" }, { title: "Cartesian Tree & RMQ", href: "/ds/sparse/cartesian-rmq" }]} />
+
+A [sparse table](/ds/sparse/sparse-table) answers in constant time but needs $O(n \log n)$ memory. For $n = 10^7$ that is close to a gigabyte. Can we have $O(n)$ preparation **and** $O(1)$ queries?
+
+Yes. The recipe is *blocks plus a trick for the insides*.
+
+## Step 1: cut the array into blocks
+
+Use blocks of $b$ elements, with $b$ around $\log_2 n$. Take the minimum of each block and build a sparse table over those $n/b$ values. It needs
+
+$$\frac{n}{b} \log \frac{n}{b} \le \frac{n}{\log_2 n} \cdot \log_2 n = n$$
+
+numbers. Shrinking the input by a factor $\log n$ exactly pays for the extra $\log n$ of the table.
+
+A query covering several blocks is now: end of the first block, whole blocks in between (one table lookup), start of the last block. What remains is a range **inside one block**.
+
+## Step 2: inside a block
+
+**The original idea (Fischer and Heun, 2006).** Where the minimum of a range sits depends only on the *shape* of the block's [Cartesian tree](/ds/sparse/cartesian-rmq), not on the actual numbers: `[3, 1, 2]` and `[90, 10, 50]` behave the same. A block of $b$ elements has fewer than $4^b$ shapes (the [Catalan numbers](/math/combinatorics/catalan)). With $b = \tfrac14 \log_2 n$ that is only about $\sqrt n$ shapes, so we can precompute all answers for every shape in less than linear time.
+
+**The practical version.** Computers handle 64 bits at once, so use blocks of 64 and store the state of a [monotonic stack](/ds/basic/stacks) as a bitmask. For each position $r$, bit $i$ of `mask[r]` is set if element $i$ of the block is still on the stack after $r$ was processed.
+
+The minimum of $l..r$ within a block is the first stack element at or after $l$. In bits: drop everything below $l$ and take the lowest remaining set bit. That is two machine instructions.
+
+Trace on the block `[5, 2, 4, 7, 1, 3]`:
+
+| $r$ | value | on the stack (positions) |
+|--|--|--|
+| 0 | 5 | 0 |
+| 1 | 2 | 1 |
+| 2 | 4 | 1, 2 |
+| 3 | 7 | 1, 2, 3 |
+| 4 | 1 | 4 |
+| 5 | 3 | 4, 5 |
+
+The minimum of 2..3 uses $r = 3$: the first stack position at or after 2 is 2, value 4. Correct.
+
+```cpp filename="linear_rmq.hpp"
+// Range minimum: O(n) build, O(1) query, 12 bytes per element plus a small table.
+struct LinearRMQ {
+    vector<int> a;
+    vector<uint64_t> mask;                        // monotonic stack of the block, as bits
+    vector<vector<int>> t;                        // sparse table over block minimums
+
+    LinearRMQ(const vector<int>& v) : a(v), mask(v.size()) {
+        int n = a.size(), blocks = (n + 63) / 64;
+        t.assign(1, vector<int>(blocks, INT_MAX));
+        for (int i = 0; i < n; i++) {
+            uint64_t m = i % 64 ? mask[i - 1] : 0;
+            int start = i / 64 * 64;
+            while (m && a[start + __lg(m)] >= a[i]) m ^= 1ULL << __lg(m);   // pop larger elements
+            mask[i] = m | 1ULL << (i % 64);
+            t[0][i / 64] = min(t[0][i / 64], a[i]);
+        }
+        for (int j = 1; (1 << j) <= blocks; j++) {
+            t.push_back(vector<int>(blocks - (1 << j) + 1));
+            for (int i = 0; i + (1 << j) <= blocks; i++)
+                t[j][i] = min(t[j - 1][i], t[j - 1][i + (1 << (j - 1))]);
+        }
+    }
+    int in_block(int l, int r) const {            // l and r in the same block
+        uint64_t m = mask[r] >> (l % 64);
+        return a[l + __builtin_ctzll(m)];
+    }
+    int query(int l, int r) const {               // inclusive, 0-indexed
+        int x = l / 64, y = r / 64;
+        if (x == y) return in_block(l, r);
+        int res = min(in_block(l, x * 64 + 63), in_block(y * 64, r));
+        if (y - x > 1) {
+            int j = __lg(y - x - 1);
+            res = min({res, t[j][x + 1], t[j][y - (1 << j)]});
+        }
+        return res;
+    }
+};
+```
+
+**Why the build is linear.** Each element is pushed once and popped at most once, as with any monotonic stack.
+
+## When to use it
+
+Use an ordinary sparse table unless $n$ is above about $10^6$ or the memory limit is tight. Then this one is a good replacement: the table over blocks is 64 times smaller, and it fits in cache far better.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Static RMQ", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/staticrmq", difficulty: "—", concepts: [], why: "Compare memory and speed with your sparse table.", tier: "warmup" },
+  { name: "Static Range Minimum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1647", difficulty: "—", concepts: [], why: "Any implementation passes; use it as a check.", tier: "standard" },
+  { name: "Friends and Subsequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/689/D", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Max and min together, with many queries.", tier: "standard" }
+]} />
+## Where to go next
+
+You have finished this section. For arrays that change, go to the [segment tree](/ds/segment-tree). For queries that cannot be merged from two pieces at all, see [sqrt decomposition](/ds/sqrt).
+
+**Further reading:** J. Fischer and V. Heun, *Theoretical and Practical Improvements on the RMQ-Problem*, CPM 2006 · [Codeforces blog: O(n) / O(1) RMQ with bitmasks](https://codeforces.com/blog/entry/78931)

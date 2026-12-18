@@ -1,0 +1,148 @@
+---
+title: "Mo on Trees"
+description: "Flatten a tree so that subtrees and paths become ranges, then let Mo's algorithm do the rest"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Mo on Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Mo's Algorithm", href: "/ds/sqrt/mos-algorithm" }, { title: "Lowest Common Ancestor", href: "/graphs/trees" }]} />
+
+Each node of a tree has a colour. How many different colours lie on the path from $u$ to $v$?
+
+[Mo's algorithm](/ds/sqrt/mos-algorithm) slides a window over an *array*. So we need to write the tree down as an array in such a way that a path becomes a range.
+
+## Subtrees: the easy case
+
+Walk the tree depth-first and write each node down when you **enter** it. A subtree is then one contiguous block: you enter $u$, then everything below $u$, and only then anything else. So subtree queries are ordinary range queries.
+
+## Paths: write each node twice
+
+Write every node down when you enter it **and** again when you leave it. For this tree, rooted at 1:
+
+```
+      1
+     / \
+    2   3
+   / \
+  4   5
+```
+
+the sequence is `1 2 4 4 5 5 2 3 3 1`.
+
+Look at the path from 4 to 3, which is 4, 2, 1, 3. Take the part from the *leaving* of 4 to the *entering* of 3: `4 5 5 2 3`. Node 5 occurs twice. It was entered and left in between, so it is not on the path. Nodes 4, 2 and 3 occur once, and they are on the path. Only 1, the lowest common ancestor, is missing.
+
+This always works:
+
+<Callout type="theorem" title="Paths as ranges">
+Let `in[u]` ≤ `in[v]`, and let $w$ be the lowest common ancestor.
+- If $w = u$, take the range from `in[u]` to `in[v]`.
+- Otherwise, take the range from `out[u]` to `in[v]`, and add $w$ separately.
+
+The nodes that occur **exactly once** in the range are the nodes of the path.
+</Callout>
+
+So when a node enters or leaves the window, **toggle** it: if it was counted, remove it, otherwise add it. The second copy cancels the first.
+
+```cpp filename="mo_tree.hpp"
+// Distinct colours on each path (u, v). Colours in 0..V-1. O(n sqrt q).
+vector<int> mo_paths(const vector<vector<int>>& g, const vector<int>& colour, int V, const vector<pair<int, int>>& paths) {
+    int n = g.size(), q = paths.size();
+    vector<int> in(n), out(n), tour, parent(n, -1), depth(n), head(n), size(n, 1), order, it(n);
+
+    // iterative DFS that writes every node on entering and on leaving
+    vector<int> st = {0};
+    in[0] = 0; tour.push_back(0); order.push_back(0);
+    while (!st.empty()) {
+        int u = st.back();
+        if (it[u] < (int)g[u].size()) {
+            int v = g[u][it[u]++];
+            if (v == parent[u]) continue;
+            parent[v] = u; depth[v] = depth[u] + 1;
+            in[v] = tour.size(); tour.push_back(v); order.push_back(v);
+            st.push_back(v);
+        } else { out[u] = tour.size(); tour.push_back(u); st.pop_back(); }
+    }
+    // lowest common ancestors by heavy paths
+    vector<int> heavy(n, -1);
+    for (int i = n - 1; i > 0; i--) {
+        int v = order[i], p = parent[v];
+        size[p] += size[v];
+        if (heavy[p] == -1 || size[v] > size[heavy[p]]) heavy[p] = v;
+    }
+    for (int v : order) head[v] = parent[v] != -1 && heavy[parent[v]] == v ? head[parent[v]] : v;
+    auto lca = [&](int u, int v) {
+        while (head[u] != head[v]) {
+            if (depth[head[u]] < depth[head[v]]) swap(u, v);
+            u = parent[head[u]];
+        }
+        return depth[u] < depth[v] ? u : v;
+    };
+
+    struct Query { int l, r, extra, id; };
+    vector<Query> qs;
+    for (int i = 0; i < q; i++) {
+        auto [u, v] = paths[i];
+        if (in[u] > in[v]) swap(u, v);
+        int w = lca(u, v);
+        if (w == u) qs.push_back({in[u], in[v], -1, i});
+        else qs.push_back({out[u], in[v], w, i});
+    }
+    int B = max(1, (int)(2 * n / sqrt(max(1, q))));
+    sort(qs.begin(), qs.end(), [&](const Query& x, const Query& y) {
+        if (x.l / B != y.l / B) return x.l < y.l;
+        if (x.r == y.r) return false;
+        return (x.r < y.r) == (x.l / B % 2 == 0);
+    });
+
+    vector<int> cnt(V), ans(q);
+    vector<char> counted(n);
+    int distinct = 0, l = 0, r = -1;
+    auto toggle = [&](int u) {
+        if (counted[u]) { if (--cnt[colour[u]] == 0) distinct--; }
+        else if (cnt[colour[u]]++ == 0) distinct++;
+        counted[u] ^= 1;
+    };
+    for (auto& x : qs) {
+        while (l > x.l) toggle(tour[--l]);
+        while (r < x.r) toggle(tour[++r]);
+        while (l < x.l) toggle(tour[l++]);
+        while (r > x.r) toggle(tour[r--]);
+        ans[x.id] = distinct + (x.extra != -1 && cnt[colour[x.extra]] == 0);
+    }
+    return ans;
+}
+```
+
+The common ancestor is handled only when reading the answer: it adds 1 if its colour is not already present.
+
+## Other options
+
+| Problem | Often better |
+|--|--|
+| Something about every **subtree** | [small-to-large merging](/ds/dsu/dsu-on-trees), $O(n \log n)$ |
+| Sum or maximum on a path, with updates | [heavy–light decomposition](/ds/graph-structures/hld) |
+| Count pairs by path property | [centroid decomposition](/ds/graph-structures/centroid) |
+| Distinct values or odd statistics on paths | **this page** |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Colors", platform: "CSES", link: "https://cses.fi/problemset/task/1139", difficulty: "—", concepts: [], why: "Subtrees only. Compare Mo with small-to-large.", tier: "warmup" },
+  { name: "Tree and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/375/D", difficulty: "2400", concepts: ["data structures", "dfs and similar"], why: "Counts of colours in subtrees, against a threshold.", tier: "standard" },
+  { name: "Dating", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/852/I", difficulty: "2300", concepts: ["brute force", "dfs and similar"], why: "Pairs of people on a path with the same favourite number.", tier: "standard" },
+  { name: "Odd Mineral Resource", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1479/D", difficulty: "2900", concepts: ["binary search", "bitmasks"], why: "Find a colour occurring an odd number of times on a path, within limits.", tier: "advanced" },
+  { name: "New Year Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/620/E", difficulty: "2100", concepts: ["bitmasks", "data structures"], why: "When colours fit in 64 bits, a segment tree is better. Know the alternative.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Hilbert Curve Order](/ds/sqrt/hilbert-mo) makes any of these versions faster without touching `add` and `remove`.
+
+**Further reading:** [Codeforces blog: Mo's Algorithm on Trees](https://codeforces.com/blog/entry/43230)

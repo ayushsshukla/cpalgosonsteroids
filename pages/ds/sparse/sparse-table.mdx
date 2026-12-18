@@ -1,10 +1,9 @@
 ---
-title: Sparse Table
-description: O(1) range minimum queries after O(n log n) preprocessing
+title: "Sparse Table"
+description: "Range minimum in O(1) after O(n log n) preparation, why overlapping is allowed, and how the same table is used to binary search"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -14,171 +13,111 @@ import { ProblemTable } from '../../../components/ProblemTable'
   <span className="badge badge-easy">Easy</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Arrays", href: "/ds/basic/arrays" },
-  { title: "Bit Operations", href: "/math/bitmask/bit-operations" }
-]} />
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
 
-## Why This Topic Matters
+**The problem.** An array never changes. Answer many questions of the form "what is the smallest value from position $l$ to $r$?".
 
-Sparse Table answers **Range Minimum (Maximum) Queries in $O(1)$** after $O(n \log n)$ preprocessing — with no updates. It's the fastest possible for static RMQ.
+## Two boards can cover any gap
 
-**Contest relevance**: LCA (via Euler tour + RMQ), static frequency problems, any "no updates, many queries" range query.
+Storing the answer for every possible range needs about $n^2/2$ numbers. That is too many. But we do not need all of them.
 
----
+Imagine you have boards of length 1, 2, 4, 8 and so on, and must cover a gap of length 13. Two boards of length 8 do it: one aligned with the left end, one with the right end. They overlap in the middle, and for a *minimum* that does not matter. Looking at an element twice does not change which one is smallest.
 
-## Intuition
+So we only prepare ranges whose length is a power of two. There are $n$ starting points and about $\log_2 n$ lengths, so $n \log_2 n$ numbers in total.
 
-For any interval $[l, r]$, we can cover it with two overlapping intervals of length $2^k$ where $k = \lfloor \log_2(r - l + 1) \rfloor$:
+## Filling the table
 
-$$[l, r] = [l, l+2^k-1] \cup [r-2^k+1, r]$$
+Let $t[j][i]$ be the minimum of the $2^j$ elements starting at $i$. A range of length $2^j$ is two halves of length $2^{j-1}$:
 
-If the operation is **idempotent** ($f(x, x) = x$, like $\min$ or $\max$), the overlap doesn't matter — we can query both and combine.
+$$t[j][i] = \min\big(t[j-1][i],\; t[j-1][i + 2^{j-1}]\big)$$
 
-**Preprocessing**: $\text{table}[k][i] = f(A[i], A[i+1], \ldots, A[i+2^k-1])$ — the answer for the interval of length $2^k$ starting at $i$.
+On `[5, 2, 4, 7, 1, 3]`:
 
----
+| $i$ | 0 | 1 | 2 | 3 | 4 | 5 |
+|--|--|--|--|--|--|--|
+| length 1 | 5 | 2 | 4 | 7 | 1 | 3 |
+| length 2 | 2 | 2 | 4 | 1 | 1 | |
+| length 4 | 2 | 1 | 1 | | | |
 
-## Implementation
+Minimum of positions 1 to 5 (length 5): the largest power of two that fits is 4. Combine the range starting at 1 with the one *ending* at 5, which starts at 2: $\min(1, 1) = 1$.
 
-```cpp
+```cpp filename="sparse_table.hpp"
+// Range minimum on a fixed array. Build O(n log n), query O(1).
 struct SparseTable {
-    int n, LOG;
     vector<vector<int>> t;
-    vector<int> log2_;
-
-    SparseTable() {}
-    SparseTable(vector<int>& a) { build(a); }
-
-    void build(vector<int>& a) {
-        n = a.size();
-        LOG = __lg(n) + 1;
-        t.assign(LOG, vector<int>(n));
-        log2_.resize(n + 1);
-        log2_[1] = 0;
-        for (int i = 2; i <= n; i++)
-            log2_[i] = log2_[i/2] + 1;
-
-        t[0] = a;
-        for (int j = 1; j < LOG; j++)
+    SparseTable(const vector<int>& a) : t(1, a) {
+        int n = a.size();
+        for (int j = 1; (1 << j) <= n; j++) {
+            t.push_back(vector<int>(n - (1 << j) + 1));
             for (int i = 0; i + (1 << j) <= n; i++)
-                t[j][i] = min(t[j-1][i], t[j-1][i + (1 << (j-1))]);
+                t[j][i] = min(t[j - 1][i], t[j - 1][i + (1 << (j - 1))]);
+        }
     }
-
-    // O(1) range minimum query [l, r] (0-indexed, inclusive)
-    int query(int l, int r) {
-        int k = log2_[r - l + 1];
-        return min(t[k][l], t[k][r - (1 << k) + 1]);
+    int query(int l, int r) const {               // inclusive, 0-indexed, l <= r
+        int j = __lg(r - l + 1);                  // largest power of two that fits
+        return min(t[j][l], t[j][r - (1 << j) + 1]);
     }
 };
 ```
 
----
+## Which operations are allowed?
 
-## For Non-Idempotent Operations (Sum, GCD)
+The two boards overlap, so the operation must not mind seeing an element twice: $f(x, x) = x$. The technical word is **idempotent**.
 
-For operations like **sum** or **GCD** that aren't idempotent, you can't use overlapping intervals. Use the **Disjoint Sparse Table** instead (see [Disjoint Sparse Table](/ds/sparse/disjoint-sparse-table)).
+| Works | Does not work |
+|--|--|
+| min, max, gcd, lcm, bitwise AND, OR | sum, product, XOR, matrix product |
 
-Or: accept $O(\log n)$ queries for non-idempotent operations:
+For sum and XOR use [prefix sums](/ds/basic/prefix-difference). For the rest, use the [disjoint sparse table](/ds/sparse/disjoint-sparse-table).
 
-```cpp
-long long range_sum(int l, int r) {
-    long long res = 0;
-    for (int j = LOG-1; j >= 0; j--)
-        if (l + (1<<j) - 1 <= r) { res += t[j][l]; l += (1<<j); }
-    return res;
+<Callout type="info" title="A note on gcd">
+Each gcd takes up to $O(\log V)$ steps, where $V$ is the size of the numbers. So the query is "two table lookups and one gcd", which is slightly more than constant.
+</Callout>
+
+## Searching with the table
+
+The same table answers: starting at $l$, how far can I go right while the minimum stays at least $x$?
+
+Try jumps from large to small. Take a jump only if everything inside it is still fine.
+
+```cpp filename="sparse_descent.hpp"
+// Largest r such that min(a[l..r-1]) >= x, i.e. the first position >= l holding a value < x (or n). O(log n).
+int first_below(const SparseTable& s, int l, int x) {
+    int n = s.t[0].size();
+    for (int j = (int)s.t.size() - 1; j >= 0; j--)
+        if (l + (1 << j) <= n && s.t[j][l] >= x) l += 1 << j;
+    return l;
 }
 ```
 
----
+Going from large to small once is enough, because the distance we travel has a unique binary form and we build it from the top bit down.
 
-## Applications
+This is **binary lifting**. The same table idea, with "jump $2^j$ parents up" in place of "look at $2^j$ elements", gives fast [lowest common ancestor](/graphs/trees) queries on trees.
 
-### LCA via Sparse Table
+## A classic use: gcd of all blocks
 
-```cpp
-// Euler tour gives sequence of nodes; LCA(u,v) = node with minimum depth
-// in euler tour between first occurrences of u and v
-// This gives O(1) LCA after O(n log n) preprocessing
-```
+Fix the left end and extend to the right. The gcd can only stay the same or drop to a proper divisor, so it at least halves each time it changes. That means at most $\log_2 V$ different values per left end. Find each change by searching the table, and you can examine all $n^2/2$ blocks in about $O(n \log^2 V)$. Problem *CGCDSSQ* below is exactly this.
 
-### Range GCD in O(log n)
+## Common mistakes
 
-GCD is not idempotent ($\gcd(x, x) = x$ actually IS idempotent — so Sparse Table works for GCD too!).
+1. **Using it for sums.** The overlap is counted twice and the result is silently wrong.
+2. **Memory.** For $n = 10^6$ the table holds about $2 \cdot 10^7$ integers, or 80 MB. Check the limit.
+3. **Updating an element.** Up to $O(n)$ entries would have to change. Use a segment tree.
 
-```cpp
-struct GCDSparseTable {
-    vector<vector<int>> t;
-    vector<int> log2_;
-    // Same as above but with __gcd instead of min
-    int query(int l, int r) {
-        int k = log2_[r - l + 1];
-        return __gcd(t[k][l], t[k][r - (1<<k) + 1]);
-    }
-};
-```
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Build", time: "O(n log n)", space: "O(n log n)" },
-  { operation: "RMQ query", time: "O(1)", space: "O(1)" },
-  { operation: "Update", time: "O(n log n) rebuild", note: "Not supported — use Seg Tree for updates" },
-]} />
-
----
-
-## Sparse Table vs Segment Tree
-
-| | Sparse Table | Segment Tree |
-|--|--|--|
-| Build | $O(n \log n)$ | $O(n)$ |
-| Query | $O(1)$ | $O(\log n)$ |
-| Update | Not supported | $O(\log n)$ |
-| Memory | $O(n \log n)$ | $O(n)$ |
-| Operations | Idempotent only | Any monoid |
-
-**Use Sparse Table when**: no updates, idempotent operation (min/max/gcd), maximum query speed needed.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Range Minimum Queries I",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1647",
-    difficulty: "1000",
-    concepts: ["sparse table", "RMQ"],
-    tier: "warmup"
-  },
-  {
-    name: "Company Queries I",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1687",
-    difficulty: "1400",
-    concepts: ["sparse table", "binary lifting", "LCA"],
-    tier: "standard"
-  },
-  {
-    name: "Distance Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1135",
-    difficulty: "1600",
-    concepts: ["sparse table", "LCA", "Euler tour"],
-    tier: "standard"
-  },
-  { name: "R2D2 and Droid Army", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/514/D", difficulty: "2000", concepts: ["binary search", "data structures", "two pointers"], tier: "standard" },
-  { name: "CGCDSSQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/475/D", difficulty: "2000", concepts: ["brute force", "data structures", "math"], tier: "standard" },
-  { name: "Static RMQ", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/staticrmq", difficulty: "—", concepts: ["sparse table", "judge your template"], tier: "warmup" }
+  { name: "Static Range Minimum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1647", difficulty: "—", concepts: [], why: "The table on its own.", tier: "warmup" },
+  { name: "Static RMQ", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/staticrmq", difficulty: "—", concepts: [], why: "The same with a larger input.", tier: "warmup" },
+  { name: "R2D2 and Droid Army", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/514/D", difficulty: "2000", concepts: ["binary search", "data structures"], why: "Range maximum plus two pointers.", tier: "standard" },
+  { name: "CGCDSSQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/475/D", difficulty: "2000", concepts: ["brute force", "data structures"], why: "Count blocks by gcd, with the halving argument above.", tier: "standard" },
+  { name: "Pair of Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/359/D", difficulty: "2000", concepts: ["binary search", "brute force"], why: "Binary search on length, checking with gcd and min tables.", tier: "standard" },
+  { name: "Integers Have Friends", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1548/B", difficulty: "1800", concepts: ["binary search", "data structures"], why: "Longest block with gcd above 1, on differences.", tier: "standard" },
+  { name: "Friends and Subsequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/689/D", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Maximum equals minimum: two monotone functions and a binary search.", tier: "advanced" },
+  { name: "Animals and Puzzle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/713/D", difficulty: "2700", concepts: ["binary search", "data structures"], why: "Two-dimensional sparse table plus binary search.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Disjoint Sparse Table](/ds/sparse/disjoint-sparse-table) removes the "seeing twice is fine" restriction.
 
-## References
-
-1. cp-algorithms — [Sparse Table](https://cp-algorithms.com/data_structures/sparse-table.html)
-2. Bender, Farach-Colton — *The LCA Problem Revisited* (2000)
+**Further reading:** [cp-algorithms: Sparse Table](https://cp-algorithms.com/data_structures/sparse-table.html) · M. Bender and M. Farach-Colton, *The LCA Problem Revisited*, 2000

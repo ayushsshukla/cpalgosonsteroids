@@ -1,0 +1,25 @@
+---
+title: "Sparse Structures"
+description: "Constant-time range queries on arrays that never change"
+---
+
+
+# Sparse Structures
+
+Some arrays never change after you read them. If you are allowed to prepare in advance, you can then answer range questions in **constant time**, faster than any tree.
+
+Prefix sums already do this for sums. The structures here do it for operations that cannot be undone, such as minimum, maximum and gcd.
+
+## Read in this order
+
+| Page | Works for | Preparation | Query |
+|--|--|--|--|
+| [Sparse Table](/ds/sparse/sparse-table) | min, max, gcd, AND, OR | $O(n \log n)$ | $O(1)$ |
+| [Disjoint Sparse Table](/ds/sparse/disjoint-sparse-table) | **any** associative operation | $O(n \log n)$ | $O(1)$ |
+| [Sqrt Tree](/ds/sparse/sqrt-tree) | any associative operation | $O(n \log \log n)$ | $O(1)$ |
+| [Cartesian Tree & RMQ](/ds/sparse/cartesian-rmq) | min, max | $O(n)$ | see page |
+| [Fischer–Heun RMQ](/ds/sparse/fischer-heun) | min, max | $O(n)$ | $O(1)$ |
+
+For contests, the first page covers most needs. The second is worth an extra twenty minutes. The other three are for very large inputs, or for curiosity about how far this can be pushed.
+
+**If the array does change**, none of these fit. Use a [segment tree](/ds/segment-tree/basic).

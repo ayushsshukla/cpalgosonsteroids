@@ -1,10 +1,9 @@
 ---
-title: Mo's Algorithm
-description: O((n+q)√n) offline range queries — simple yet powerful
+title: "Mo's Algorithm"
+description: "Answer many range queries by sliding one window around in a clever order. When it applies, why it is fast, and a template you only adapt in two places"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -14,209 +13,115 @@ import { ProblemTable } from '../../../components/ProblemTable'
   <span className="badge badge-medium">Medium</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Arrays", href: "/ds/basic/arrays" },
-  { title: "Complexity Analysis", href: "/ds/foundations/complexity" }
-]} />
+<Prerequisites items={[{ title: "Classic Sqrt Decomposition", href: "/ds/sqrt/sqrt-decomposition" }]} />
 
-## Why This Topic Matters
+**The problem.** For many ranges $[l, r]$, count the distinct values in $a_l \dots a_r$. The array does not change, and all queries are known in advance.
 
-Mo's algorithm answers offline range queries in $O((n+q)\sqrt{n})$ when:
-1. You can't answer queries online
-2. Moving the range endpoints by 1 costs $O(1)$
+## Reuse the previous answer
 
-This handles "distinct elements in range", "frequency", "XOR sum", and many other queries that segment trees can't directly handle.
+Suppose you know the answer for $[3, 10]$ and have a table of how often each value occurs there. Moving to $[3, 11]$ is easy: add one element. So is $[4, 10]$: remove one element. Each step takes constant time.
 
-**Contest relevance**: Codeforces Div.1 C/D, any "offline range query with complex state".
+So keep one window and slide it from query to query. The cost is how far its two ends move in total. In the order given, they may jump across the whole array each time, $O(nq)$ steps.
 
----
+But we may answer the queries **in any order**. Is there an order in which the ends do not move much?
 
-## Core Idea
+## The order
 
-Sort queries by $(l / \text{block}, r)$ — left endpoint block, then right endpoint.
+Sorting by $l$ keeps the left end calm, but the right end jumps wildly. Sorting by $r$ has the opposite problem. Mo's algorithm compromises:
 
-When moving from query $(l_1, r_1)$ to $(l_2, r_2)$:
-- Extend/shrink left/right endpoint one step at a time
-- Maintain the current "state" of the range
+1. Cut positions into blocks of size $B$.
+2. Sort queries by the **block** of $l$. Within a block, sort by $r$.
 
-The magic of the ordering:
-- Right pointer moves $O(n)$ times within each block → $O(n \sqrt{n} / \sqrt{n}) = O(n)$ per block, $O(n\sqrt{n})$ total
-- Left pointer moves at most $O(\sqrt{n})$ between consecutive queries in the same block → $O(q\sqrt{n})$ total
+Now count the steps:
 
----
+- **Left end:** between queries of the same block it moves at most $B$. Over $q$ queries, that is $qB$.
+- **Right end:** within one block of $l$ it only moves right, so at most $n$ steps. There are $n/B$ blocks, so $n^2/B$ in total.
 
-## Template
+The sum $qB + n^2/B$ is smallest at $B = n/\sqrt q$, and gives about $n\sqrt q$ steps. With $n = q = 2 \cdot 10^5$ that is around $10^8$ very simple steps.
 
-```cpp
-int block_size;
+**A free improvement.** In every second block, sort $r$ in *decreasing* order. The right end then sweeps forth and back and does not have to return to the start each time. This saves close to half of its movement.
 
-struct Query {
-    int l, r, idx;
-    bool operator<(const Query& o) const {
-        int bl = l / block_size, bo = o.l / block_size;
-        if (bl != bo) return bl < bo;
-        return (bl & 1) ? r > o.r : r < o.r;  // alternating for optimization
-    }
-};
+## The template
 
-// State: current range [curL, curR], answer, freq array
-int freq[MAXV];
-long long cur_ans = 0;
+Only `add` and `remove` change from problem to problem.
 
-void add(int pos) {
-    // Update when pos is added to current range
-    // Example: distinct elements
-    if (freq[a[pos]]++ == 0) cur_ans++;
-}
+```cpp filename="mo.hpp"
+// Distinct values in each query [l, r] (0-indexed, inclusive). Values must be in 0..V-1. O(n sqrt q).
+vector<int> mo_distinct(const vector<int>& a, int V, const vector<pair<int, int>>& queries) {
+    int n = a.size(), q = queries.size();
+    int B = max(1, (int)(n / sqrt(max(1, q))));
+    vector<int> order(q), ans(q), cnt(V);
+    iota(order.begin(), order.end(), 0);
+    sort(order.begin(), order.end(), [&](int x, int y) {
+        int bx = queries[x].first / B, by = queries[y].first / B;
+        if (bx != by) return bx < by;
+        if (queries[x].second == queries[y].second) return false;
+        return (queries[x].second < queries[y].second) == (bx % 2 == 0);
+    });
 
-void remove(int pos) {
-    // Update when pos is removed from current range
-    if (--freq[a[pos]] == 0) cur_ans--;
-}
+    int distinct = 0;
+    auto add = [&](int i) { if (cnt[a[i]]++ == 0) distinct++; };
+    auto remove = [&](int i) { if (--cnt[a[i]] == 0) distinct--; };
 
-vector<long long> mo_query(int n, vector<Query>& queries) {
-    block_size = max(1, (int)sqrt(n));
-    sort(queries.begin(), queries.end());
-
-    int curL = 0, curR = -1;
-    vector<long long> ans(queries.size());
-
-    for (auto& q : queries) {
-        while (curR < q.r) add(++curR);
-        while (curL > q.l) add(--curL);
-        while (curR > q.r) remove(curR--);
-        while (curL < q.l) remove(curL++);
-        ans[q.idx] = cur_ans;
+    int l = 0, r = -1;                            // the current window, empty at first
+    for (int id : order) {
+        auto [ql, qr] = queries[id];
+        while (l > ql) add(--l);                  // grow first ...
+        while (r < qr) add(++r);
+        while (l < ql) remove(l++);               // ... then shrink
+        while (r > qr) remove(r--);
+        ans[id] = distinct;
     }
     return ans;
 }
 ```
 
-**Alternating sort** (Hilbert curve order, or simpler: reverse $r$ order for odd blocks) reduces constant factor by ~$30\%$.
+<Callout type="warning" title="Grow before you shrink">
+If you shrink first, the window can briefly have negative length, and you remove elements that were never added. For simple counts this cancels out later. For anything more complex it is a bug that is hard to find. Keep the order shown.
+</Callout>
 
----
+## What you can plug in
 
-## Optimal Block Size
+Keep a count of each value, and update the answer when a count changes from $c$ to $c \pm 1$:
 
-Default: $\sqrt{n}$. For $q$ queries on $n$ elements, optimal is $n / \sqrt{q}$.
+| Question about the range | Change when $x$ goes from $c$ to $c+1$ copies |
+|--|--|
+| distinct values | $+1$ if $c = 0$ |
+| pairs of equal elements | $+c$ |
+| $\sum c^2 \cdot x$ | $+(2c+1)\,x$ |
+| pairs with XOR equal to $k$ | $+\text{cnt}[x \oplus k]$ |
+| most common value | keep how many values have each count |
 
-Total complexity: $O(n / B \cdot n + q \cdot B)$, minimized at $B = n / \sqrt{q}$:
-$$O(n\sqrt{q})$$
+## When removing is hard
 
----
+Adding to a maximum is trivial. Removing is not: what was the second largest? For such cases use **Mo with rollback**. Handle the queries of one block together. The right end only grows. For each query, extend the left end from the block's border, read the answer, then *undo* those additions. Nothing is ever removed, only undone. This pairs well with [union-find with rollback](/ds/dsu/rollback-dsu).
 
-## Mo with Updates
+## When not to use it
 
-Supports point updates (change value at position $i$).
+- **Queries must be answered immediately** (each depends on the last answer). Mo needs them all in advance.
+- **There is a direct $O(\log n)$ method.** Distinct values, for instance, can be solved with a [Fenwick tree](/ds/fenwick/bit-applications), which is much faster.
+- **`add` costs $O(\log n)$,** such as inserting into a `set`. The total $n\sqrt q \log n$ is usually too slow. Look for an $O(1)$ add, and allow $O(\sqrt n)$ at the moment you read the answer, because you read only $q$ times.
 
-Add a third dimension: **time** (which updates have been applied).
+## Common mistakes
 
-Sort queries by $(l/B, r/B, t)$. Block size becomes $n^{2/3}$.
+1. **Hashing inside `add`.** A `map` or `unordered_map` makes this many times slower. [Compress](/ds/foundations/coordinate-compression) the values first and use a plain array.
+2. **A comparison that is not a strict order.** For equal elements it must return `false`, or `sort` may crash.
+3. **A bad block size.** When $q$ is far from $n$, $\sqrt n$ is the wrong choice. Use $n / \sqrt q$.
 
-```cpp
-struct Query {
-    int l, r, t, idx;
-    bool operator<(const Query& o) const {
-        int bl = l/block_size, bo = o.l/block_size;
-        int br = r/block_size, bor = o.r/block_size;
-        if (bl!=bo) return bl<bo;
-        if (br!=bor) return (bl&1) ? br>bor : br<bor;
-        return ((bl+br)&1) ? t>o.t : t<o.t;
-    }
-};
-
-struct Update { int pos, old_val, new_val; };
-
-void apply_update(int t, bool forward) {
-    int pos = updates[t].pos;
-    int val = forward ? updates[t].new_val : updates[t].old_val;
-    // apply update: change a[pos] to val
-    if (pos >= curL && pos <= curR) {
-        remove_val(a[pos]);
-        add_val(val);
-    }
-    a[pos] = val;
-}
-```
-
-**Complexity**: $O(n^{5/3})$ with block size $n^{2/3}$.
-
----
-
-## Mo on Trees
-
-For queries on tree paths.
-
-1. Flatten tree with Euler tour
-2. Each node appears twice (entry and exit)
-3. A path query $(u, v)$ maps to a range query on the Euler tour
-
-```cpp
-// For path (u, v) where tin[u] <= tin[v]:
-// If lca(u,v) == u: query [tin[u], tin[v]]
-// Otherwise: query [tout[u], tin[v]], then add lca separately
-```
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Mo's algorithm (standard)", time: "O((n+q)√n)", space: "O(n + q)" },
-  { operation: "Mo's with optimal block", time: "O(n√q)", space: "O(n + q)" },
-  { operation: "Mo's with updates", time: "O(n^{5/3})", space: "O(n + q)" },
-  { operation: "Mo's on trees", time: "O((n+q)√n)", space: "O(n + q)" },
-  { operation: "add/remove operation", time: "O(1) each", note: "Must be O(1) for Mo's to work" },
-]} />
-
----
-
-## When to Use Mo
-
-Use Mo's when:
-- Queries are offline (all queries known in advance)
-- Can add/remove elements from range endpoints in $O(1)$
-- Query is hard to answer online (e.g., distinct count, XOR, mode)
-- $q \approx n$ and $O(n\sqrt{n})$ is fast enough (~$10^7$–$10^8$ ops)
-
-Don't use when:
-- Queries are online
-- $O(n \log^k n)$ solution exists (segment tree, wavelet tree)
-- $n$ is very large and $q$ is small
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "DQUERY - D-Query",
-    platform: "SPOJ",
-    link: "https://www.spoj.com/problems/DQUERY/",
-    difficulty: "1500",
-    concepts: ["Mo's algorithm", "distinct elements"],
-    why: "Classic Mo's intro problem",
-    tier: "warmup"
-  },
-  {
-    name: "Powerful Array",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/86/D",
-    difficulty: "2200",
-    concepts: ["Mo's", "frequency squared sum"],
-    trick: "sum of c(v)^2 — when freq changes by 1, sum changes by ±(2*old_freq+1)",
-    tier: "standard"
-  },
-  { name: "Little Elephant and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/220/B", difficulty: "1800", concepts: ["constructive algorithms", "data structures"], tier: "standard" },
-  { name: "XOR and Favorite Number", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/617/E", difficulty: "2200", concepts: ["data structures"], tier: "standard" },
-  { name: "Tree and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/375/D", difficulty: "2400", concepts: ["data structures", "dfs and similar", "trees"], tier: "advanced" },
-  { name: "Machine Learning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/940/F", difficulty: "2600", concepts: ["brute force", "data structures"], tier: "killer" }
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "The template unchanged, after compression.", tier: "warmup" },
+  { name: "Powerful array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/86/D", difficulty: "2200", concepts: ["data structures", "implementation"], why: "Sum of count\u00b2 \u00d7 value.", tier: "standard" },
+  { name: "XOR and Favorite Number", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/617/E", difficulty: "2200", concepts: ["data structures"], why: "Pairs of prefix values with a given XOR.", tier: "standard" },
+  { name: "Little Elephant and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/220/B", difficulty: "1800", concepts: ["constructive algorithms", "data structures"], why: "Values that occur exactly as often as themselves.", tier: "standard" },
+  { name: "Tree and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/375/D", difficulty: "2400", concepts: ["data structures", "dfs and similar"], why: "Subtrees become ranges, then Mo.", tier: "standard" },
+  { name: "Static Range Inversions Query", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_inversions_query", difficulty: "—", concepts: [], why: "Combine Mo with a second layer of offline work.", tier: "advanced" },
+  { name: "One Occurrence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/F", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Find a value occurring exactly once: O(1) updates, O(\u221an) read.", tier: "advanced" },
+  { name: "Static Range Mode Query", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_mode_query", difficulty: "—", concepts: [], why: "The most common value. Try the rollback variant.", tier: "killer" }
 ]} />
+## Where to go next
 
----
+[Mo with Updates](/ds/sqrt/mos-updates), [Mo on Trees](/ds/sqrt/mos-trees), or a [faster ordering](/ds/sqrt/hilbert-mo).
 
-## References
-
-1. cp-algorithms — [Mo's Algorithm](https://cp-algorithms.com/data_structures/sqrt_decomposition.html)
-2. CF Blog — *Mo's Algorithm* by Anudeep
-3. CF Blog — *Mo's Algorithm on Trees* by Ibtehaj
+**Further reading:** [cp-algorithms: Mo's algorithm](https://cp-algorithms.com/data_structures/sqrt_decomposition.html) · [Codeforces blog: Mo's algorithm, with rollback and trees](https://codeforces.com/blog/entry/81716)

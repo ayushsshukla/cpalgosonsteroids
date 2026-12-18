@@ -1,0 +1,110 @@
+---
+title: "DSU with Rollback"
+description: "Undo the most recent unions exactly, by writing down what changed and giving up path compression"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# DSU with Rollback
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }, { title: "Stacks", href: "/ds/basic/stacks" }]} />
+
+Ordinary [union-find](/ds/dsu/classic) only goes forward. Sometimes you want to try a few unions, look at the result, and go back, as with "undo" in a text editor.
+
+## Write down every change
+
+A union modifies exactly two numbers: the parent of the smaller leader and the size of the larger one. Push the old values on a stack. To undo, pop them and write them back.
+
+Path compression spoils this. One `find` may change many parents, and a later undo would have to restore them all. An adversary can make that expensive again and again. So we **drop path compression** and keep only "small joins large". Then `find` walks at most $\log_2 n$ steps, and every union has exactly one entry to undo.
+
+```cpp filename="rollback_dsu.hpp"
+struct RollbackDSU {
+    vector<int> p;                                // negative: leader, with the size
+    vector<pair<int, int>> history;               // {attached leader, its old value}; {-1, 0} for a union that did nothing
+    int groups;
+    RollbackDSU(int n) : p(n, -1), groups(n) {}
+
+    int find(int x) const { while (p[x] >= 0) x = p[x]; return x; }   // no compression
+    bool same(int a, int b) const { return find(a) == find(b); }
+    int size(int x) const { return -p[find(x)]; }
+
+    bool unite(int a, int b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) { history.push_back({-1, 0}); return false; }
+        if (-p[a] < -p[b]) swap(a, b);
+        history.push_back({b, p[b]});
+        p[a] += p[b];
+        p[b] = a;
+        groups--;
+        return true;
+    }
+    void undo() {                                 // reverts the latest unite
+        auto [b, old] = history.back();
+        history.pop_back();
+        if (b == -1) return;
+        p[p[b]] -= old;                           // p[b] is the leader b was attached to
+        p[b] = old;
+        groups++;
+    }
+    int snapshot() const { return history.size(); }
+    void rollback(int s) { while ((int)history.size() > s) undo(); }
+};
+```
+
+Unions that did nothing are recorded too. Then "undo the last $k$ calls" always means exactly $k$ pops, and you never have to remember which calls were real.
+
+## How it is used
+
+The typical shape is a recursion that tries something and cleans up after itself:
+
+```cpp
+void solve(/* some part of the problem */) {
+    int s = d.snapshot();
+    // unite whatever is valid in this whole part
+    // recurse into the smaller parts, or record the answer
+    d.rollback(s);          // leave no trace
+}
+```
+
+You can only undo in reverse order, like taking plates off a pile. That sounds restrictive, yet three important techniques fit it exactly:
+
+- **[Offline dynamic connectivity](/ds/dsu/offline-connectivity):** edges with lifetimes, organised in a tree over time.
+- **[Mo's algorithm](/ds/sqrt/mos-algorithm) with rollback:** the left end is extended, read, and undone.
+- **Independent questions on top of a common base:** for each query, add a few edges, look, undo.
+
+## Example: a few extra edges per question
+
+A graph is given, along with many independent questions: "if we also had these edges, how many components would there be?".
+
+Unite the base graph once. For each question, unite its edges, read `groups`, and roll back. The cost is proportional to the number of extra edges, not to the size of the graph.
+
+## Carrying more information
+
+Anything stored at the leader can be rolled back as well, if you save its old value. For [parity](/ds/dsu/bipartite-dsu), save the side bit and the "has an odd cycle" flag. For group sums, subtract what was added.
+
+## Common mistakes
+
+1. **Leaving path compression in.** The undo then restores the wrong structure, and results are silently wrong.
+2. **Attaching by leader index or at random.** Without "small joins large", `find` can take $n$ steps.
+3. **Forgetting to record a union that did nothing** while also undoing a fixed number of steps.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Team-Building", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1444/C", difficulty: "2500", concepts: ["data structures", "dfs and similar"], why: "For each pair of groups, add their edges and test whether the result is bipartite.", tier: "standard" },
+  { name: "Envy", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/891/C", difficulty: "2300", concepts: ["data structures", "dsu"], why: "Can a set of edges be part of one minimum spanning tree? Group by weight and undo.", tier: "standard" },
+  { name: "Extending Set of Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1140/F", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Offline dynamic connectivity with row and column counts.", tier: "standard" },
+  { name: "Forced Online Queries Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1217/F", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Edges flip depending on earlier answers, yet a segment tree over time still works.", tier: "advanced" },
+  { name: "Unique Occurrences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1681/F", difficulty: "2300", concepts: ["data structures", "dfs and similar"], why: "For each colour, components without it.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Offline Dynamic Connectivity](/ds/dsu/offline-connectivity) is the technique this structure was made for.
+
+**Further reading:** [cp-algorithms: Offline dynamic connectivity](https://cp-algorithms.com/data_structures/deleting_in_log_n.html)

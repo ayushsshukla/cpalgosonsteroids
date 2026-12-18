@@ -1,0 +1,91 @@
+---
+title: "Hilbert Curve Mo's Order"
+description: "A smarter way to sort queries, based on a curve that visits nearby points one after another"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Hilbert Curve Mo's Order
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Mo's Algorithm", href: "/ds/sqrt/mos-algorithm" }]} />
+
+Think of every query $(l, r)$ as a **point on a map**. Moving the window from one query to the next costs $|l_1 - l_2| + |r_1 - r_2|$, the walking distance between the two points.
+
+So Mo's algorithm is a travelling problem: visit all points with a short walk. Finding the very best route is hard. But we only need a good one that is easy to compute.
+
+## Two routes across the map
+
+**Mo's usual order** cuts the map into vertical strips and sweeps up one strip and down the next, like mowing a lawn. This works well when the strips have the right width for the number of queries.
+
+The **Hilbert curve** is a line that folds in on itself. It finishes one quarter of the map before entering the next, and it does the same inside every quarter, at every scale. Points close together on the curve are close on the map. No strip width has to be chosen.
+
+Visiting the queries in the order of the curve costs $O(n \sqrt q)$ steps, the same as standard Mo with the best block size. Because it adapts by itself, it is especially helpful when $q$ is much smaller than $n$, where a fixed $\sqrt n$ block size performs badly.
+
+## Where is a point on the curve?
+
+Split the square into four quarters. The curve visits them in the order bottom-left, top-left, top-right, bottom-right. In the first and last quarter, the smaller copy of the curve is flipped so that the ends connect.
+
+So the position is: (number of points in the quarters already finished) + (position inside the current quarter, after the flip).
+
+```cpp filename="hilbert.hpp"
+// Position of (x, y) along the Hilbert curve on a 2^bits by 2^bits grid.
+ll hilbert(int x, int y, int bits) {
+    ll d = 0;
+    for (int s = 1 << (bits - 1); s > 0; s >>= 1) {
+        bool rx = x & s, ry = y & s;
+        d += (ll)s * s * ((3 * rx) ^ ry);         // quarters already finished
+        x &= s - 1;
+        y &= s - 1;
+        if (!ry) {                                // flip inside the first and last quarter
+            if (rx) { x = s - 1 - x; y = s - 1 - y; }
+            swap(x, y);
+        }
+    }
+    return d;
+}
+
+// The order in which to process Mo queries on an array of length n.
+vector<int> hilbert_order(int n, const vector<pair<int, int>>& queries) {
+    int bits = 1;
+    while ((1 << bits) < n) bits++;
+    vector<ll> key(queries.size());
+    for (int i = 0; i < (int)key.size(); i++) key[i] = hilbert(queries[i].first, queries[i].second, bits);
+    vector<int> order(queries.size());
+    iota(order.begin(), order.end(), 0);
+    sort(order.begin(), order.end(), [&](int a, int b) { return key[a] < key[b]; });
+    return order;
+}
+```
+
+To use it, replace the sorting step of any [Mo template](/ds/sqrt/mos-algorithm) with `hilbert_order`. Nothing else changes.
+
+Compute the keys **once** before sorting. Computing them inside the comparison would repeat the loop millions of times.
+
+## Does it matter?
+
+It does not change the worst-case formula, only how much of it you pay. As a rule:
+
+| Situation | Advice |
+|--|--|
+| $q \approx n$ | Mo with $B = n/\sqrt q$ and alternating direction is close. Either is fine |
+| $q$ much smaller than $n$ | Hilbert, or at least fix the block size |
+| `add` and `remove` are the slow part | try Hilbert: fewer steps helps directly |
+| Mo with rollback | not possible: rollback relies on the block structure |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "XOR and Favorite Number", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/617/E", difficulty: "2200", concepts: ["data structures"], why: "A good test bench: submit both orders and compare times.", tier: "standard" },
+  { name: "Powerful array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/86/D", difficulty: "2200", concepts: ["data structures", "implementation"], why: "The same.", tier: "standard" },
+  { name: "One Occurrence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/F", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Tight enough that the constant matters.", tier: "advanced" }
+]} />
+## Where to go next
+
+This is the end of the sqrt section. [Disjoint Set Structures](/ds/dsu) come next, and their rollback version combines with Mo.
+
+**Further reading:** [Codeforces blog: An alternative sorting order for Mo's algorithm](https://codeforces.com/blog/entry/61203)

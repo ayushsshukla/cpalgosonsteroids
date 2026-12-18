@@ -1,0 +1,103 @@
+---
+title: "Mo with Updates"
+description: "Add time as a third direction the window can slide in, so that Mo's algorithm survives changes to the array"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Mo with Updates
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Mo's Algorithm", href: "/ds/sqrt/mos-algorithm" }]} />
+
+[Mo's algorithm](/ds/sqrt/mos-algorithm) needs a fixed array. Now some operations change an element, and they are mixed in with the queries. Everything is still known in advance.
+
+## Time is just another direction
+
+Give each query a third coordinate: $t$, the number of changes made before it. The state of our window is now $(l, r, t)$, and it can take six kinds of steps. Four are the old ones. The two new ones are:
+
+- **$t \to t + 1$:** apply the next change
+- **$t \to t - 1$:** undo the last change
+
+A change at position $p$ from value $x$ to $y$ does two things. It edits the array, and if $p$ lies inside the current window, it also updates the counts: remove $x$, add $y$.
+
+A neat trick makes undo free: after applying a change, **swap** the stored new value with the old one. Applying the same record again then undoes it.
+
+## The order and the cost
+
+Sort by (block of $l$, block of $r$, $t$), with block size $B$.
+
+- Within a pair of blocks, $l$ and $r$ each move at most about $B$ per query: $qB$ in total.
+- Within a pair of blocks, $t$ only increases: at most $q$ steps. There are $(n/B)^2$ pairs.
+
+So the total is about $qB + q\,n^2/B^2$. The two terms are equal at $B = n^{2/3}$, giving $O(q \cdot n^{2/3})$. For $n = q = 10^5$ that is about $2 \cdot 10^8$ simple steps.
+
+```cpp filename="mo_updates.hpp"
+struct MoOp { int type, x, y; };                  // type 0: query [x, y]; type 1: a[x] = y
+
+// Distinct values for each query, in input order. Values in 0..V-1. O(q * n^(2/3)).
+vector<int> mo_with_updates(vector<int> a, int V, const vector<MoOp>& ops) {
+    struct Query { int l, r, t, id; };
+    vector<Query> qs;
+    vector<pair<int, int>> changes;               // {position, value waiting to be swapped in}
+    for (auto& o : ops) {
+        if (o.type == 0) qs.push_back({o.x, o.y, (int)changes.size(), (int)qs.size()});
+        else changes.push_back({o.x, o.y});
+    }
+    int B = max(1, (int)cbrt((double)a.size() * a.size()));
+    sort(qs.begin(), qs.end(), [&](const Query& p, const Query& q) {
+        return make_tuple(p.l / B, p.r / B, p.t) < make_tuple(q.l / B, q.r / B, q.t);
+    });
+
+    vector<int> cnt(V), ans(qs.size());
+    int distinct = 0, l = 0, r = -1, t = 0;
+    auto add = [&](int v) { if (cnt[v]++ == 0) distinct++; };
+    auto remove = [&](int v) { if (--cnt[v] == 0) distinct--; };
+    auto toggle = [&](int k) {                    // apply or undo change k
+        auto& [p, v] = changes[k];
+        if (l <= p && p <= r) { remove(a[p]); add(v); }
+        swap(a[p], v);
+    };
+    for (auto& q : qs) {
+        while (l > q.l) add(a[--l]);
+        while (r < q.r) add(a[++r]);
+        while (l < q.l) remove(a[l++]);
+        while (r > q.r) remove(a[r--]);
+        while (t < q.t) toggle(t++);
+        while (t > q.t) toggle(--t);
+        ans[q.id] = distinct;
+    }
+    return ans;
+}
+```
+
+## When there are few updates
+
+If there are only $u$ changes and $u$ is much smaller than $q$, the time steps cost $u$ per pair of blocks, not $q$. Smaller blocks are then better, and with $u = 0$ you should use plain Mo.
+
+## Is there a better way?
+
+Often. "Distinct values with updates" can be solved in $O(\log^2 n)$ per operation, with one `set` of positions per value and a [2D structure](/ds/fenwick/2d-bit) over "previous occurrence" links. Mo with updates wins when the quantity is unusual, such as "the smallest count that does not occur", and nothing else applies.
+
+## Common mistakes
+
+1. **Compressing only the original array.** Values that appear in changes need ids too.
+2. **Testing $l \le p \le r$ with the query's ends** and not the window's current ends.
+3. **Using $\sqrt n$ blocks.** With $n = 10^5$, time steps then cost about $q \cdot n = 10^{10}$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Machine Learning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/940/F", difficulty: "2600", concepts: ["brute force", "data structures"], why: "The smallest count that does not occur. The standard problem for this technique.", tier: "standard" },
+  { name: "Distinct Values Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/3356", difficulty: "—", concepts: [], why: "Solve it with Mo first, then try the O(log\u00b2 n) way.", tier: "standard" },
+  { name: "Minimum Difference", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1476/G", difficulty: "3100", concepts: ["data structures", "hashing"], why: "Counts of counts, with updates.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Mo on Trees](/ds/sqrt/mos-trees) changes the shape of the window, not the array.
+
+**Further reading:** [OI Wiki: Mo with modifications](https://oi-wiki.org/misc/modifiable-mo-algo/)

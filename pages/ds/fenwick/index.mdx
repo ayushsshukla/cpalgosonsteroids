@@ -1,57 +1,30 @@
 ---
-title: Fenwick Tree Family
-description: BIT variants from classic to 2D to persistent
+title: "Fenwick Tree Family"
+description: "Range sums that stay fast while the array keeps changing, from the ten-line classic to two dimensions and versions"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
 # Fenwick Tree Family
 
-<TopicGrid>
-  <TopicCard
-    title="Classic BIT"
-    href="/ds/fenwick/classic-bit"
-    description="Point update, prefix query, kth element. The elegance benchmark."
-    difficulty="easy"
-    time="2h"
-    tags={["prefix sum", "inversion count", "kth"]}
-  />
-  <TopicCard
-    title="Range Update, Point Query"
-    href="/ds/fenwick/range-update"
-    description="Difference array stored in BIT for O(log n) range updates."
-    difficulty="easy"
-    time="1h"
-    tags={["difference array", "range add"]}
-  />
-  <TopicCard
-    title="Range Update, Range Query"
-    href="/ds/fenwick/range-range"
-    description="Two BITs to support both range add and range sum in O(log n)."
-    difficulty="medium"
-    time="1h"
-    tags={["two BITs", "range add + sum"]}
-  />
-  <TopicCard
-    title="2D Fenwick Tree"
-    href="/ds/fenwick/2d-bit"
-    description="Point update + rectangle sum in O(log² n) with minimal code."
-    difficulty="medium"
-    time="2h"
-    tags={["2D", "rectangle sum"]}
-  />
-  <TopicCard
-    title="Persistent BIT"
-    href="/ds/fenwick/persistent-bit"
-    description="Version-based BIT using persistent approach."
-    difficulty="hard"
-    time="3h"
-    tags={["persistent", "offline"]}
-  />
-  <TopicCard
-    title="BIT Applications"
-    href="/ds/fenwick/bit-applications"
-    description="Inversion count, offline coordinate compression, frequency tables."
-    tags={["inversions", "offline", "coordinate compression"]}
-  />
-</TopicGrid>
+[Prefix sums](/ds/basic/prefix-difference) answer any range sum instantly, but one changed element forces you to rebuild almost everything. A plain array is the opposite: changes are instant, sums are slow.
+
+A **Fenwick tree** sits in the middle. Both operations take about $\log_2 n$ steps, so roughly 20 for a million elements. It is also called a **Binary Indexed Tree**, or **BIT**. The whole structure is one array and two short loops.
+
+| | change one element | sum of a range |
+|--|--|--|
+| plain array | $O(1)$ | $O(n)$ |
+| prefix sums | $O(n)$ | $O(1)$ |
+| **Fenwick tree** | $O(\log n)$ | $O(\log n)$ |
+
+## Read in this order
+
+1. [Classic Fenwick Tree](/ds/fenwick/classic-bit): change one element, sum a range. Everything else depends on this page.
+2. [Range Update, Point Query](/ds/fenwick/range-update): add to a whole range, read one element.
+3. [Range Update, Range Query](/ds/fenwick/range-range): add to a range *and* sum a range, with two trees.
+4. [Applications & Patterns](/ds/fenwick/bit-applications): inversions, order statistics, LIS, distinct values. This is where contest problems live.
+5. [2D Fenwick Tree](/ds/fenwick/2d-bit): the same loops on a grid.
+6. [Persistent BIT](/ds/fenwick/persistent-bit): ask about the past. Optional.
+
+## Fenwick tree or segment tree?
+
+Use a Fenwick tree when the operation can be **undone**: sums, XOR, counts. Use a [segment tree](/ds/segment-tree) when it cannot (minimum, maximum, gcd), or when updates are more complicated than "add".

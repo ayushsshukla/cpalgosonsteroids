@@ -1,0 +1,145 @@
+---
+title: "Classic Sqrt Decomposition"
+description: "Divide an array into blocks, keep one summary per block, and answer range queries that trees find awkward"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Classic Sqrt Decomposition
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Prefix Sums & Difference Arrays", href: "/ds/basic/prefix-difference" }]} />
+
+Imagine counting the people in a long street. You could knock on every door. But if each apartment building has a number on the front showing how many people live inside, you read those numbers and only knock on doors in the two buildings where your range begins and ends.
+
+That is the whole idea: **whole blocks by their summary, loose ends one by one.**
+
+## Why √n?
+
+With blocks of size $B$, a query touches at most $2B$ loose elements and $n/B$ whole blocks. One grows with $B$ and the other shrinks. The total is smallest when they are about equal, so $B \approx \sqrt n$ and the cost is $O(\sqrt n)$.
+
+## First example: add to a range, sum a range
+
+Each block stores the sum of its elements and a **pending addition** that applies to the entire block. Adding to a whole block changes only two numbers.
+
+```cpp filename="sqrt_sum.hpp"
+// Range add and range sum, both O(sqrt n). 0-indexed, inclusive.
+struct SqrtSum {
+    int n, B;
+    vector<ll> a, sum, pending;                   // true value of i is a[i] + pending[i / B]
+    SqrtSum(const vector<int>& v) : n(v.size()), B(sqrt(n) + 1), a(v.begin(), v.end()), sum(n / B + 1), pending(n / B + 1) {
+        for (int i = 0; i < n; i++) sum[i / B] += a[i];
+    }
+    void add(int l, int r, ll v) {
+        for (int i = l; i <= r;) {
+            if (i % B == 0 && i + B - 1 <= r) {   // a whole block
+                sum[i / B] += v * B;
+                pending[i / B] += v;
+                i += B;
+            } else {                              // a loose element
+                sum[i / B] += v;
+                a[i++] += v;
+            }
+        }
+    }
+    ll query(int l, int r) const {
+        ll s = 0;
+        for (int i = l; i <= r;) {
+            if (i % B == 0 && i + B - 1 <= r) { s += sum[i / B]; i += B; }
+            else { s += a[i] + pending[i / B]; i++; }
+        }
+        return s;
+    }
+};
+```
+
+A [Fenwick tree](/ds/fenwick/range-range) does this particular job faster. The point is the *shape* of the loop: whole block or loose element. You will write it again and again.
+
+## Second example: something trees find hard
+
+- add $v$ to every position from $l$ to $r$
+- count the positions in $l..r$ whose value is at least $x$
+
+In a segment tree there is no small summary that answers the count after an addition. With blocks there is: keep a **sorted copy** of each block.
+
+- Adding $v$ to a whole block does not change its sorted order. Just remember the pending amount.
+- Counting in a whole block is one binary search for $x$ minus the pending amount.
+- Changing part of a block means re-sorting that one block.
+
+```cpp filename="sqrt_count.hpp"
+// Range add; count elements >= x in a range. O(sqrt(n) * log n) per operation.
+struct SqrtCount {
+    int n, B;
+    vector<ll> a, sorted, pending;
+    SqrtCount(const vector<int>& v) : n(v.size()), B(sqrt(n) + 1), a(v.begin(), v.end()), sorted(a), pending(n / B + 1) {
+        for (int b = 0; b * B < n; b++) rebuild(b);
+    }
+    void rebuild(int b) {
+        int l = b * B, r = min(n, l + B);
+        copy(a.begin() + l, a.begin() + r, sorted.begin() + l);
+        sort(sorted.begin() + l, sorted.begin() + r);
+    }
+    void add(int l, int r, ll v) {
+        int bl = l / B, br = r / B;
+        for (int b = bl; b <= br; b++) {
+            int from = max(l, b * B), to = min({r, b * B + B - 1, n - 1});
+            if (to - from + 1 == B) pending[b] += v;
+            else {
+                for (int i = from; i <= to; i++) a[i] += v;
+                rebuild(b);
+            }
+        }
+    }
+    int count(int l, int r, ll x) const {         // how many values in a[l..r] are >= x
+        int res = 0;
+        for (int b = l / B; b <= r / B; b++) {
+            int from = max(l, b * B), to = min({r, b * B + B - 1, n - 1});
+            ll need = x - pending[b];
+            if (to - from + 1 == B)
+                res += sorted.begin() + from + B - lower_bound(sorted.begin() + from, sorted.begin() + from + B, need);
+            else
+                for (int i = from; i <= to; i++) res += a[i] >= need;
+        }
+        return res;
+    }
+};
+```
+
+## Choosing the block size
+
+$\sqrt n$ is a starting point, not a law. If handling a whole block costs $\log n$ while a loose element costs 1, larger blocks are better. Write the cost as $c_1 \cdot n/B + c_2 \cdot B$ and make both terms equal.
+
+In practice, make the block size a constant that you can change, and try a few values.
+
+## A second use: rebuild every √q operations
+
+Blocks can also divide **time**. Handle operations in batches of about $\sqrt q$. Keep a structure built from everything before the batch, and compare each query against the few recent changes by brute force. When the batch is full, rebuild.
+
+This turns any structure that cannot be updated into one that can, at a cost of $\sqrt q$ rebuilds.
+
+## Common mistakes
+
+1. **Forgetting the pending value** when reading loose elements.
+2. **The last block is usually shorter.** Clip it with `n - 1`.
+3. **`l` and `r` in the same block.** The loops above handle it automatically. If you write separate "left end, middle, right end" loops, you must treat this case on its own.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1648", difficulty: "—", concepts: [], why: "Practise the block loop where you can check yourself.", tier: "warmup" },
+  { name: "Holes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/13/E", difficulty: "2700", concepts: ["data structures", "dsu"], why: "Jump pointers inside blocks. A classic that trees do not solve easily.", tier: "standard" },
+  { name: "Serega and Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/455/D", difficulty: "2700", concepts: ["data structures"], why: "Rotate a range and count a value: a deque per block.", tier: "standard" },
+  { name: "GukiZ and GukiZiana", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/551/E", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Range add, then find the first and last position of a value.", tier: "standard" },
+  { name: "Xenia and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/342/E", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Rebuild every \u221aq operations, on a tree.", tier: "standard" },
+  { name: "Anton and Permutation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/785/E", difficulty: "2200", concepts: ["brute force", "data structures"], why: "Inversions while elements are swapped.", tier: "advanced" },
+  { name: "Welcome home, Chtholly", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/896/E", difficulty: "3100", concepts: ["data structures", "dsu"], why: "Values shrink: an amortised argument inside blocks.", tier: "killer" }
+]} />
+## Where to go next
+
+[Sqrt Buckets](/ds/sqrt/sqrt-buckets) applies the same balance to sizes instead of positions.
+
+**Further reading:** [cp-algorithms: Sqrt Decomposition](https://cp-algorithms.com/data_structures/sqrt_decomposition.html) · [USACO Guide: Square Root Decomposition](https://usaco.guide/plat/sqrt)

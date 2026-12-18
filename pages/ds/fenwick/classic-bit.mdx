@@ -1,10 +1,9 @@
 ---
-title: Classic Fenwick Tree (BIT)
-description: Binary Indexed Tree — elegant O(log n) prefix sums with minimal code
+title: "Classic Fenwick Tree (BIT)"
+description: "Change one element and sum any range, both in O(log n), with two three-line loops. Built up from the problem, with every step traced"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -12,342 +11,139 @@ import { ProblemTable } from '../../../components/ProblemTable'
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-easy">Easy</span>
-  <span className="badge badge-easy">Core DS</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Arrays & Prefix Sums", href: "/ds/basic/arrays" },
-  { title: "Bit Operations", href: "/math/bitmask/bit-operations" }
-]} />
+<Prerequisites items={[{ title: "Prefix Sums", href: "/ds/basic/prefix-difference" }]} />
 
-## Why This Topic Matters
+**The problem.** An array of $n$ numbers receives two kinds of requests, mixed together:
 
-The Fenwick tree (Binary Indexed Tree, BIT) is the most elegant data structure in competitive programming. It supports:
-- Point update in $O(\log n)$
-- Prefix query in $O(\log n)$
+- add $v$ to position $i$
+- report the sum of positions $l$ to $r$
 
-With half the code of a segment tree and better cache performance.
+As usual, it is enough to answer **prefix** sums, since $\text{sum}(l, r) = \text{prefix}(r) - \text{prefix}(l-1)$.
 
-**Contest relevance**: Used whenever you need dynamic prefix sums — inversion count, offline range queries, frequency tables, coordinate compression applications.
+## The idea: pay with coins
 
----
+You can pay any amount using coins worth 1, 2, 4, 8 and so on. To pay 13 you use $8 + 4 + 1$.
 
-## Learning Objectives
+Do the same with a prefix. The first 13 elements can be cut into a block of 8, then a block of 4, then a block of 1:
 
-- Understand the BIT's structure via binary representation
-- Implement point update and prefix query
-- Derive range queries from prefix queries
-- Implement 2D BIT
-- Apply BIT to inversion counting
+$$[1..13] = [1..8] \cup [9..12] \cup [13..13]$$
 
----
+If the sums of those blocks are stored somewhere, a prefix sum needs only as many additions as 13 has 1-bits. That is never more than $\log_2 n + 1$.
 
-## Intuition
+## Which blocks do we store?
 
-The key insight: represent the index in binary. Each index $i$ is responsible for a range of size equal to the **lowest set bit** of $i$.
+One block per position. The block stored at position $i$ **ends at $i$**, and its length is the **lowest set bit** of $i$ (the smallest coin used to pay $i$).
 
-For example:
-- Index 6 = `110` in binary. Lowest set bit = 2. So BIT[6] stores sum of elements 5 and 6 (range of size 2).
-- Index 4 = `100`. Lowest set bit = 4. So BIT[4] stores sum of elements 1–4 (range of size 4).
-- Index 7 = `111`. Lowest set bit = 1. BIT[7] stores just element 7.
+| $i$ | binary | lowest bit | block stored in `t[i]` |
+|--|--|--|--|
+| 1 | 0001 | 1 | 1..1 |
+| 2 | 0010 | 2 | 1..2 |
+| 3 | 0011 | 1 | 3..3 |
+| 4 | 0100 | 4 | 1..4 |
+| 5 | 0101 | 1 | 5..5 |
+| 6 | 0110 | 2 | 5..6 |
+| 7 | 0111 | 1 | 7..7 |
+| 8 | 1000 | 8 | 1..8 |
 
-The **lowbit** operation: `lowbit(i) = i & (-i)` extracts the lowest set bit.
+In code, the lowest set bit is `i & -i`.
 
-**To compute prefix sum $A[1..i]$**: follow links $i, i - \text{lowbit}(i), \ldots$ until reaching 0.
+**Reading the prefix up to 7.** Take the block ending at 7, which has length 1. What remains is the prefix up to 6. Its block has length 2, leaving 4. Its block has length 4, leaving 0. So the answer is `t[7] + t[6] + t[4]`. Each step *removes* the lowest bit.
 
-**To update position $i$**: follow links $i, i + \text{lowbit}(i), \ldots$ until exceeding $n$.
+**Adding to position 5.** Every block that contains 5 must change. From the table these are 5..5, 5..6 and 1..8, stored at 5, 6 and 8. Each step *adds* the lowest bit: $5 \to 6 \to 8$.
 
----
+## The code
 
-## Implementation
-
-```cpp
-struct BIT {
+```cpp filename="fenwick.hpp"
+// Positions are 1..n. Both operations O(log n).
+struct Fenwick {
     int n;
-    vector<long long> tree;
+    vector<ll> t;
+    Fenwick(int n) : n(n), t(n + 1) {}
 
-    BIT(int n) : n(n), tree(n + 1, 0) {}
-
-    // Add val to position i (1-indexed)
-    void update(int i, long long val) {
-        for (; i <= n; i += i & -i)
-            tree[i] += val;
+    void add(int i, ll v) {                       // a[i] += v
+        for (; i <= n; i += i & -i) t[i] += v;
     }
-
-    // Prefix sum [1, i]
-    long long query(int i) {
-        long long sum = 0;
-        for (; i > 0; i -= i & -i)
-            sum += tree[i];
-        return sum;
+    ll prefix(int i) const {                      // a[1] + ... + a[i]
+        ll s = 0;
+        for (; i > 0; i -= i & -i) s += t[i];
+        return s;
     }
-
-    // Range sum [l, r]
-    long long query(int l, int r) {
-        return query(r) - query(l - 1);
-    }
-
-    // Build from array in O(n)
-    void build(vector<int>& a) {
-        for (int i = 0; i < (int)a.size(); i++)
-            update(i + 1, a[i]);
-    }
-
-    // O(n) build (faster)
-    void build_fast(vector<int>& a) {
-        for (int i = 1; i <= n; i++) {
-            tree[i] += a[i-1];
-            int j = i + (i & -i);
-            if (j <= n) tree[j] += tree[i];
-        }
-    }
+    ll sum(int l, int r) const { return prefix(r) - prefix(l - 1); }
 };
 ```
 
----
+That is the whole data structure.
 
-## Why It Works
+<Callout type="proof" title="Why adding the lowest bit finds exactly the right blocks">
+Let $b$ be the lowest bit of $i$. The block at $i$ covers $(i-b, i]$. Consider $j = i + b$. Adding $b$ carries, so the lowest bit of $j$ is at least $2b$, and the block at $j$ covers at least $(j - 2b, j] = (i - b, i + b]$. That contains the whole block of $i$.
 
-Trace `query(7)` ($= 111_2$):
-```
-query(7) = tree[7] + tree[6] + tree[4]
-         = A[7]   + A[5..6] + A[1..4]
-```
-
-Each step strips the lowest bit: $7 \to 6 \to 4 \to 0$.
-
-Trace `update(5)` ($= 101_2$):
-```
-update(5): tree[5] += val
-           tree[6] += val  (5 + 1 = 6 = 110₂)
-           tree[8] += val  (6 + 2 = 8 = 1000₂)
-           ...
-```
-
-Each step adds the lowest set bit.
-
-<Callout type="theorem" title="Correctness">
-The update and query paths are complementary: if $j$ is on the query path of $i$, then $i$ is on the update path of $j$. This ensures every update is reflected in exactly the prefix queries it should affect.
+For any $k$ strictly between $i$ and $j$, write $k = i + x$ with $0 \lt x \lt b$. The lowest bit of $k$ is the lowest bit of $x$, which is at most $x$. So its block starts after $k - x = i$ and does not contain $i$. Hence $j$ is the *next* block containing our position, and repeating the step visits all of them.
 </Callout>
 
----
+## Building in linear time
 
-## Finding $k$-th Element
+Calling `add` $n$ times costs $O(n \log n)$, which is usually fine. The faster way: go from left to right, and let every finished block push its sum to the next larger block.
 
-BIT supports finding the smallest index with prefix sum $\geq k$ in $O(\log n)$:
-
-```cpp
-int kth(long long k) {
-    int pos = 0;
-    for (int pw = 1 << __lg(n); pw; pw >>= 1) {
-        if (pos + pw <= n && tree[pos + pw] < k) {
-            pos += pw;
-            k -= tree[pos];
-        }
+```cpp filename="fenwick_build.hpp"
+// Build from a[0..n-1] in O(n).
+Fenwick build_fenwick(const vector<int>& a) {
+    int n = a.size();
+    Fenwick f(n);
+    for (int i = 1; i <= n; i++) {
+        f.t[i] += a[i - 1];
+        int j = i + (i & -i);
+        if (j <= n) f.t[j] += f.t[i];
     }
+    return f;
+}
+```
+
+## Finding the k-th element
+
+Suppose `a[x]` counts how many copies of the value `x` we hold. What is the $k$-th smallest value? It is the first position whose prefix sum reaches $k$.
+
+Binary search with `prefix` takes $O(\log^2 n)$. We can do better by walking through the blocks, trying the largest jump first. Stand at `pos = 0`. If the next block of length $2^j$ holds fewer than $k$ items, the answer is beyond it: jump over it and subtract its count.
+
+```cpp filename="fenwick_kth.hpp"
+// Smallest position p with prefix(p) >= k, or n+1 if there is none.
+// Needs k >= 1 and every a[i] >= 0. O(log n).
+int kth(const Fenwick& f, ll k) {
+    int pos = 0;
+    for (int step = f.n ? 1 << __lg(f.n) : 0; step; step >>= 1)
+        if (pos + step <= f.n && f.t[pos + step] < k) {
+            pos += step;
+            k -= f.t[pos];
+        }
     return pos + 1;
 }
 ```
 
-This is a binary search on the BIT structure — equivalent to walking the implicit tree.
+## What it cannot do
 
----
+Computing `sum(l, r)` subtracts one prefix from another, so the operation must be **undoable**. XOR works, because it undoes itself. Multiplication modulo a prime works if you divide and no element is 0. Minimum and maximum do not: use a [segment tree](/ds/segment-tree/basic).
 
-## 2D Fenwick Tree
+## Common mistakes
 
-For 2D point update and prefix sum queries:
+1. **Calling `add(0, v)`.** The lowest bit of 0 is 0, so the loop never ends. If your input is 0-indexed, add 1 everywhere.
+2. **Passing the new value instead of the change.** To *set* position $i$ to $x$, call `add(i, x - a[i])`, then update `a[i]`.
+3. **Using values as positions when they go up to $10^9$.** First do [coordinate compression](/ds/foundations/coordinate-compression).
 
-```cpp
-struct BIT2D {
-    int n, m;
-    vector<vector<long long>> tree;
-
-    BIT2D(int n, int m) : n(n), m(m), tree(n+1, vector<long long>(m+1, 0)) {}
-
-    void update(int x, int y, long long val) {
-        for (int i = x; i <= n; i += i & -i)
-            for (int j = y; j <= m; j += j & -j)
-                tree[i][j] += val;
-    }
-
-    long long query(int x, int y) {
-        long long sum = 0;
-        for (int i = x; i > 0; i -= i & -i)
-            for (int j = y; j > 0; j -= j & -j)
-                sum += tree[i][j];
-        return sum;
-    }
-
-    // Rectangle sum [x1,x2] × [y1,y2]
-    long long query(int x1, int y1, int x2, int y2) {
-        return query(x2, y2) - query(x1-1, y2) - query(x2, y1-1) + query(x1-1, y1-1);
-    }
-};
-```
-
-**Complexity**: $O(\log^2 n)$ per operation.
-
----
-
-## Range Update, Point Query
-
-By storing a difference array in the BIT:
-- `update(l, r, val)` → `bit.update(l, val)`, `bit.update(r+1, -val)`
-- `query(i)` → `bit.query(i)` gives $A[i]$
-
-```cpp
-// Range add: add val to a[l..r]
-void range_update(BIT& bit, int l, int r, long long val) {
-    bit.update(l, val);
-    bit.update(r + 1, -val);
-}
-
-// Point query: get a[i]
-long long point_query(BIT& bit, int i) {
-    return bit.query(i);
-}
-```
-
----
-
-## Inversion Count
-
-Count pairs $(i, j)$ with $i < j$ and $A[i] > A[j]$:
-
-```cpp
-long long count_inversions(vector<int>& a) {
-    int n = a.size();
-    // Coordinate compress
-    vector<int> sorted_a = a;
-    sort(sorted_a.begin(), sorted_a.end());
-    sorted_a.erase(unique(sorted_a.begin(), sorted_a.end()), sorted_a.end());
-    int m = sorted_a.size();
-
-    BIT bit(m);
-    long long inversions = 0;
-    for (int i = n - 1; i >= 0; i--) {
-        int pos = lower_bound(sorted_a.begin(), sorted_a.end(), a[i]) - sorted_a.begin() + 1;
-        inversions += bit.query(pos - 1);  // count elements < a[i] seen so far
-        bit.update(pos, 1);
-    }
-    return inversions;
-}
-```
-
----
-
-## BIT vs Segment Tree
-
-| Feature | BIT | Segment Tree |
-|---------|-----|-------------|
-| Code length | ~10 lines | ~30–50 lines |
-| Constant factor | ~2–3x faster | Baseline |
-| Memory | $n$ elements | $4n$ elements |
-| Range update | With difference arrays | Native (lazy) |
-| Point query | Native | Native |
-| Range query | Native (prefix diff) | Native |
-| 2D extension | Natural | Complex |
-| Arbitrary monoid | No (requires invertible) | Yes |
-
-**Use BIT when**: pure prefix sums, inversions, frequency tables.
-
-**Use Segment Tree when**: non-invertible operations (min, max, GCD), lazy propagation needed.
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Build from array", time: "O(n)", space: "O(n)" },
-  { operation: "Point update", time: "O(log n)", space: "O(1)" },
-  { operation: "Prefix query", time: "O(log n)", space: "O(1)" },
-  { operation: "Range query", time: "O(log n)", space: "O(1)" },
-  { operation: "Find k-th element", time: "O(log n)", space: "O(1)" },
-  { operation: "2D update / query", time: "O(log² n)", space: "O(n²)" },
-]} />
-
----
-
-## Common Mistakes
-
-1. **0-indexed vs 1-indexed**: BIT is traditionally 1-indexed. Never call `update(0, ...)`.
-2. **Array size**: must be `n+1` (or `n+2` if querying up to `n+1` after range update).
-3. **Overflow in `tree[i] += val`**: use `long long` if values are large.
-4. **Range update query forgetting to set `n+1`**: `update(r+1, -val)` must not go out of bounds.
-5. **kth element wrong**: must use correct power-of-2 starting point.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Range Sum Queries II",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1648",
-    difficulty: "1200",
-    concepts: ["BIT", "prefix sum", "point update"],
-    why: "Classic BIT application",
-    tier: "warmup"
-  },
-  {
-    name: "Dynamic Range Minimum Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1649",
-    difficulty: "1200",
-    concepts: ["segment tree (BIT is wrong for min)"],
-    tier: "warmup"
-  },
-  {
-    name: "Inversions",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1188",
-    difficulty: "1400",
-    concepts: ["BIT", "inversion count", "coordinate compression"],
-    tier: "warmup"
-  },
-  {
-    name: "Salary Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1144",
-    difficulty: "1400",
-    concepts: ["BIT", "offline coordinate compression"],
-    tier: "standard"
-  },
-  {
-    name: "Nested Ranges Count",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/2169",
-    difficulty: "1700",
-    concepts: ["BIT", "sweep line", "coordinate compression"],
-    trick: "Sort by left endpoint, sweep; use BIT to count nested intervals",
-    tier: "standard"
-  },
-  {
-    name: "New Year Tree",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/620/problem/E",
-    difficulty: "2100",
-    concepts: ["BIT", "Euler tour", "bitset"],
-    trick: "Use BIT with bitset to track which colors are in a range",
-    tier: "advanced"
-  },
-  {
-    name: "Pashmak and Parmida's problem",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/459/D",
-    difficulty: "1800",
-    concepts: ["BIT", "LIS variant", "coordinate compression"],
-    tier: "advanced"
-  },
-  { name: "Enemy is weak", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/61/E", difficulty: "1900", concepts: ["data structures", "trees"], tier: "standard" },
-  { name: "Petya and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1042/D", difficulty: "1800", concepts: ["data structures", "divide and conquer", "two pointers"], tier: "standard" }
+  { name: "Dynamic Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1648", difficulty: "—", concepts: [], why: "The structure on its own.", tier: "warmup" },
+  { name: "List Removals", platform: "CSES", link: "https://cses.fi/problemset/task/1749", difficulty: "—", concepts: [], why: "Uses the k-th element walk.", tier: "warmup" },
+  { name: "Pashmak and Parmida's problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/459/D", difficulty: "1800", concepts: ["data structures", "divide and conquer"], why: "Count pairs across two precomputed arrays.", tier: "warmup" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Compress values, then count within a range of values.", tier: "standard" },
+  { name: "Petya and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1042/D", difficulty: "1800", concepts: ["data structures", "divide and conquer"], why: "Count pairs of prefix sums with a bounded difference.", tier: "standard" },
+  { name: "Enemy is weak", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/61/E", difficulty: "1900", concepts: ["data structures", "trees"], why: "Count decreasing triples by chaining two trees.", tier: "standard" },
+  { name: "New Year Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/620/E", difficulty: "2100", concepts: ["bitmasks", "data structures"], why: "One tree per colour idea on an Euler tour.", tier: "advanced" },
+  { name: "Multiset", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1354/D", difficulty: "1900", concepts: ["binary search", "data structures"], why: "Multiset under tight memory, solved by the k-th walk.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Range Update, Point Query](/ds/fenwick/range-update) uses this exact code to do a new job. If you want to see typical contest uses first, read [Applications & Patterns](/ds/fenwick/bit-applications).
 
-## References
-
-1. Peter Fenwick — *A New Data Structure for Cumulative Frequency Tables* (1994)
-2. cp-algorithms — [Fenwick Tree](https://cp-algorithms.com/data_structures/fenwick.html)
-3. USACO Guide — [BIT](https://usaco.guide/gold/PURS)
+**Further reading:** [cp-algorithms: Fenwick Tree](https://cp-algorithms.com/data_structures/fenwick.html) · [USACO Guide: Point Update Range Sum](https://usaco.guide/gold/PURS) · P. M. Fenwick, *A New Data Structure for Cumulative Frequency Tables*, 1994

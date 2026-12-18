@@ -1,0 +1,103 @@
+---
+title: "Disjoint Sparse Table"
+description: "Constant-time range queries for any associative operation, by making the two pieces meet without overlapping"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Disjoint Sparse Table
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Sparse Table", href: "/ds/sparse/sparse-table" }]} />
+
+The ordinary [sparse table](/ds/sparse/sparse-table) covers a range with two *overlapping* pieces. That is fine for a minimum, but wrong for a product modulo $m$, a matrix product, or a sum: the overlap is counted twice.
+
+Can we get two pieces that **meet exactly**, with no overlap?
+
+## Meet at a wall
+
+Put a wall in the middle of the array. For every position, store the result from that position up to the wall. On the left side these are suffixes ending at the wall. On the right side they are prefixes starting at the wall.
+
+Any range that crosses the wall is then *left part* combined with *right part*: two lookups, no overlap.
+
+Ranges that do not cross it lie entirely in one half. So put a wall in the middle of each half, and repeat. After $\log_2 n$ levels, every range of length at least 2 crosses a wall at exactly one level as the first split.
+
+Products for 8 elements $a \dots h$:
+
+| | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|--|--|--|--|--|--|--|--|--|
+| wall at 4 | abcd | bcd | cd | d | e | ef | efg | efgh |
+| walls at 2, 6 | ab | b | c | cd | ef | f | g | gh |
+| walls at 1, 3, 5, 7 | a | b | c | d | e | f | g | h |
+
+The range 2 to 5 crosses the wall at 4: $cd \cdot ef$. The range 0 to 2 lies in the left half and crosses the wall at 2: $ab \cdot c$.
+
+## Finding the right level instantly
+
+Which level separates $l$ from $r$? Write both in binary. The walls split on the highest bit first, then the next one, and so on. So the first split that separates them is the **highest bit where $l$ and $r$ differ**, which is the top bit of `l ^ r`.
+
+For 2 = `010` and 5 = `101`, the XOR is `111` with top bit 2, the top level. For 0 = `000` and 2 = `010`, the top bit is 1, the middle level.
+
+```cpp filename="disjoint_sparse.hpp"
+// Range query for any associative op on a fixed array. Build O(n log n), query O(1) (one op).
+template <class T, class Op>
+struct DisjointSparseTable {
+    vector<vector<T>> t;
+    Op op;
+    DisjointSparseTable(const vector<T>& a, Op op) : t(1, a), op(op) {
+        int n = a.size();
+        for (int j = 1; (1 << j) < n; j++) {
+            t.push_back(a);
+            for (int wall = 1 << j; wall < n; wall += 2 << j) {
+                for (int i = wall - 2; i >= wall - (1 << j); i--)        // suffixes ending at the wall
+                    t[j][i] = op(a[i], t[j][i + 1]);
+                for (int i = wall + 1; i < min(n, wall + (1 << j)); i++) // prefixes starting at the wall
+                    t[j][i] = op(t[j][i - 1], a[i]);
+            }
+        }
+    }
+    T query(int l, int r) const {                 // inclusive, 0-indexed
+        if (l == r) return t[0][l];
+        int j = __lg(l ^ r);
+        return op(t[j][l], t[j][r]);
+    }
+};
+```
+
+Row $j$ has its walls at odd multiples of $2^j$. In row 0 the walls are between neighbours, so the row is just the array itself.
+
+The order of the arguments is always left to right, so operations where order matters, such as matrix products or function composition, work as well.
+
+## When to use it
+
+| Operation | Best choice |
+|--|--|
+| sum, XOR | prefix sums: less memory, same speed |
+| min, max, gcd, AND, OR | ordinary sparse table |
+| product mod a number that is not prime, matrix product, "best block" merges | **disjoint sparse table** |
+| anything with updates | [segment tree](/ds/segment-tree/basic) |
+
+A segment tree also answers these queries, in $O(\log n)$ combinations each. The disjoint table pays off when one combination is expensive, such as multiplying matrices, or when there are millions of queries.
+
+<Callout type="tip" title="No need for an identity element">
+The query never combines with a "neutral" value, so you do not have to invent one. That is convenient for operations such as "best non-empty block".
+</Callout>
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subarray Sum Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/3226", difficulty: "—", concepts: [], why: "Merge \"sum, best prefix, best suffix, best block\" in O(1) per query.", tier: "standard" },
+  { name: "Static RMQ", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/staticrmq", difficulty: "—", concepts: [], why: "Check your implementation on a minimum first.", tier: "standard" },
+  { name: "Sereja and Brackets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/380/C", difficulty: "2000", concepts: ["data structures", "schedules"], why: "Static bracket queries: merge two counts.", tier: "standard" },
+  { name: "New Year and Old Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/750/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Matrix products over a fixed array: the case where O(1) combinations matter.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Sqrt Tree](/ds/sparse/sqrt-tree) gets the same queries with much less preparation.
+
+**Further reading:** [Codeforces blog: Disjoint Sparse Table](https://codeforces.com/blog/entry/79108) · [OI Wiki: Sparse Table](https://oi-wiki.org/ds/sparse-table/)

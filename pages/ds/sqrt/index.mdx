@@ -1,0 +1,32 @@
+---
+title: "Sqrt Decomposition"
+description: "Cut the work into blocks of about √n. Simple, flexible, and often the answer when trees do not fit"
+---
+
+
+# Sqrt Decomposition
+
+Some range questions do not fit a [segment tree](/ds/segment-tree). Knowing the number of *distinct* values in two halves does not tell you the number in the whole, because the halves may share values.
+
+Sqrt decomposition is the flexible alternative. Split the work into about $\sqrt n$ groups of about $\sqrt n$ items, and each operation touches only a few whole groups and a few loose items. It is slower than a tree in theory, $O(\sqrt n)$ against $O(\log n)$, but it asks for far less cleverness.
+
+For $n = 10^5$, $\sqrt n$ is about 316. So $10^5$ operations take about $3 \cdot 10^7$ steps, which is comfortably fast.
+
+## Read in this order
+
+1. [Classic Sqrt Decomposition](/ds/sqrt/sqrt-decomposition): blocks on an array, with updates.
+2. [Sqrt Buckets](/ds/sqrt/sqrt-buckets): splitting by *size* (small and large) instead of by position.
+3. [Mo's Algorithm](/ds/sqrt/mos-algorithm): reorder the queries so that neighbours are similar.
+4. [Mo with Updates](/ds/sqrt/mos-updates): the same, when the array changes.
+5. [Mo on Trees](/ds/sqrt/mos-trees): the same, for paths in a tree.
+6. [Hilbert Curve Order](/ds/sqrt/hilbert-mo): a better ordering that makes Mo faster in practice.
+
+## Which one?
+
+| Situation | Page |
+|--|--|
+| Range updates and queries, any odd operation | 1 |
+| "The sum of all sizes is at most $n$", or frequencies matter | 2 |
+| Many range queries, no updates, adding or removing one element is easy | 3 |
+| As above, but with point updates | 4 |
+| As above, but the ranges are tree paths | 5 |

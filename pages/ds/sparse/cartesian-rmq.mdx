@@ -1,0 +1,119 @@
+---
+title: "Cartesian Tree & RMQ"
+description: "A tree that stores the minimum structure of an array, built with one stack pass, and how it answers range minimums offline in near-linear time"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Cartesian Tree & RMQ
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Monotonic Stacks", href: "/ds/basic/stacks" }, { title: "Union-Find", href: "/ds/dsu/classic" }]} />
+
+Take an array and find its smallest element. Make it the root. Everything to its left forms the left subtree, everything to its right the right subtree. Build both the same way. The result is the **Cartesian tree** of the array.
+
+For `[5, 2, 4, 7, 1, 3]` the minimum is 1 at index 4:
+
+```
+            1 (4)
+           /     \
+       2 (1)     3 (5)
+      /     \
+  5 (0)     4 (2)
+                \
+                7 (3)
+```
+
+Two properties make it useful:
+
+1. Reading the tree left–root–right gives back the array order.
+2. Every node is no larger than its children.
+
+## Range minimum becomes "lowest common ancestor"
+
+The minimum of positions $l$ to $r$ is the node where the paths from $l$ and $r$ up to the root first meet, their **lowest common ancestor**. In the picture, positions 0 and 3 meet at 2 (index 1), and the minimum of `5 2 4 7` is indeed 2.
+
+The reason: the common ancestor lies between $l$ and $r$ in array order, because one end is in its left part and the other in its right part (or it *is* one of them). Its subtree contains the whole range, and it is the smallest in its subtree.
+
+So range minimum and LCA are the same problem in different clothes. That connection is how the fastest known solutions to both were found.
+
+## Building it in O(n)
+
+Searching for the minimum again and again can take $O(n^2)$. Instead, add elements from left to right and look only at the **right edge** of the tree, the path from the root going right.
+
+A new element goes to the far right. Everything on the right edge that is larger must end up below it, and since those elements come earlier, they become its *left* child. This is exactly a [monotonic stack](/ds/basic/stacks).
+
+```cpp filename="cartesian.hpp"
+// Min-Cartesian tree. parent[root] = -1. Ties: the earlier element is the ancestor. O(n).
+struct CartesianTree {
+    int root;
+    vector<int> parent, left, right;
+    CartesianTree(const vector<int>& a) : parent(a.size(), -1), left(a.size(), -1), right(a.size(), -1) {
+        vector<int> edge;                         // the right edge, from the root downwards
+        for (int i = 0; i < (int)a.size(); i++) {
+            int last = -1;
+            while (!edge.empty() && a[edge.back()] > a[i]) { last = edge.back(); edge.pop_back(); }
+            if (last != -1) { left[i] = last; parent[last] = i; }
+            if (!edge.empty()) { right[edge.back()] = i; parent[i] = edge.back(); }
+            edge.push_back(i);
+        }
+        root = edge[0];
+    }
+};
+```
+
+## Offline range minimum
+
+If all queries are known in advance, we do not even need the tree. Sweep $r$ from left to right with the same stack. The minimum of $[l, r]$ is the first stack element at position $l$ or later, since everything else in the range was popped by something smaller.
+
+To find it quickly, use [union-find](/ds/dsu/classic). When $x$ is popped because of a new element $i$, link $x$ to $i$. Following links from $l$ then leads to the stack element we want.
+
+```cpp filename="offline_rmq.hpp"
+// Position of the minimum for each query (l, r), all known in advance. Near O(n + q).
+vector<int> offline_rmq(const vector<int>& a, const vector<pair<int, int>>& queries) {
+    int n = a.size();
+    vector<vector<int>> at(n);
+    for (int i = 0; i < (int)queries.size(); i++) at[queries[i].second].push_back(i);
+    vector<int> up(n), stack, ans(queries.size());
+    iota(up.begin(), up.end(), 0);
+    auto find = [&](int x) {
+        while (up[x] != x) x = up[x] = up[up[x]];
+        return x;
+    };
+    for (int r = 0; r < n; r++) {
+        while (!stack.empty() && a[stack.back()] > a[r]) { up[stack.back()] = r; stack.pop_back(); }
+        stack.push_back(r);
+        for (int i : at[r]) ans[i] = find(queries[i].first);
+    }
+    return ans;
+}
+```
+
+## The tree is useful by itself
+
+Many array problems say "take the minimum, deal with it, and recurse on both sides". That recursion *is* the Cartesian tree, so you can run a DP over the tree instead:
+
+- The largest rectangle in a histogram is the maximum over nodes of (value × subtree size).
+- A [treap](/ds/balanced-bst/treap) is a Cartesian tree in which the values are random priorities.
+
+When values are sorted, the tree is one long chain of depth $n$. Use loops or an explicit stack rather than deep recursion.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Cartesian Tree", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/cartesian_tree", difficulty: "—", concepts: [], why: "Build the tree and print the parents.", tier: "warmup" },
+  { name: "Static Range Minimum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1647", difficulty: "—", concepts: [], why: "Solve it offline with the sweep above.", tier: "warmup" },
+  { name: "Yet Another Array Counting Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1748/E", difficulty: "2300", concepts: ["binary search", "data structures"], why: "DP over the Cartesian tree of one row of a matrix.", tier: "standard" },
+  { name: "Recursive Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1117/G", difficulty: "2500", concepts: ["data structures"], why: "A recursion on maxima: sums of subtree sizes inside a range.", tier: "standard" },
+  { name: "Special Segments of Permutation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1156/E", difficulty: "2200", concepts: ["data structures", "divide and conquer"], why: "Split at the maximum and iterate over the smaller side.", tier: "advanced" },
+  { name: "Cartesian Tree ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1290/E", difficulty: "3300", concepts: ["data structures"], why: "Cartesian trees while elements are being inserted.", tier: "killer" }
+]} />
+## Where to go next
+
+[Fischer–Heun RMQ](/ds/sparse/fischer-heun) uses these trees to answer queries *online* in constant time.
+
+**Further reading:** [OI Wiki: Cartesian tree](https://oi-wiki.org/ds/cartesian-tree/) · J. Vuillemin, *A Unifying Look at Data Structures*, 1980

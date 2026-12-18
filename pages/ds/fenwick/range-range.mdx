@@ -1,0 +1,89 @@
+---
+title: "Range Update, Range Query"
+description: "Add to a range and sum a range using two Fenwick trees, with the formula derived step by step"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Update, Range Query
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Range Update, Point Query", href: "/ds/fenwick/range-update" }]} />
+
+**The problem.** Both operations now work on ranges:
+
+- add $v$ to every position from $l$ to $r$
+- report the sum of positions $l$ to $r$
+
+A [lazy segment tree](/ds/segment-tree/lazy-propagation) does this too. The Fenwick version is shorter and usually faster, so it is worth knowing.
+
+## Deriving the formula
+
+Keep the difference array $D$, as on the [previous page](/ds/fenwick/range-update). The value at position $j$ is $D[1] + \cdots + D[j]$. We want the sum of the first $i$ values.
+
+Write it out for $i = 3$:
+
+- value 1 is $D_1$
+- value 2 is $D_1 + D_2$
+- value 3 is $D_1 + D_2 + D_3$
+
+Read it by columns: $D_1$ appears 3 times, $D_2$ twice, $D_3$ once. In general $D_j$ appears $i - j + 1$ times:
+
+$$\text{prefix}(i) = \sum_{j \le i} D_j \,(i + 1 - j) = (i+1) \sum_{j \le i} D_j \;-\; \sum_{j \le i} j \cdot D_j$$
+
+This split is the whole trick. The factor $i + 1$ depends on the question, not on $j$, so it moves outside. What is left are two ordinary prefix sums: one over $D_j$, the other over $j \cdot D_j$. Keep one Fenwick tree for each.
+
+```cpp filename="range_add_sum.hpp"
+// Positions 1..n, all values start at 0. Both operations O(log n).
+struct RangeAddSum {
+    int n;
+    vector<ll> d, jd;                             // trees over D[j] and over j * D[j]
+    RangeAddSum(int n) : n(n), d(n + 2), jd(n + 2) {}
+
+    void change(int j, ll v) {                    // D[j] += v
+        for (int i = j; i <= n; i += i & -i) { d[i] += v; jd[i] += v * j; }
+    }
+    void add(int l, int r, ll v) { change(l, v); change(r + 1, -v); }
+
+    ll prefix(int i) const {
+        ll s = 0, js = 0;
+        for (int k = i; k > 0; k -= k & -k) { s += d[k]; js += jd[k]; }
+        return (i + 1) * s - js;
+    }
+    ll sum(int l, int r) const { return prefix(r) - prefix(l - 1); }
+};
+```
+
+**Check it by hand.** Add 5 to 2..4, so $D_2 = 5$ and $D_5 = -5$. Then $\text{prefix}(3) = 4 \cdot 5 - 2 \cdot 5 = 10$, matching the values $0, 5, 5$. And $\text{prefix}(6) = 7 \cdot 0 - (10 - 25) = 15$, matching $0, 5, 5, 5, 0, 0$.
+
+<Callout type="warning" title="Watch the size of the numbers">
+The second tree stores $j \cdot D_j$. With $n = 10^6$, values of $10^9$ and many updates, the pieces can overflow `long long` even when the final answer fits. Signed overflow is undefined behaviour in C++, so store `unsigned long long` in that situation. Wrap-around is well defined there, and the final answer still comes out right.
+</Callout>
+
+## The pattern behind it
+
+Whenever the contribution of an update looks like (something about the query) × (something about the update), you can split the parts into separate trees. For example, "add an arithmetic progression to a range" gives a quadratic formula in $i$, which needs three trees instead of two.
+
+## When to stop using Fenwick trees
+
+If updates are "set the range to $v$", or queries ask for a minimum, the formula above has no equivalent. Switch to [lazy propagation](/ds/segment-tree/lazy-propagation).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Point Add Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_range_sum", difficulty: "—", concepts: [], why: "Make sure the plain version is solid first.", tier: "warmup" },
+  { name: "Circular RMQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/52/C", difficulty: "2200", concepts: ["data structures"], why: "Range add with range *minimum*. A good test of knowing when this page does not apply.", tier: "standard" },
+  { name: "Greg and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/295/A", difficulty: "1400", concepts: ["data structures", "implementation"], why: "Differences of differences, offline.", tier: "standard" },
+  { name: "Polynomial Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1736", difficulty: "—", concepts: [], why: "Adds 1, 2, 3, \u2026 to a range. Derive the three-tree version.", tier: "advanced" },
+  { name: "Iahub and Xors", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/341/D", difficulty: "2500", concepts: ["data structures"], why: "Two dimensions, with XOR.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Applications & Patterns](/ds/fenwick/bit-applications) shows what these trees are really used for.
+
+**Further reading:** [cp-algorithms: Range Update and Range Query](https://cp-algorithms.com/data_structures/fenwick.html)

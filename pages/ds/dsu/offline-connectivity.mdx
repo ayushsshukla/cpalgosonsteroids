@@ -1,0 +1,132 @@
+---
+title: "Offline Dynamic Connectivity"
+description: "Edges appear and disappear. Put each edge's lifetime on a segment tree over time, and walk the tree with a DSU that can undo"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Offline Dynamic Connectivity
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "DSU with Rollback", href: "/ds/dsu/rollback-dsu" }, { title: "Segment Tree", href: "/ds/segment-tree/basic" }]} />
+
+**The problem.** A graph changes over time. Operations are:
+
+- add an edge
+- remove an edge
+- ask something: are $a$ and $b$ connected? How many components are there?
+
+All operations are known in advance.
+
+Union-find cannot remove edges, and a [rollback DSU](/ds/dsu/rollback-dsu) can only undo the *latest* union. Edges, however, are removed in any order. We need an arrangement in which every removal happens to be an undo.
+
+## Every edge has a lifetime
+
+Number the operations $0, 1, 2, \dots$ as moments in time. An edge added at moment 2 and removed at moment 7 is alive during $[2, 6]$. Edges that are never removed live until the end.
+
+Now think of the times as the positions of an array and build a [segment tree](/ds/segment-tree/basic) over it. Any interval splits into $O(\log q)$ tree nodes. Store the edge at those nodes.
+
+For 8 moments, the edge alive during $[2, 6]$ is stored at three nodes: $[2, 3]$, $[4, 5]$ and $[6, 6]$.
+
+## Walk the tree
+
+Do a depth-first walk over this tree:
+
+1. **Entering a node:** unite all edges stored there. They are alive during the node's *entire* time range.
+2. **At a leaf** (one moment): every edge alive at that moment was stored at the leaf or above it, and we have united exactly those. Answer the question.
+3. **Leaving a node:** undo the unions made there.
+
+The walk enters and leaves nodes like a stack, so every removal is the undo of the latest unions. That is the whole trick.
+
+```cpp filename="offline_dc.hpp"
+struct GraphOp { int type, a, b; };               // 0: add edge, 1: remove edge, 2: are a and b connected?
+
+// Answers to the type-2 operations, in order. O(q log q log n).
+vector<bool> offline_connectivity(int n, const vector<GraphOp>& ops) {
+    int q = ops.size();
+    vector<vector<pair<int, int>>> tree(4 * max(1, q));
+    auto put = [&](auto&& self, int node, int lo, int hi, int l, int r, pair<int, int> e) -> void {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r) { tree[node].push_back(e); return; }
+        int mid = (lo + hi) / 2;
+        self(self, 2 * node, lo, mid, l, r, e);
+        self(self, 2 * node + 1, mid + 1, hi, l, r, e);
+    };
+    map<pair<int, int>, vector<int>> born;        // start times of the copies that are alive
+    for (int t = 0; t < q; t++) {
+        auto [type, a, b] = ops[t];
+        pair<int, int> e = minmax(a, b);
+        if (type == 0) born[e].push_back(t);
+        if (type == 1) {
+            put(put, 1, 0, q - 1, born[e].back(), t, e);
+            born[e].pop_back();
+        }
+    }
+    for (auto& [e, starts] : born)
+        for (int s : starts) put(put, 1, 0, q - 1, s, q - 1, e);
+
+    RollbackDSU d(n);
+    vector<bool> ans;
+    auto walk = [&](auto&& self, int node, int lo, int hi) -> void {
+        int s = d.snapshot();
+        for (auto [a, b] : tree[node]) d.unite(a, b);
+        if (lo == hi) {
+            if (ops[lo].type == 2) ans.push_back(d.same(ops[lo].a, ops[lo].b));
+        } else {
+            int mid = (lo + hi) / 2;
+            self(self, 2 * node, lo, mid);
+            self(self, 2 * node + 1, mid + 1, hi);
+        }
+        d.rollback(s);
+    };
+    if (q) walk(walk, 1, 0, q - 1);
+    return ans;
+}
+```
+
+## Cost
+
+Each edge is stored at $O(\log q)$ nodes, and each union costs $O(\log n)$. With $q = n = 10^5$ that is about $10^5 \cdot 17 \cdot 17 \approx 3 \cdot 10^7$ steps in the worst case, and usually far fewer.
+
+## One technique, many problems
+
+Connectivity is only one example. The technique works for any structure where **adding is possible and the latest addition can be undone**, but removing is not possible:
+
+| Structure | Question |
+|--|--|
+| DSU with [parity](/ds/dsu/bipartite-dsu) | is the graph bipartite at each moment? |
+| [XOR basis](/math/linear-algebra/xor-basis) | largest XOR among the vectors alive now |
+| knapsack table | best value with the items available now (copy the table on entering) |
+| [Li Chao tree](/ds/segment-tree/lichao-tree) | best line among the lines alive now |
+
+Its general name is **divide and conquer over time**, or "offline deletion".
+
+## Common mistakes
+
+1. **`(a, b)` against `(b, a)`.** Sort the endpoints before using the edge as a key.
+2. **The same edge added twice.** Keep a list of start times, as above, if the problem allows it.
+3. **Forgetting edges that are never removed.** They live until the last moment.
+
+## If the operations are not known in advance
+
+Then you need an *online* structure: a [link-cut tree](/ds/graph-structures/link-cut-tree) if the graph is always a forest, or the [Holm–de Lichtenberg–Thorup structure](/ds/dynamic-connectivity/holm-structure) in general. Both are much longer. Prefer this page whenever the problem allows it.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dynamic Connectivity", platform: "CSES", link: "https://cses.fi/problemset/task/2133", difficulty: "—", concepts: [], why: "Number of components after every change.", tier: "standard" },
+  { name: "Bipartite Checking", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/F", difficulty: "2500", concepts: ["data structures", "dsu"], why: "Is the graph bipartite at each moment?", tier: "standard" },
+  { name: "Extending Set of Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1140/F", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Components counted as rows \u00d7 columns.", tier: "standard" },
+  { name: "Shortest Path Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/938/G", difficulty: "2900", concepts: ["bitmasks", "data structures"], why: "Shortest XOR path while edges come and go: DSU plus XOR basis.", tier: "advanced" },
+  { name: "Forced Online Queries Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1217/F", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Lifetimes depend on earlier answers.", tier: "advanced" },
+  { name: "Painting Edges", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/576/E", difficulty: "3300", concepts: ["binary search", "data structures"], why: "Two-colouring by edge colours, where invalid changes are ignored.", tier: "killer" }
+]} />
+## Where to go next
+
+The [Dynamic Connectivity](/ds/dynamic-connectivity) section covers the online versions.
+
+**Further reading:** [cp-algorithms: Deleting from a data structure in O(T(n) log n)](https://cp-algorithms.com/data_structures/deleting_in_log_n.html) · [USACO Guide: Offline Deletion](https://usaco.guide/adv/offline-del)

@@ -1,0 +1,154 @@
+---
+title: "Implicit Treap"
+description: "An array in which you can cut, paste, reverse and insert anywhere, each in O(log n)"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Implicit Treap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Treap", href: "/ds/balanced-bst/treap" }, { title: "Lazy Propagation", href: "/ds/segment-tree/lazy-propagation" }]} />
+
+**The problem.** You have a sequence, and these operations:
+
+- cut out positions $l$ to $r$ and paste them somewhere else
+- reverse positions $l$ to $r$
+- insert or delete an element anywhere
+- sum of positions $l$ to $r$
+
+An array needs $O(n)$ to move things. A [segment tree](/ds/segment-tree) has fixed positions. We need something in which positions can *shift*.
+
+## Do not store the position
+
+A [treap](/ds/balanced-bst/treap) is ordered by a key. Here the key should be the position in the array. But if you insert an element at the front, every stored position would have to change.
+
+So do not store it. The position of a node can be **computed**: it is the number of nodes that come before it. Since every node knows the size of its subtree, we can count those while walking down. The key is *implicit*, which gives the structure its name.
+
+The only thing that changes in the code is `split`. Instead of "values less than $x$" it takes "the first $k$ elements":
+
+- If the left subtree has fewer than $k$ elements, then the left subtree and the root belong to the first part. Continue to the right with $k - \text{size(left)} - 1$.
+- Otherwise continue to the left with $k$.
+
+`merge` does not look at keys at all, so it stays exactly as it was.
+
+## Reversing with a note
+
+To reverse a sequence stored in a tree, swap the left and right child of *every* node. Use a lazy note: "this subtree still has to be flipped". Two flips cancel out.
+
+```cpp filename="implicit_treap.hpp"
+// A sequence with insert, erase, reverse, move and range sum. 0-indexed, inclusive. Expected O(log n) each.
+struct Sequence {
+    struct Node { ll val, sum; uint32_t pri; int l = 0, r = 0, size = 1; bool flip = false; };
+    vector<Node> t{Node{0, 0, 0, 0, 0, 0, false}};
+    int root = 0;
+    mt19937 rng{712367};
+
+    Sequence(const vector<int>& a) { for (int x : a) root = merge(root, make(x)); }
+    int make(ll x) { t.push_back({x, x, (uint32_t)rng()}); return t.size() - 1; }
+    int size() const { return t[root].size; }
+    void pull(int v) {
+        t[v].size = 1 + t[t[v].l].size + t[t[v].r].size;
+        t[v].sum = t[v].val + t[t[v].l].sum + t[t[v].r].sum;
+    }
+    void push(int v) {
+        if (!t[v].flip) return;
+        swap(t[v].l, t[v].r);
+        t[t[v].l].flip ^= 1;
+        t[t[v].r].flip ^= 1;
+        t[v].flip = false;
+        t[0].flip = false;                        // the empty node carries no notes
+    }
+    void split(int v, int k, int& a, int& b) {    // a: the first k elements
+        if (!v) { a = b = 0; return; }
+        push(v);
+        int left = t[t[v].l].size, rest;
+        if (left < k) { split(t[v].r, k - left - 1, rest, b); t[v].r = rest; a = v; }
+        else { split(t[v].l, k, a, rest); t[v].l = rest; b = v; }
+        pull(v);
+    }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        if (t[a].pri > t[b].pri) { push(a); int c = merge(t[a].r, b); t[a].r = c; pull(a); return a; }
+        push(b);
+        int c = merge(a, t[b].l);
+        t[b].l = c;
+        pull(b);
+        return b;
+    }
+    // Cut out [l, r], let f look at or change it, and put everything back together.
+    template <class F> void with_range(int l, int r, F f) {
+        int a, m, b;
+        split(root, r + 1, m, b);
+        split(m, l, a, m);
+        f(m);
+        root = merge(merge(a, m), b);
+    }
+    void insert(int i, ll x) { int a, b; split(root, i, a, b); root = merge(merge(a, make(x)), b); }
+    void erase(int l, int r) { with_range(l, r, [](int& m) { m = 0; }); }
+    void reverse(int l, int r) { with_range(l, r, [&](int& m) { t[m].flip ^= 1; }); }
+    ll sum(int l, int r) { ll s = 0; with_range(l, r, [&](int& m) { s = t[m].sum; }); return s; }
+    void move(int l, int r, int to) {             // cut [l, r] and paste it before index `to` of the rest
+        int cut = 0, a, b;
+        with_range(l, r, [&](int& m) { cut = m; m = 0; });
+        split(root, to, a, b);
+        root = merge(merge(a, cut), b);
+    }
+    vector<ll> to_vector() {
+        vector<ll> out;
+        auto walk = [&](auto&& self, int v) -> void {
+            if (!v) return;
+            push(v);
+            self(self, t[v].l); out.push_back(t[v].val); self(self, t[v].r);
+        };
+        walk(walk, root);
+        return out;
+    }
+};
+```
+
+<Callout type="warning" title="Push before you look at the children">
+Every function that goes down must call `push` first, as in lazy segment trees. One forgotten call gives results that are wrong only after a reversal, which is hard to track down.
+</Callout>
+
+## More notes, more operations
+
+Anything a [lazy segment tree](/ds/segment-tree/lazy-propagation) can do on a range works here too: add, assign, minimum, best block. Two points need care:
+
+- A flip must also swap whatever depends on the **direction**, such as the best prefix and the best suffix.
+- A hash of the sequence needs a second hash for the reversed direction. With both, you can even test whether a range is a palindrome while it is being edited.
+
+## Where is this element now?
+
+Store a **parent** link in each node. To find the current position of an element, climb to the root and count everything that lies to the left. If flips are used, first push the notes down along that path.
+
+## When a simpler tool is enough
+
+| Operations | Use |
+|--|--|
+| only insertions, known in advance | work backwards, and place elements with a [Fenwick tree](/ds/fenwick/bit-applications) |
+| only deletions | [segment tree](/ds/segment-tree/basic) with a count of the living |
+| cut, paste, reverse | **implicit treap** |
+| copy a range onto another place | [persistent treap](/ds/persistence/persistent-treap) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Cut and Paste", platform: "CSES", link: "https://cses.fi/problemset/task/2072", difficulty: "—", concepts: [], why: "Move a range to the end.", tier: "warmup" },
+  { name: "Substring Reversals", platform: "CSES", link: "https://cses.fi/problemset/task/2073", difficulty: "—", concepts: [], why: "Reverse ranges.", tier: "standard" },
+  { name: "Reversals and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/2074", difficulty: "—", concepts: [], why: "The class above.", tier: "standard" },
+  { name: "Yet Another Array Queries Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/863/D", difficulty: "1800", concepts: ["data structures", "implementation"], why: "A puzzle that can be solved without a treap. Try both.", tier: "standard" },
+  { name: "Dynamic Sequence Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_sequence_range_affine_range_sum", difficulty: "—", concepts: [], why: "Every operation at once.", tier: "advanced" },
+  { name: "Serega and Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/455/D", difficulty: "2700", concepts: ["data structures"], why: "Rotate a range and count values.", tier: "advanced" },
+  { name: "T-Shirts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/702/F", difficulty: "2800", concepts: ["data structures"], why: "Back to values and lazy notes.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Splay Tree](/ds/balanced-bst/splay) reaches the same goal without random numbers.
+
+**Further reading:** [cp-algorithms: Implicit Treaps](https://cp-algorithms.com/data_structures/treap.html) · [USACO Guide: Treaps](https://usaco.guide/adv/treaps)

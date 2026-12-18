@@ -1,0 +1,133 @@
+---
+title: "AVL Tree"
+description: "The first balanced search tree. Keep the two sides of every node within one level, and repair with at most two rotations"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# AVL Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+In 1962, Georgy Adelson-Velsky and Evgenii Landis gave a simple rule that keeps a search tree shallow:
+
+> At every node, the heights of the left and the right subtree differ by **at most one**.
+
+## Why this keeps the tree shallow
+
+How *few* nodes can a tree of height $h$ have under this rule? Its root has one child of height $h-1$ and another of height at least $h-2$. So
+
+$$N(h) = 1 + N(h-1) + N(h-2)$$
+
+This grows like the [Fibonacci numbers](/math/sequences/fibonacci). Turned around, $n$ nodes have height at most about $1.44 \log_2 n$. For a million nodes that is at most 28.
+
+## Repairing after a change
+
+An insertion can make one side too tall: by exactly two levels. Let the left side of $y$ be the tall one, with root $x$.
+
+**Case 1: the outer grandchild is tall** (left of left). Rotate $x$ above $y$. Done.
+
+```
+        y              x
+       / \            / \
+      x   C    →     A   y
+     / \                / \
+    A   B              B   C
+```
+
+**Case 2: the inner grandchild is tall** (right of left). A single rotation would only move the problem to the other side. First rotate the inner grandchild above $x$. That gives case 1. Then rotate once more.
+
+The mirrored cases work in the same way.
+
+```cpp filename="avl.hpp"
+// Set of distinct values with order statistics. Worst case O(log n) per operation.
+struct AVL {
+    struct Node { int val, l = 0, r = 0, h = 1, size = 1; };
+    vector<Node> t{Node{0, 0, 0, 0, 0}};
+    int root = 0;
+
+    void pull(int v) {
+        t[v].h = 1 + max(t[t[v].l].h, t[t[v].r].h);
+        t[v].size = 1 + t[t[v].l].size + t[t[v].r].size;
+    }
+    int rotate_right(int y) { int x = t[y].l; t[y].l = t[x].r; t[x].r = y; pull(y); pull(x); return x; }
+    int rotate_left(int x) { int y = t[x].r; t[x].r = t[y].l; t[y].l = x; pull(x); pull(y); return y; }
+    int balance(int v) {                          // returns the new root of this subtree
+        pull(v);
+        int diff = t[t[v].l].h - t[t[v].r].h;
+        if (diff > 1) {
+            int x = t[v].l;
+            if (t[t[x].l].h < t[t[x].r].h) t[v].l = rotate_left(x);          // inner case first
+            return rotate_right(v);
+        }
+        if (diff < -1) {
+            int x = t[v].r;
+            if (t[t[x].r].h < t[t[x].l].h) t[v].r = rotate_right(x);
+            return rotate_left(v);
+        }
+        return v;
+    }
+    int insert(int v, int x) {
+        if (!v) { t.push_back({x}); return t.size() - 1; }
+        if (x == t[v].val) return v;
+        if (x < t[v].val) { int c = insert(t[v].l, x); t[v].l = c; }
+        else { int c = insert(t[v].r, x); t[v].r = c; }
+        return balance(v);
+    }
+    int erase(int v, int x) {
+        if (!v) return 0;
+        if (x < t[v].val) t[v].l = erase(t[v].l, x);
+        else if (x > t[v].val) t[v].r = erase(t[v].r, x);
+        else {
+            if (!t[v].l || !t[v].r) return t[v].l + t[v].r;
+            int s = t[v].r;                       // next larger value takes this place
+            while (t[s].l) s = t[s].l;
+            t[v].val = t[s].val;
+            t[v].r = erase(t[v].r, t[s].val);
+        }
+        return balance(v);
+    }
+    void insert(int x) { root = insert(root, x); }
+    void erase(int x) { root = erase(root, x); }
+    bool contains(int x) const {
+        int v = root;
+        while (v && t[v].val != x) v = x < t[v].val ? t[v].l : t[v].r;
+        return v;
+    }
+    int kth(int k) const {                        // 0-indexed, k < size
+        int v = root;
+        while (k != t[t[v].l].size) {
+            if (k < t[t[v].l].size) v = t[v].l;
+            else { k -= t[t[v].l].size + 1; v = t[v].r; }
+        }
+        return t[v].val;
+    }
+};
+```
+
+After an insertion, one repair (one or two rotations) is enough for the entire tree. After a deletion, a repair may be needed on every level.
+
+## Where it stands today
+
+AVL trees are a little flatter than [red-black trees](/ds/balanced-bst/red-black), so searching is slightly faster, and changing them is slightly slower. They are a good choice when you search much more than you modify.
+
+In contests, a [treap](/ds/balanced-bst/treap) is shorter and can split and merge. Learn the AVL tree for its two ideas, which appear everywhere: **store a small number that measures balance**, and **repair by rotating**.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Next and previous present value.", tier: "warmup" },
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "Add order statistics.", tier: "warmup" },
+  { name: "List Removals", platform: "CSES", link: "https://cses.fi/problemset/task/1749", difficulty: "—", concepts: [], why: "Find and delete the k-th element.", tier: "standard" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Duplicates: store pairs of (value, id).", tier: "standard" }
+]} />
+## Where to go next
+
+[Red-Black Tree](/ds/balanced-bst/red-black) allows a little more imbalance in exchange for cheaper repairs.
+
+**Further reading:** G. Adelson-Velsky and E. Landis, *An Algorithm for the Organization of Information*, 1962 · [OI Wiki: AVL tree](https://oi-wiki.org/ds/avl/)

@@ -1,0 +1,32 @@
+---
+title: "Balanced BST Universe"
+description: "Sorted collections you can search, split and join. Which balanced tree to learn, and which ones only to understand"
+---
+
+
+# Balanced BST Universe
+
+A **binary search tree** keeps values in order: everything in a node's left subtree is smaller, everything in its right subtree is larger. To find a value, compare and go left or right.
+
+That is fast only if the tree is shallow. Insert 1, 2, 3, 4, 5 in this order into a plain search tree and you get a chain, in which searching is as slow as in a list. A **balanced** tree does some extra work to keep its height near $\log_2 n$.
+
+## You may not need one
+
+C++ already has balanced trees: [set and map](/ds/associative/sets), and the [ordered set](/ds/associative/policy-based) with "k-th smallest". Write your own only when you need one of these:
+
+- extra information per subtree, such as the sum of a range of values
+- **splitting** a collection in two, or **joining** two collections
+- treating the tree as an *array* in which you can cut, paste and reverse pieces
+
+## What to read
+
+| Page | Advice |
+|--|--|
+| [Treap](/ds/balanced-bst/treap) | **Learn this one.** Two short functions do everything |
+| [Implicit Treap](/ds/balanced-bst/implicit-treap) | **And this one.** An array with cut, paste and reverse |
+| [Splay Tree](/ds/balanced-bst/splay) | Needed for [link-cut trees](/ds/graph-structures/link-cut-tree) |
+| [Rope](/ds/balanced-bst/rope) | Editing long texts, and GCC's ready-made version |
+| [Persistent Treap](/ds/persistence/persistent-treap) | Copying large pieces of an array in an instant |
+| [AVL Tree](/ds/balanced-bst/avl) | The oldest idea. Good for understanding rotations |
+| [Red-Black Tree](/ds/balanced-bst/red-black) | What is inside `std::set`. Understand it, do not write it in a contest |
+| [Scapegoat & Weight-Balanced Trees](/ds/balanced-bst/scapegoat) | Balance by rebuilding. Useful when rotations are impossible |

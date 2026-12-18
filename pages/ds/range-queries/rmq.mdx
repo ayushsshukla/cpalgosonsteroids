@@ -1,0 +1,114 @@
+---
+title: "Range Minimum Query"
+description: "Every practical way to get range minimums, when to use each, and how the problem hides inside others"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Minimum Query
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Sparse Table", href: "/ds/sparse/sparse-table" }, { title: "Segment Tree", href: "/ds/segment-tree/basic" }]} />
+
+A minimum cannot be undone. Knowing the minimum of the first 10 and of the first 5 elements tells you nothing certain about positions 6 to 10. So prefix tricks fail, and other tools are needed.
+
+## Pick your situation
+
+| Situation | Tool | Prepare | Per query |
+|--|--|--|--|
+| Windows of fixed length, or both ends only move right | [monotonic queue](/ds/basic/deque) | – | $O(1)$ amortized |
+| Fixed array | [sparse table](/ds/sparse/sparse-table) | $O(n \log n)$ | $O(1)$ |
+| Fixed array, $n$ around $10^7$ | [Fischer–Heun](/ds/sparse/fischer-heun) | $O(n)$ | $O(1)$ |
+| All queries known in advance | [stack and union-find](/ds/sparse/cartesian-rmq) | – | near $O(1)$ |
+| Elements change | [segment tree](/ds/segment-tree/basic) | $O(n)$ | $O(\log n)$ |
+| Whole ranges change | [lazy segment tree](/ds/segment-tree/lazy-propagation) | $O(n)$ | $O(\log n)$ |
+| Elements are only **appended** at the end | see below | – | $O(\log n)$ |
+
+## Appending at the end
+
+There is a pleasant tool for arrays that grow on the right, when every query reaches to the current end: "the minimum from $l$ to now".
+
+A [monotonic stack](/ds/basic/stacks) already contains the answer. Its elements, from bottom to top, are exactly the minimums of all suffixes. The minimum from $l$ onwards is the first stack element at position $l$ or later. Positions in the stack are sorted, so use binary search.
+
+```cpp filename="suffix_min.hpp"
+// Append values; ask for the minimum from position l to the current end. push amortized O(1), query O(log n).
+struct SuffixMin {
+    vector<pair<int, int>> st;                    // {position, value}, both increasing
+    int n = 0;
+    void push(int x) {
+        while (!st.empty() && st.back().second >= x) st.pop_back();
+        st.push_back({n++, x});
+    }
+    int query(int l) const { return lower_bound(st.begin(), st.end(), make_pair(l, INT_MIN))->second; }
+};
+```
+
+## Position instead of value
+
+Often you need to know **where** the minimum is. Store indices and compare the values behind them. Decide what should happen with ties, such as "the leftmost one", and use `<` or `<=` accordingly, in the same way everywhere.
+
+## RMQ in disguise
+
+**Lowest common ancestor.** Walk around a tree and write down the depth each time you visit a node. The lowest common ancestor of $u$ and $v$ is the shallowest node between their first visits. So LCA is a range minimum query on an array of length $2n - 1$, with $O(1)$ per query after a sparse table. See [Trees](/graphs/trees).
+
+**Longest common prefix of two suffixes.** With a [suffix array](/ds/strings/suffix-array) and its [LCP array](/ds/strings/lcp-array), the common prefix of any two suffixes is a range minimum.
+
+**Split at the maximum.** "Count the blocks with (some property of the maximum)": find the position of the maximum, deal with all blocks that contain it, and continue on both sides. If you always loop over the *shorter* side, the total work is $O(n \log n)$, by the same argument as [small-to-large](/ds/dsu/dsu-on-trees).
+
+```cpp filename="count_by_max.hpp"
+// Blocks [l, r], l < r, with a[l] + a[r] <= max(a[l..r]). Positive values. O(n log^2 n).
+ll count_pairs_below_max(const vector<int>& a) {
+    int n = a.size();
+    vector<int> L(n, -1), R(n, n), st;            // the range in which a[i] is the (leftmost) maximum
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && a[st.back()] < a[i]) { R[st.back()] = i; st.pop_back(); }
+        if (!st.empty()) L[i] = st.back();
+        st.push_back(i);
+    }
+    // offline: cnt(prefix, x) = number of positions < prefix with value <= x
+    struct Ask { int x, sign; };
+    vector<vector<Ask>> at(n + 1);
+    for (int i = 0; i < n; i++) {
+        bool left_shorter = i - L[i] < R[i] - i;
+        int from = left_shorter ? L[i] + 1 : i, to = left_shorter ? i : R[i] - 1;
+        for (int j = from; j <= to; j++) {        // fix the end on the shorter side
+            int lo = left_shorter ? i : L[i] + 1, hi = left_shorter ? R[i] : i + 1;
+            at[hi].push_back({a[i] - a[j], +1});
+            at[lo].push_back({a[i] - a[j], -1});
+        }
+    }
+    vector<int> s = a;
+    sort(s.begin(), s.end());
+    s.erase(unique(s.begin(), s.end()), s.end());
+    vector<int> bit(s.size() + 1);
+    ll total = 0;
+    for (int p = 0; p <= n; p++) {
+        for (auto [x, sign] : at[p])
+            for (int k = upper_bound(s.begin(), s.end(), x) - s.begin(); k > 0; k -= k & -k) total += sign * bit[k];
+        if (p < n)
+            for (int k = lower_bound(s.begin(), s.end(), a[p]) - s.begin() + 1; k <= (int)s.size(); k += k & -k) bit[k]++;
+    }
+    return total;                                 // l = r never counts: 2*a[l] > a[l] for positive values
+}
+```
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Static Range Minimum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1647", difficulty: "—", concepts: [], why: "Fixed array.", tier: "warmup" },
+  { name: "Dynamic Range Minimum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1649", difficulty: "—", concepts: [], why: "Point changes.", tier: "warmup" },
+  { name: "Sliding Window Minimum", platform: "CSES", link: "https://cses.fi/problemset/task/3221", difficulty: "—", concepts: [], why: "Moving window.", tier: "standard" },
+  { name: "Max GEQ Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1691/D", difficulty: "1800", concepts: ["binary search", "constructive algorithms"], why: "Split at the maximum and check sums on both sides.", tier: "standard" },
+  { name: "Special Segments of Permutation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1156/E", difficulty: "2200", concepts: ["data structures", "divide and conquer"], why: "Split at the maximum, looping over the shorter side.", tier: "standard" },
+  { name: "Array Partition", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1454/F", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Three parts with equal max, min and max.", tier: "standard" },
+  { name: "Friends and Subsequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/689/D", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Maximum meets minimum.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Range Frequency Queries](/ds/range-queries/range-frequency), in which halves do not combine easily.
+
+**Further reading:** [cp-algorithms: Range Minimum Query](https://cp-algorithms.com/sequences/rmq.html)

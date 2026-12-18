@@ -1,0 +1,136 @@
+---
+title: "Red-Black Tree"
+description: "What std::set is made of. The colour rules explained through a tree whose nodes hold up to three values"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Red-Black Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "AVL Tree", href: "/ds/balanced-bst/avl" }]} />
+
+Every `std::set` and `std::map` in GCC is a red-black tree. The usual description is a list of colour rules that seem to come from nowhere. There is a better way in: start from a different tree that is easy to understand.
+
+## The tree behind it: 2-3-4 trees
+
+Imagine a search tree whose nodes may hold **one, two or three** values. A node with $k$ values has $k+1$ children. And there is one strict rule: **all leaves are at the same depth**.
+
+How can a tree grow without breaking that rule? It grows at the *top*. Insert into a leaf. If a node has four values, split it: its middle value moves up into the parent. If the root splits, a new root appears above, and all leaves get deeper together.
+
+Its height is at most $\log_2 n$, and it is perfectly balanced at all times.
+
+## Writing it as a binary tree
+
+Nodes of varying size are awkward to program. So represent each fat node by a small group of ordinary nodes: one **black** node with up to two **red** children.
+
+| Fat node | As binary nodes |
+|--|--|
+| one value | a black node |
+| two values | a black node with one red child |
+| three values | a black node with two red children |
+
+"Red" simply means: **I belong to the same fat node as my parent.** Now the famous rules explain themselves:
+
+| Rule | Meaning |
+|--|--|
+| The root is black | it starts a fat node |
+| A red node has no red child | a fat node has at most three values, in this shape |
+| Every path from the root to a missing child has equally many black nodes | all leaves of the 2-3-4 tree have the same depth |
+
+**Height.** At most every second node on a path can be red. So the height is at most $2 \log_2(n + 1)$.
+
+## Insertion
+
+New nodes are red: the value joins the fat node of its parent. If the parent is black, we are done. If the parent $p$ is red, we have two reds in a row. Look at the **uncle**, the sibling of $p$:
+
+- **Uncle is red.** The fat node already had three values, and now has four. Split it: colour $p$ and the uncle black, and the grandparent red. The grandparent has moved up into the next fat node. Continue there.
+- **Uncle is black or missing.** There is room, only the shape is wrong. One or two rotations make the middle value the black one. Done.
+
+```cpp filename="red_black.hpp"
+// Set of distinct values: insertion and search. Worst case O(log n), at most 2 rotations per insertion.
+struct RedBlackSet {
+    struct Node { int val; int ch[2] = {0, 0}; int p = 0; bool red = true; };
+    vector<Node> t{Node{0, {0, 0}, 0, false}};    // node 0: "missing", counts as black
+    int root = 0;
+
+    int side(int x) const { return t[t[x].p].ch[1] == x; }
+    void rotate(int x) {                          // moves x above its parent
+        int p = t[x].p, g = t[p].p, s = side(x), b = t[x].ch[1 - s];
+        if (g) t[g].ch[side(p)] = x; else root = x;
+        t[p].ch[s] = b;
+        if (b) t[b].p = p;
+        t[x].ch[1 - s] = p;
+        t[p].p = x;
+        t[x].p = g;
+    }
+    bool insert(int v) {
+        int x = root, p = 0;
+        while (x) {
+            if (t[x].val == v) return false;
+            p = x;
+            x = t[x].ch[t[x].val < v];
+        }
+        t.push_back(Node{v});
+        x = t.size() - 1;
+        t[x].p = p;
+        if (p) t[p].ch[t[p].val < v] = x; else root = x;
+
+        while (t[t[x].p].red) {                   // two reds in a row
+            p = t[x].p;
+            int g = t[p].p, uncle = t[g].ch[1 - side(p)];
+            if (t[uncle].red) {                   // fat node overflows: split it and go up
+                t[p].red = t[uncle].red = false;
+                t[g].red = true;
+                x = g;
+            } else {                              // wrong shape: rotate the middle value to the top
+                if (side(x) != side(p)) { rotate(x); swap(x, p); }
+                rotate(p);
+                t[p].red = false;
+                t[g].red = true;
+            }
+        }
+        t[root].red = false;
+        return true;
+    }
+    bool contains(int v) const {
+        int x = root;
+        while (x && t[x].val != v) x = t[x].ch[t[x].val < v];
+        return x;
+    }
+};
+```
+
+**Deletion** is the reverse: a fat node may become empty, and then borrows a value from a sibling or merges with it. It has several cases and is easy to get wrong. If you really need it, follow a textbook step by step.
+
+## Why libraries choose it
+
+| | AVL | Red-black |
+|--|--|--|
+| Height at most | $1.44 \log_2 n$ | $2 \log_2 n$ |
+| Rotations per insertion | up to 2 | up to 2 |
+| Rotations per deletion | up to $O(\log n)$ | **up to 3** |
+| Extra memory | height | 1 bit |
+
+A fixed limit on rotations matters when a rotation is expensive, for instance when each node carries extra data that has to be recomputed.
+
+## Should you implement one?
+
+Not in a contest. Use `std::set`, the [ordered set](/ds/associative/policy-based), or a [treap](/ds/balanced-bst/treap). What is worth remembering is the way of thinking: **a red-black tree is a 2-3-4 tree in disguise**, and databases use the same idea with hundreds of values per node (B-trees), because reading one large block from disk is much cheaper than many small ones.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Associative Array", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/associative_array", difficulty: "—", concepts: [], why: "Use std::map, knowing what is inside.", tier: "warmup" },
+  { name: "Traffic Lights", platform: "CSES", link: "https://cses.fi/problemset/task/1163", difficulty: "—", concepts: [], why: "Solve it with std::set. This is how you will use these trees.", tier: "standard" },
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Extend the class by \"next larger\".", tier: "standard" }
+]} />
+## Where to go next
+
+[Scapegoat & Weight-Balanced Trees](/ds/balanced-bst/scapegoat) balance without any rotation.
+
+**Further reading:** L. Guibas and R. Sedgewick, *A Dichromatic Framework for Balanced Trees*, 1978 · CLRS, chapter 13

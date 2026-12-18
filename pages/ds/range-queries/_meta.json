@@ -1,9 +1,15 @@
 {
   "index": "Overview",
-  "rmq": "Range Minimum Query",
   "rsq": "Range Sum Query",
+  "rmq": "Range Minimum Query",
   "range-frequency": "Range Frequency Query",
-  "kth-statistics": "Kth Order Statistics",
-  "range-trees": "Range Trees",
-  "interval-trees": "Interval Trees"
+  "kth-statistics": "K-th Order Statistics",
+  "range-trees": {
+    "title": "Range Trees →",
+    "href": "/ds/geometry-structures/range-tree"
+  },
+  "interval-trees": {
+    "title": "Interval Trees →",
+    "href": "/ds/geometry-structures/interval-tree"
+  }
 }

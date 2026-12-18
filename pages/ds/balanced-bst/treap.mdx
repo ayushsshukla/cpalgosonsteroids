@@ -1,10 +1,8 @@
 ---
-title: Treap
-description: Randomized BST — elegant, fast, and persistent-friendly
+title: "Treap"
+description: "A search tree that stays balanced by luck. Split and merge, order statistics, and range operations on sorted data"
 ---
 
-import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -14,248 +12,133 @@ import { ProblemTable } from '../../../components/ProblemTable'
   <span className="badge badge-hard">Hard</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Binary Search Trees", href: "/ds/balanced-bst" },
-  { title: "Randomized Algorithms", href: "/math/probability/randomized-algorithms" }
-]} />
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }, { title: "Binary Heap", href: "/ds/heap/binary-heap" }]} />
 
-## Why This Topic Matters
+If you insert values into a plain search tree in **random order**, its expected depth is only about $2 \ln n$. The trouble is that the input chooses the order, not you.
 
-Treap is a randomized BST that maintains $O(\log n)$ expected height. It's simpler to implement than AVL or Red-Black trees and supports split/merge operations that enable:
-- Implicit key (sequence maintenance)
-- Persistence
-- Range operations on ordered sequences
+A treap gets random behaviour for any input. Each node receives a random number, its **priority**. The tree is then arranged as
 
-**Contest relevance**: Codeforces Div.1 D/E. Any problem needing "ordered set with split/merge" or "maintain a sequence with range operations".
+- a search **tree** by value, and
+- a **heap** by priority: each parent has a higher priority than its children.
 
----
+(Tree + heap = treap.) For given priorities there is exactly one such tree: the node with the highest priority is the root, the smaller values go left, the larger go right, and so on. It is the tree you would have built by inserting the values in order of priority, which is a random order. So its expected depth is $O(\log n)$, whatever the input does.
 
-## Key Idea
+## Two operations do everything
 
-A treap is a BST on **keys** that also satisfies the **heap property** on random **priorities**.
+**Split(t, x)** cuts a treap into two: one with all values $\lt x$ and one with all values $\ge x$.
 
-Each node has:
-- `key`: determines BST order (left < root < right)
-- `priority`: random value, satisfies max-heap property (parent.priority ≥ child.priority)
+Look at the root. If its value is $\lt x$, then the root and its entire left subtree belong to the first part. Only the right subtree still has to be split. The other case is the mirror image.
 
-By random priorities, expected tree height = $O(\log n)$.
+**Merge(a, b)** joins two treaps, where everything in `a` comes before everything in `b`.
 
-**Split and merge** are the two fundamental operations:
-- `split(t, k)`: split tree into nodes with key ≤ k and key > k
-- `merge(l, r)`: merge two trees where all keys in `l` < all keys in `r`
+Which root stays on top? The one with the higher priority. If it is `a`'s, then `a` keeps its left subtree, and its right subtree is merged with `b`.
 
----
+Both walk down a single path: $O(\log n)$ expected.
 
-## Node Definition
+Everything else is put together from these:
 
-```cpp
-mt19937 rng(chrono::steady_clock::now().time_since_epoch().count());
+| Task | Recipe |
+|--|--|
+| insert $x$ | split at $x$, merge (left, new node, right) |
+| erase $x$ | split at $x$, then at $x + 1$, throw away one node of the middle part |
+| anything about the values in $[l, r]$ | split at $l$ and at $r+1$, use the middle tree, merge back |
 
-struct Node {
-    int key, priority, sz;
-    Node *l, *r;
-    Node(int key) : key(key), priority(rng()), sz(1), l(nullptr), r(nullptr) {}
+## The code
+
+Each node also stores the size and sum of its subtree. `pull` recomputes them after a child has changed.
+
+```cpp filename="treap.hpp"
+// Multiset with order statistics and range sums over values. All operations expected O(log n).
+struct Treap {
+    struct Node { int val; uint32_t pri; int l = 0, r = 0, size = 1; ll sum; };
+    vector<Node> t{Node{0, 0, 0, 0, 0, 0}};       // node 0 is the empty tree
+    int root = 0;
+    mt19937 rng{(uint32_t)chrono::steady_clock::now().time_since_epoch().count()};
+
+    int make(int x) { t.push_back({x, (uint32_t)rng(), 0, 0, 1, x}); return t.size() - 1; }
+    void pull(int v) {
+        t[v].size = 1 + t[t[v].l].size + t[t[v].r].size;
+        t[v].sum = t[v].val + t[t[v].l].sum + t[t[v].r].sum;
+    }
+    void split(int v, int x, int& a, int& b) {    // a: values < x, b: values >= x
+        if (!v) { a = b = 0; return; }
+        if (t[v].val < x) { int rest; split(t[v].r, x, rest, b); t[v].r = rest; a = v; }
+        else { int rest; split(t[v].l, x, a, rest); t[v].l = rest; b = v; }
+        pull(v);
+    }
+    int merge(int a, int b) {                     // every value in a <= every value in b
+        if (!a || !b) return a + b;
+        if (t[a].pri > t[b].pri) { int c = merge(t[a].r, b); t[a].r = c; pull(a); return a; }
+        int c = merge(a, t[b].l);
+        t[b].l = c;
+        pull(b);
+        return b;
+    }
+    void insert(int x) {
+        int a, b;
+        split(root, x, a, b);
+        root = merge(merge(a, make(x)), b);
+    }
+    bool erase(int x) {                           // removes one copy
+        int a, m, b;
+        split(root, x, a, b);
+        split(b, x + 1, m, b);
+        bool found = m;
+        m = merge(t[m].l, t[m].r);                // drop the root of the middle part
+        root = merge(merge(a, m), b);
+        return found;
+    }
+    int count_less(int x) const {
+        int res = 0;
+        for (int v = root; v;)
+            if (t[v].val < x) { res += t[t[v].l].size + 1; v = t[v].r; }
+            else v = t[v].l;
+        return res;
+    }
+    int kth(int k) const {                        // 0-indexed, k < size
+        int v = root;
+        while (true) {
+            int left = t[t[v].l].size;
+            if (k < left) v = t[v].l;
+            else if (k == left) return t[v].val;
+            else { k -= left + 1; v = t[v].r; }
+        }
+    }
+    ll sum_between(int lo, int hi) {              // sum of values in [lo, hi]
+        int a, m, b;
+        split(root, lo, a, b);
+        split(b, hi + 1, m, b);
+        ll res = t[m].sum;
+        root = merge(merge(a, m), b);
+        return res;
+    }
 };
-
-int sz(Node* t) { return t ? t->sz : 0; }
-
-void upd(Node* t) {
-    if (t) t->sz = 1 + sz(t->l) + sz(t->r);
-}
 ```
 
----
+The split/merge style is also called **FHQ treap**. Older texts use rotations instead. Split and merge are shorter and can do more, so there is no reason to learn the rotating version.
 
-## Split and Merge
+## Changing many values at once
 
-```cpp
-// Split into (left with key <= k, right with key > k)
-pair<Node*, Node*> split(Node* t, int k) {
-    if (!t) return {nullptr, nullptr};
-    if (t->key <= k) {
-        auto [l, r] = split(t->r, k);
-        t->r = l; upd(t);
-        return {t, r};
-    } else {
-        auto [l, r] = split(t->l, k);
-        t->l = r; upd(t);
-        return {l, t};
-    }
-}
+"Add 5 to every value above 100." Split off the affected part, put a pending note on its root, and merge back. The notes work as in [lazy propagation](/ds/segment-tree/lazy-propagation): push them to the children before walking past a node.
 
-// Merge (all keys in l < all keys in r)
-Node* merge(Node* l, Node* r) {
-    if (!l || !r) return l ? l : r;
-    if (l->priority > r->priority) {
-        l->r = merge(l->r, r);
-        upd(l); return l;
-    } else {
-        r->l = merge(l, r->l);
-        upd(r); return r;
-    }
-}
-```
+But there is a catch. After adding 5 to the values above 100, the pieces are still in order. After *subtracting* 50 from them, they may overlap with the rest, and `merge` is no longer allowed. In many problems, only few elements end up out of place. Take those out and insert them again one by one. If each such repair at least halves a value, the total stays small. That is the key to *T-Shirts* below.
 
----
+## Common mistakes
 
-## Insert and Delete
+1. **Merging in the wrong order.** Everything in the first tree must come before the second.
+2. **Poor randomness.** `rand()` has too few different values on some systems. Use `mt19937`.
+3. **Holding a reference into `t` while `t` may grow.** The code above stores results in local variables first.
 
-```cpp
-Node* insert(Node* t, int key) {
-    auto [l, r] = split(t, key - 1);
-    return merge(merge(l, new Node(key)), r);
-}
-
-Node* erase(Node* t, int key) {
-    auto [l, mr] = split(t, key - 1);
-    auto [m, r]  = split(mr, key);
-    // m contains all nodes with key = key; delete the root of m
-    if (m) { Node* del = m; m = merge(m->l, m->r); delete del; }
-    return merge(l, merge(m, r));
-}
-
-bool contains(Node* t, int key) {
-    if (!t) return false;
-    if (t->key == key) return true;
-    if (key < t->key) return contains(t->l, key);
-    return contains(t->r, key);
-}
-```
-
----
-
-## Implicit Treap
-
-The **implicit treap** uses the **subtree size as the implicit key** — enabling a balanced BST over a **sequence** rather than a value set.
-
-This is like a balanced version of a linked list that supports:
-- Random access in $O(\log n)$
-- Insert at position $k$ in $O(\log n)$
-- Delete at position $k$ in $O(\log n)$
-- Range operations (with lazy propagation)
-
-```cpp
-struct ImplicitNode {
-    int val, priority, sz;
-    int lazy;   // e.g., range add
-    ImplicitNode *l, *r;
-    ImplicitNode(int val) : val(val), priority(rng()), sz(1), lazy(0), l(nullptr), r(nullptr) {}
-};
-
-int sz(ImplicitNode* t) { return t ? t->sz : 0; }
-void upd(ImplicitNode* t) {
-    if (t) t->sz = 1 + sz(t->l) + sz(t->r);
-}
-
-void push(ImplicitNode* t) {
-    if (!t || !t->lazy) return;
-    auto apply = [&](ImplicitNode* u) {
-        if (u) { u->val += t->lazy; u->lazy += t->lazy; }
-    };
-    apply(t->l); apply(t->r); t->lazy = 0;
-}
-
-// Split by size: first k elements to left
-pair<ImplicitNode*, ImplicitNode*> split(ImplicitNode* t, int k) {
-    if (!t) return {nullptr, nullptr};
-    push(t);
-    int leftSz = sz(t->l);
-    if (leftSz >= k) {
-        auto [l, r] = split(t->l, k);
-        t->l = r; upd(t);
-        return {l, t};
-    } else {
-        auto [l, r] = split(t->r, k - leftSz - 1);
-        t->r = l; upd(t);
-        return {t, r};
-    }
-}
-
-ImplicitNode* merge(ImplicitNode* l, ImplicitNode* r) {
-    push(l); push(r);
-    if (!l || !r) return l ? l : r;
-    if (l->priority > r->priority) {
-        l->r = merge(l->r, r); upd(l); return l;
-    } else {
-        r->l = merge(l, r->l); upd(r); return r;
-    }
-}
-
-// Range add [l, r] (0-indexed)
-void range_add(ImplicitNode*& root, int l, int r, int val) {
-    auto [A, BC] = split(root, l);
-    auto [B, C]  = split(BC, r - l + 1);
-    if (B) { B->val += val; B->lazy += val; }
-    root = merge(A, merge(B, C));
-}
-
-// Reverse range [l, r]
-void reverse(ImplicitNode*& root, int l, int r) {
-    // Add a flip lazy tag: when pushed, swap left and right children
-    // Implementation with flip flag...
-}
-```
-
----
-
-## FHQ Treap (Split-Merge Treap)
-
-Also called the **non-rotating treap**. Uses only split and merge — no rotations.
-
-More flexible than classic rotate-based treap. Easier to add lazy tags.
-
-```cpp
-// Same as above — split/merge IS the FHQ treap approach
-// "Rotating treap" uses rotations like AVL/RB trees
-// FHQ only uses split+merge (cleaner for persistent/lazy)
-```
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Split / Merge", time: "O(log n) expected", space: "O(log n) stack" },
-  { operation: "Insert", time: "O(log n) expected", space: "O(1)" },
-  { operation: "Delete", time: "O(log n) expected", space: "O(1)" },
-  { operation: "Kth element", time: "O(log n) expected", space: "O(1)" },
-  { operation: "Range operation (lazy)", time: "O(log n) expected", space: "O(1)" },
-  { operation: "Expected tree height", time: "O(log n)", note: "With overwhelming probability" },
-]} />
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Ynoi2016 - Necklace",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/896E",
-    difficulty: "2500",
-    concepts: ["treap", "split-merge", "persistent"],
-    tier: "killer"
-  },
-  {
-    name: "Editor",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/1263/E",
-    difficulty: "2100",
-    concepts: ["implicit treap", "cursor operations"],
-    why: "Implicit treap as a text editor cursor",
-    tier: "advanced"
-  },
-  { name: "T-Shirts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/702/F", difficulty: "2800", concepts: ["data structures"], tier: "killer" },
-  { name: "Dynamic Sequence Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_sequence_range_affine_range_sum", difficulty: "—", concepts: ["treap", "judge your template"], tier: "advanced" },
-  { name: "Substring Reversals", platform: "CSES", link: "https://cses.fi/problemset/task/2073", difficulty: "—", concepts: ["treap", "classic"], tier: "standard" },
-  { name: "Reversals and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/2074", difficulty: "—", concepts: ["treap", "classic"], tier: "advanced" },
-  { name: "Cut and Paste", platform: "CSES", link: "https://cses.fi/problemset/task/2072", difficulty: "—", concepts: ["treap", "classic"], tier: "standard" }
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "Insert, erase, k-th, count, neighbours.", tier: "warmup" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Order statistics with changes.", tier: "standard" },
+  { name: "Intersection of Permutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1093/E", difficulty: "2400", concepts: ["data structures"], why: "One ordered structure per block or Fenwick node.", tier: "standard" },
+  { name: "T-Shirts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/702/F", difficulty: "2800", concepts: ["data structures"], why: "Subtract from a range of values and repair the overlap.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Implicit Treap](/ds/balanced-bst/implicit-treap): the same code becomes an array with superpowers.
 
-## References
-
-1. cp-algorithms — [Treap](https://cp-algorithms.com/data_structures/treap.html)
-2. Codeforces Blog — *FHQ Treap / Non-rotating Treap*
-3. OI Wiki — 平衡树
+**Further reading:** [cp-algorithms: Treap](https://cp-algorithms.com/data_structures/treap.html) · [USACO Guide: Treaps](https://usaco.guide/adv/treaps) · R. Seidel and C. Aragon, *Randomized Search Trees*, 1996

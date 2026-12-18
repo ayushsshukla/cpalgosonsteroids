@@ -1,0 +1,42 @@
+---
+title: "Range Query Structures"
+description: "One question, many tools. Find the right structure for your range problem in two steps"
+---
+
+
+# Range Query Structures
+
+"Something about positions $l$ to $r$" is the most common type of data structure problem. This handbook describes more than a dozen tools for it. This page helps you pick one.
+
+## Step 1: what do you ask?
+
+| Question about the range | Go to |
+|--|--|
+| Sum, XOR, count | [Range Sum Queries](/ds/range-queries/rsq) |
+| Minimum, maximum, gcd | [Range Minimum Queries](/ds/range-queries/rmq) |
+| How often does $x$ occur? How many different values? Most common? | [Range Frequency Queries](/ds/range-queries/range-frequency) |
+| $k$-th smallest, median, how many are below $x$ | [K-th Order Statistics](/ds/range-queries/kth-statistics) |
+| Best block, longest run, anything that merges | [Segment tree with custom nodes](/ds/segment-tree/applications) |
+| Points in a rectangle | [Range Tree](/ds/geometry-structures/range-tree) |
+| Which intervals contain a point? | [Interval Tree](/ds/geometry-structures/interval-tree) |
+
+## Step 2: what is allowed?
+
+Ask these three questions about the problem:
+
+1. **Does the array change?** If not, you can precompute, and queries may even be $O(1)$.
+2. **Are all queries known in advance?** If yes, you may sort them. This makes many hard problems easy.
+3. **Can the answers for two halves be combined?** If yes, some tree will work. If no, think of [Mo's algorithm](/ds/sqrt/mos-algorithm) or sorting the queries.
+
+## What fits into the time limit?
+
+For $n = q = 2 \cdot 10^5$:
+
+| Cost per query | Total steps, roughly | Verdict |
+|--|--|--|
+| $O(1)$ | $2 \cdot 10^5$ | instant |
+| $O(\log n)$ | $4 \cdot 10^6$ | instant |
+| $O(\log^2 n)$ | $6 \cdot 10^7$ | comfortable |
+| $O(\sqrt n)$ | $9 \cdot 10^7$ | fine if the steps are simple |
+| $O(\sqrt n \log n)$ | $1.6 \cdot 10^9$ | usually too slow |
+| $O(n)$ | $4 \cdot 10^{10}$ | impossible |

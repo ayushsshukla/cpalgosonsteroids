@@ -1,0 +1,85 @@
+---
+title: "Rope"
+description: "Edit very long texts quickly, using the version hidden in GCC or a treap that stores pieces instead of letters"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Rope
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Implicit Treap", href: "/ds/balanced-bst/implicit-treap" }]} />
+
+A text editor holds a million characters. You insert a letter in the middle. With a `string`, half a million characters move by one.
+
+A **rope** stores the text as a tree of short pieces. Inserting, cutting and joining change only the pieces near the spot, plus the path above them: $O(\log n)$.
+
+It is the same idea as an [implicit treap](/ds/balanced-bst/implicit-treap), but with a *piece of text* in each leaf instead of a single letter. That saves a lot of memory: one node for every few dozen characters.
+
+## GCC has one built in
+
+```cpp filename="gnu_rope.hpp"
+#include <ext/rope>
+
+// Cut [l, r] out of the text and paste it so that it starts at index `to` of what is left.
+void cut_and_paste(__gnu_cxx::rope<char>& text, int l, int r, int to) {
+    __gnu_cxx::rope<char> piece = text.substr(l, r - l + 1);
+    text.erase(l, r - l + 1);
+    text.insert(to, piece);
+}
+```
+
+Useful members:
+
+| Call | Meaning |
+|--|--|
+| `r.substr(pos, len)` | a piece, as a new rope |
+| `r.insert(pos, x)` | insert a rope or a C string |
+| `r.erase(pos, len)` | delete |
+| `r += x` | append |
+| `r[i]` | read a character |
+| `r.mutable_reference_at(i) = c` | change a character |
+
+**Copies are free.** `rope<char> old = text;` takes constant time, because both ropes share their nodes and changes create new ones. So you can save a version after every edit and return to any of them. This makes "undo to version $k$" trivial.
+
+<Callout type="warning" title="What it cannot do">
+There is no reversing and there are no range sums. It is GCC only, and noticeably slower than a hand-written treap. Print it by looping over its iterators, not with `r[i]`, which costs $O(\log n)$ for each character.
+</Callout>
+
+## How a piece is split
+
+Suppose the cut falls in the middle of a piece such as `"competitive"` at index 7. Replace the node by two nodes, `"competi"` and `"tive"`. Each edit creates at most a few extra pieces, so after $q$ edits there are $O(q)$ of them.
+
+If pieces can become arbitrarily short, the tree may become as large as with single letters. Real editors prevent this by joining neighbouring pieces that are very short.
+
+There is an elegant variant for texts given in advance: a piece stores only *(start, length)* in the original text, not the characters themselves. Copying a huge block then costs one small node.
+
+## When to use which
+
+| Task | Tool |
+|--|--|
+| Insert, delete, cut, paste, save versions | `__gnu_cxx::rope`, a few lines |
+| The same with reversal or range queries | [implicit treap](/ds/balanced-bst/implicit-treap) |
+| Copying ranges onto others, huge lengths | [persistent treap](/ds/persistence/persistent-treap) |
+| Edits only near one cursor | two [stacks](/ds/basic/stacks), or a [linked list](/ds/basic/linked-lists) |
+
+The last row is easy to forget. If the cursor moves one step at a time, keep the text before the cursor in one stack and the text after it in another. Every operation is then $O(1)$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Cut and Paste", platform: "CSES", link: "https://cses.fi/problemset/task/2072", difficulty: "—", concepts: [], why: "A direct use of GCC's rope.", tier: "warmup" },
+  { name: "Correct Bracket Sequence Editor", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/670/E", difficulty: "1700", concepts: ["data structures", "dsu"], why: "A cursor that moves one step at a time. A linked list is enough.", tier: "standard" },
+  { name: "Editor", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1263/E", difficulty: "2100", concepts: ["data structures", "implementation"], why: "A line editor with one cursor: two stacks.", tier: "standard" },
+  { name: "Substring Reversals", platform: "CSES", link: "https://cses.fi/problemset/task/2073", difficulty: "—", concepts: [], why: "Needs reversal, so the built-in rope does not help.", tier: "standard" }
+]} />
+## Where to go next
+
+[AVL Tree](/ds/balanced-bst/avl) goes back to where balanced trees began.
+
+**Further reading:** H.-J. Boehm, R. Atkinson, M. Plass, *Ropes: An Alternative to Strings*, 1995

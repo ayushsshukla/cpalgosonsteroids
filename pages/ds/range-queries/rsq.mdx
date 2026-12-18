@@ -1,0 +1,83 @@
+---
+title: "Range Sum Queries"
+description: "Sums, XORs and counts over ranges. Four situations and the shortest correct tool for each"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Sum Queries
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Prefix Sums & Difference Arrays", href: "/ds/basic/prefix-difference" }]} />
+
+Sums are the friendliest range question, because a sum can be **undone**: the sum of $l..r$ is one prefix minus another. Everything on this page also works for XOR, and for counts ("how many elements of the range satisfy …").
+
+## Pick your situation
+
+| Updates | Queries | Tool | Per operation |
+|--|--|--|--|
+| none | range sum | [prefix sums](/ds/basic/prefix-difference) | $O(1)$ |
+| range add, all *before* the queries | range sum | difference array, then prefix sums | $O(1)$ |
+| change one element | range sum | [Fenwick tree](/ds/fenwick/classic-bit) | $O(\log n)$ |
+| range add | one element | [Fenwick tree on differences](/ds/fenwick/range-update) | $O(\log n)$ |
+| range add | range sum | [two Fenwick trees](/ds/fenwick/range-range) | $O(\log n)$ |
+| range **assign** | range sum | [lazy segment tree](/ds/segment-tree/lazy-propagation) | $O(\log n)$ |
+| insert or delete *positions* | range sum | [implicit treap](/ds/balanced-bst/implicit-treap) | $O(\log n)$ |
+
+Use the topmost row that covers your problem.
+
+## Balancing updates against queries
+
+Both sides of a Fenwick tree cost $O(\log n)$. What if there are $10^5$ updates but $10^7$ queries? Then you want cheap queries, even if updates become more expensive.
+
+[Blocks](/ds/sqrt/sqrt-decomposition) let you shift the cost. Keep prefix sums *over blocks* and prefix sums *inside each block*. A query reads two or three numbers. An update rewrites one block and the list of blocks.
+
+```cpp filename="fast_query_sum.hpp"
+// Point add O(sqrt n), range sum O(1). 0-indexed, inclusive.
+struct FastQuerySum {
+    int n, B;
+    vector<ll> inside, blocks;                    // inside[i]: from the start of i's block to i; blocks[b]: all blocks before b
+    FastQuerySum(const vector<int>& a) : n(a.size()), B(sqrt(n) + 1), inside(n), blocks(n / B + 2) {
+        for (int i = 0; i < n; i++) inside[i] = a[i] + (i % B ? inside[i - 1] : 0);
+        for (int b = 0; b * B < n; b++) blocks[b + 1] = blocks[b] + inside[min(n, (b + 1) * B) - 1];
+    }
+    void add(int i, ll v) {
+        for (int j = i; j < n && j / B == i / B; j++) inside[j] += v;
+        for (int b = i / B + 1; b < (int)blocks.size(); b++) blocks[b] += v;
+    }
+    ll prefix(int i) const { return i < 0 ? 0 : blocks[i / B] + inside[i]; }
+    ll sum(int l, int r) const { return prefix(r) - prefix(l - 1); }
+};
+```
+
+Keep this in mind for [Mo's algorithm](/ds/sqrt/mos-algorithm), where there are $n \sqrt q$ updates and only $q$ queries. There you want the opposite: updates in $O(1)$, queries in $O(\sqrt n)$.
+
+## Sums with weights
+
+"$1 \cdot a_l + 2 \cdot a_{l+1} + 3 \cdot a_{l+2} + \cdots$" looks new, but the weight of $a_i$ is $i - l + 1$. Separate what depends on $i$ from what depends on $l$:
+
+$$\sum_{i=l}^{r} (i - l + 1)\, a_i = \sum_{i=l}^{r} i \cdot a_i \;-\; (l - 1) \sum_{i=l}^{r} a_i$$
+
+Two ordinary range sums. The same splitting works for any polynomial weight.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Static Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1646", difficulty: "—", concepts: [], why: "Row 1 of the table.", tier: "warmup" },
+  { name: "Dynamic Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1648", difficulty: "—", concepts: [], why: "Row 3.", tier: "warmup" },
+  { name: "Range Update Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1651", difficulty: "—", concepts: [], why: "Row 4.", tier: "warmup" },
+  { name: "Range Updates and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1735", difficulty: "—", concepts: [], why: "Row 6.", tier: "standard" },
+  { name: "Little Girl and Maximum Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/276/C", difficulty: "1500", concepts: ["data structures", "greedy"], why: "Row 2, plus sorting.", tier: "standard" },
+  { name: "Kuriyama Mirai's Stones", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/433/B", difficulty: "1200", concepts: ["dp", "implementation"], why: "Prefix sums of two arrays.", tier: "standard" },
+  { name: "Forest Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1739", difficulty: "—", concepts: [], why: "Two dimensions with updates.", tier: "standard" },
+  { name: "Yet Another Yet Another Task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1359/D", difficulty: "2000", concepts: ["data structures", "dp"], why: "Best block under a limit on the maximum.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Range Minimum Queries](/ds/range-queries/rmq): what to do when nothing can be undone.
+
+**Further reading:** [CSES Book, chapter 9](https://cses.fi/book/book.pdf)

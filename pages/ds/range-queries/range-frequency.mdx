@@ -1,0 +1,154 @@
+---
+title: "Range Frequency Query"
+description: "How often does x occur between l and r? How many distinct values? Which is the most common? From binary search to random sampling"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Range Frequency Query
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Maps & Hash Maps", href: "/ds/associative/maps" }, { title: "Range Sum Queries", href: "/ds/range-queries/rsq" }]} />
+
+These questions sound alike but differ enormously in difficulty.
+
+## How often does x occur? (easy)
+
+For every value, store the sorted list of positions where it occurs. The number of positions in $[l, r]$ is found with two binary searches.
+
+```cpp filename="occurrences.hpp"
+// Fixed array: occurrences of x among positions l..r. Build O(n log n), query O(log n).
+struct Occurrences {
+    map<int, vector<int>> where;
+    Occurrences(const vector<int>& a) {
+        for (int i = 0; i < (int)a.size(); i++) where[a[i]].push_back(i);
+    }
+    int count(int l, int r, int x) const {
+        auto it = where.find(x);
+        if (it == where.end()) return 0;
+        auto& p = it->second;
+        return upper_bound(p.begin(), p.end(), r) - lower_bound(p.begin(), p.end(), l);
+    }
+};
+```
+
+If elements change, use an [ordered set](/ds/associative/policy-based) of positions for each value.
+
+## How many distinct values? (medium)
+
+Count each value only **once** in the range, for example at its first occurrence. Let `prev[i]` be the previous position with the same value as position $i$, or $-1$. Position $i$ is the first occurrence within $[l, r]$ exactly when `prev[i] < l`. So:
+
+$$\text{distinct}(l, r) = \#\{\, i \in [l, r] : \text{prev}[i] \lt l \,\}$$
+
+The question about values has turned into counting numbers below a limit, which many tools can do:
+
+| Situation | Tool |
+|--|--|
+| Queries known in advance | [Fenwick tree, sweeping r](/ds/fenwick/bit-applications) |
+| Online | [persistent segment tree](/ds/persistence/persistent-segment-tree) or [merge sort tree](/ds/segment-tree/merge-sort-tree) on `prev` |
+| Array changes | a set of positions per value, and a [2D Fenwick tree](/ds/fenwick/2d-bit) on the points (i, prev[i]) |
+
+A change to one element modifies `prev` in at most three places.
+
+## Is there a majority? (medium)
+
+Does some value fill **more than half** of $[l, r]$?
+
+**Random picks.** Choose a random position in the range and count the value found there. If a majority exists, each try finds it with probability above $\tfrac12$. After 30 tries, the chance of missing it is below $2^{-30}$, about one in a billion.
+
+```cpp filename="range_majority.hpp"
+// A value that fills more than half of a[l..r], if any. Wrong with probability < 2^-30. O(30 log n).
+optional<int> range_majority(const vector<int>& a, const Occurrences& occ, int l, int r, mt19937& rng) {
+    for (int tries = 0; tries < 30; tries++) {
+        int x = a[l + rng() % (r - l + 1)];
+        if (2 * occ.count(l, r, x) > r - l + 1) return x;
+    }
+    return nullopt;
+}
+```
+
+Without randomness, use a segment tree with [voting](/ds/associative/frequency-structures), or look at the median: a majority value must be the $\lceil len/2 \rceil$-th smallest element.
+
+## Which value is most common? (hard)
+
+This is **range mode**. The mode of the whole need not be the mode of either half, so nothing can be combined. No method is known with logarithmic queries and near-linear preparation. The practical solution takes $O(\sqrt n)$ per query:
+
+1. Cut the array into blocks of $\sqrt n$. Precompute the mode for every pair of blocks: $O(n \sqrt n)$.
+2. The mode of $[l, r]$ is either the precomputed mode of the whole blocks inside, or one of the at most $2\sqrt n$ loose elements at the ends.
+3. To test a loose element at index $i$: suppose the best count so far is $c$. Its occurrence list tells us in $O(1)$ whether the value occurs $c + 1$ times in the range, by looking at the entry $c$ places further on. While it does, increase $c$.
+
+Since $c$ can grow at most $2 \sqrt n$ times beyond the precomputed value, each query costs $O(\sqrt n)$.
+
+```cpp filename="range_mode.hpp"
+// Highest number of occurrences of any value in a[l..r]. Build O(n sqrt n), query O(sqrt n).
+struct RangeMode {
+    int n, B;
+    vector<int> a, idx;                           // idx[i]: index of position i in its value's list
+    vector<vector<int>> where, best;              // best[x][y]: answer for blocks x..y
+    RangeMode(vector<int> v) : n(v.size()), B(sqrt(n) + 1), a(v), idx(n) {
+        vector<int> s = v;
+        sort(s.begin(), s.end());
+        s.erase(unique(s.begin(), s.end()), s.end());
+        where.resize(s.size());
+        for (int i = 0; i < n; i++) {
+            a[i] = lower_bound(s.begin(), s.end(), v[i]) - s.begin();
+            idx[i] = where[a[i]].size();
+            where[a[i]].push_back(i);
+        }
+        int K = (n + B - 1) / B;
+        best.assign(K, vector<int>(K));
+        for (int x = 0; x < K; x++) {
+            vector<int> cnt(s.size());
+            int top = 0;
+            for (int i = x * B; i < n; i++) { top = max(top, ++cnt[a[i]]); best[x][i / B] = top; }
+        }
+    }
+    int query(int l, int r) const {
+        int x = l / B + 1, y = r / B - 1, c = x <= y ? best[x][y] : 0;
+        auto test_left = [&](int i) {             // a[i]'s occurrences from i to the right
+            auto& p = where[a[i]];
+            while (idx[i] + c < (int)p.size() && p[idx[i] + c] <= r) c++;
+        };
+        auto test_right = [&](int i) {            // a[i]'s occurrences from i to the left
+            auto& p = where[a[i]];
+            while (idx[i] - c >= 0 && p[idx[i] - c] >= l) c++;
+        };
+        if (x > y) { for (int i = l; i <= r; i++) test_left(i); return c; }
+        for (int i = l; i < x * B; i++) test_left(i);
+        for (int i = (y + 1) * B; i <= r; i++) test_right(i);
+        return c;
+    }
+};
+```
+
+## Summary
+
+| Question | Best cost per query |
+|--|--|
+| occurrences of $x$ | $O(\log n)$ |
+| distinct values | $O(\log n)$ |
+| majority | $O(\log n)$ |
+| values occurring at least $len/k$ times | $O(k \log n)$ |
+| most common value | $O(\sqrt n)$ |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Static Range Frequency", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_frequency", difficulty: "—", concepts: [], why: "Binary search in position lists.", tier: "warmup" },
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "prev[] and a Fenwick tree.", tier: "standard" },
+  { name: "Distinct Values Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/3356", difficulty: "—", concepts: [], why: "The same with changes.", tier: "standard" },
+  { name: "Cut and Stick", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1514/D", difficulty: "2000", concepts: ["binary search", "data structures"], why: "Majority, with any of the three methods.", tier: "standard" },
+  { name: "Army Creation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "At most k of each value: look k steps back instead of one.", tier: "standard" },
+  { name: "Destiny", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/840/D", difficulty: "2500", concepts: ["data structures", "probabilities"], why: "The smallest value that occurs often enough.", tier: "advanced" },
+  { name: "One Occurrence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/F", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "A value that occurs exactly once.", tier: "advanced" },
+  { name: "Static Range Mode Query", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/static_range_mode_query", difficulty: "—", concepts: [], why: "Range mode.", tier: "killer" }
+]} />
+## Where to go next
+
+[K-th Order Statistics](/ds/range-queries/kth-statistics) is about order instead of repetition.
+
+**Further reading:** [USACO Guide: Range Queries with Sweep Line](https://usaco.guide/plat/range-sweep)

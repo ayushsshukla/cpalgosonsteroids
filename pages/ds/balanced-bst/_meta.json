@@ -1,12 +1,14 @@
 {
   "index": "Overview",
-  "avl": "AVL Tree",
-  "red-black": "Red-Black Tree",
   "treap": "Treap",
   "implicit-treap": "Implicit Treap",
-  "persistent-treap": "Persistent Treap",
-  "fhq-treap": "FHQ Treap (Split-Merge)",
   "splay": "Splay Tree",
   "rope": "Rope",
+  "persistent-treap": {
+    "title": "Persistent Treap →",
+    "href": "/ds/persistence/persistent-treap"
+  },
+  "avl": "AVL Tree",
+  "red-black": "Red-Black Tree",
   "scapegoat": "Scapegoat & Weight-Balanced Trees"
 }

@@ -1,0 +1,135 @@
+---
+title: "Scapegoat & Weight-Balanced Trees"
+description: "When part of a tree gets too lopsided, flatten it and rebuild it perfectly. Simple, and it works where rotations cannot"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Scapegoat & Weight-Balanced Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Treap", href: "/ds/balanced-bst/treap" }, { title: "Amortized Analysis", href: "/ds/foundations/amortized" }]} />
+
+Rotations are clever. Here is a method that is not clever at all: insert into a plain search tree and do nothing about balance, until some subtree becomes **too lopsided**. Then take that subtree apart and rebuild it in perfect balance.
+
+## When is it too lopsided?
+
+Choose a number $\alpha$ between $\tfrac12$ and 1, for example 0.7. A node is acceptable if neither child has more than $\alpha$ times the node's size.
+
+If every node is acceptable, sizes shrink at least by the factor $\alpha$ on each step down. So the depth is at most $\log_{1/\alpha} n$, which is about $2 \log_2 n$ for $\alpha = 0.7$.
+
+After an insertion, look at the nodes on the path. The **highest** one that is no longer acceptable is the *scapegoat*: it takes the blame and gets rebuilt.
+
+## Is rebuilding not terribly slow?
+
+One rebuild of a subtree with $s$ nodes costs $O(s)$. But after a rebuild both sides have size about $s/2$. For one side to exceed $0.7 s$, around $0.2 s$ insertions must have gone into this subtree in the meantime. Spread over those insertions, the rebuild costs $O(1)$ for each. An insertion pays for $O(\log n)$ subtrees, one per level, so the average is $O(\log n)$.
+
+```cpp filename="scapegoat.hpp"
+// Sorted multiset with order statistics. Amortized O(log n), no rotations, no randomness.
+struct ScapegoatTree {
+    struct Node { int val, l = 0, r = 0, size = 1, alive = 1; bool here = true; };     // alive: living nodes below
+    vector<Node> t{Node{0, 0, 0, 0, 0, false}};
+    int root = 0;
+
+    void pull(int v) {
+        t[v].size = 1 + t[t[v].l].size + t[t[v].r].size;
+        t[v].alive = t[v].here + t[t[v].l].alive + t[t[v].r].alive;
+    }
+    bool bad(int v) const { return max(t[t[v].l].size, t[t[v].r].size) > 0.7 * t[v].size + 1; }
+    void flatten(int v, vector<int>& out) {       // living nodes in sorted order
+        if (!v) return;
+        flatten(t[v].l, out);
+        if (t[v].here) out.push_back(v);
+        flatten(t[v].r, out);
+    }
+    int build(const vector<int>& a, int lo, int hi) {                 // perfectly balanced from a[lo..hi-1]
+        if (lo >= hi) return 0;
+        int mid = (lo + hi) / 2, v = a[mid];
+        t[v].l = build(a, lo, mid);
+        t[v].r = build(a, mid + 1, hi);
+        pull(v);
+        return v;
+    }
+    int rebuild(int v) { vector<int> a; flatten(v, a); return build(a, 0, a.size()); }
+
+    void insert(int x) {
+        t.push_back({x});
+        int nw = t.size() - 1;
+        vector<int> path;
+        for (int v = root; v; v = x < t[v].val ? t[v].l : t[v].r) path.push_back(v);
+        if (path.empty()) { root = nw; return; }
+        int last = path.back();
+        (x < t[last].val ? t[last].l : t[last].r) = nw;
+        for (int i = (int)path.size() - 1; i >= 0; i--) pull(path[i]);
+        for (int i = 0; i < (int)path.size(); i++)
+            if (bad(path[i])) {                   // the highest bad node is the scapegoat
+                int fresh = rebuild(path[i]);
+                if (i == 0) root = fresh;
+                else if (t[path[i - 1]].l == path[i]) t[path[i - 1]].l = fresh;
+                else t[path[i - 1]].r = fresh;
+                for (int j = i - 1; j >= 0; j--) pull(path[j]);
+                break;
+            }
+    }
+    int count_less(int x) const {
+        int res = 0;
+        for (int v = root; v;)
+            if (t[v].val < x) { res += t[t[v].l].alive + t[v].here; v = t[v].r; }
+            else v = t[v].l;
+        return res;
+    }
+    int kth(int k) const {                        // 0-indexed among living elements
+        for (int v = root;;) {
+            int left = t[t[v].l].alive;
+            if (k < left) v = t[v].l;
+            else if (k == left && t[v].here) return t[v].val;
+            else { k -= left + t[v].here; v = t[v].r; }
+        }
+    }
+    bool erase(int x) {                           // mark one copy as deleted
+        int k = count_less(x);
+        if (k >= t[root].alive || kth(k) != x) return false;
+        for (int v = root;;) {
+            t[v].alive--;
+            int left = t[t[v].l].alive;
+            if (k < left) v = t[v].l;
+            else if (k == left && t[v].here) { t[v].here = false; break; }
+            else { k -= left + t[v].here; v = t[v].r; }
+        }
+        if (2 * t[root].alive < t[root].size) root = rebuild(root);   // too many dead nodes
+        return true;
+    }
+};
+```
+
+**Deleting** only marks a node as dead. When more than half of the nodes are dead, rebuild everything. That is paid for by the deletions that came before.
+
+## Weight-balanced trees
+
+The same condition on sizes can also be maintained **with rotations**, as in an [AVL tree](/ds/balanced-bst/avl), but comparing sizes and not heights. This is a weight-balanced tree, or BB[α]. Since the size is stored anyway for "k-th element", no other balance information is needed. Functional languages such as Haskell use it for their standard maps.
+
+## Where rebuilding is the right idea
+
+The important lesson is not this particular tree. It is **partial rebuilding**: a way to make a structure dynamic when rotations make no sense.
+
+- **[KD trees](/ds/geometry-structures/kd-tree):** each level splits by a different coordinate. Rotating would destroy that, but rebuilding is fine.
+- **Trees of trees:** if each node contains a large inner structure, a rotation must recompute it. Rebuilds are rare enough to afford.
+- **Dynamic [centroid decomposition](/ds/graph-structures/centroid):** rebuild a part that got too large.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "The class above.", tier: "warmup" },
+  { name: "Serega and Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/455/D", difficulty: "2700", concepts: ["data structures"], why: "A sequence in blocks, rebuilt from time to time.", tier: "standard" },
+  { name: "Point Add Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_rectangle_sum", difficulty: "—", concepts: [], why: "A KD tree that grows by partial rebuilding.", tier: "advanced" },
+  { name: "The Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1017/G", difficulty: "3200", concepts: ["data structures"], why: "Rebuild after every \u221aq operations, on a tree.", tier: "advanced" }
+]} />
+## Where to go next
+
+This ends the section. Use your new trees in [Persistence](/ds/persistence), or go on to [graph structures](/ds/graph-structures).
+
+**Further reading:** I. Galperin and R. Rivest, *Scapegoat Trees*, 1993 · [OI Wiki: Scapegoat tree](https://oi-wiki.org/ds/sgt/)

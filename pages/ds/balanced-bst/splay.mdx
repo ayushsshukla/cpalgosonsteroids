@@ -1,0 +1,157 @@
+---
+title: "Splay Tree"
+description: "A tree with no balance information at all that moves whatever you touch to the top, and is fast on average because of it"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Splay Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Treap", href: "/ds/balanced-bst/treap" }, { title: "Amortized Analysis", href: "/ds/foundations/amortized" }]} />
+
+Put the book you have just used on top of the pile. Over time, the books you use often stay near the top, and you find them quickly without ever sorting the pile.
+
+A splay tree does this with a search tree. After **each** access, the node you touched is moved up to the root. The tree stores no heights, colours or priorities, and individual operations may be slow. But any sequence of $m$ operations takes $O(m \log n)$ in total.
+
+## Rotations
+
+To move a node $x$ above its parent $p$ without breaking the order, **rotate**:
+
+```
+      p                x
+     / \              / \
+    x   C    →       A   p
+   / \                  / \
+  A   B                B   C
+```
+
+Before and after, reading from left to right gives A x B p C. Only B changes its parent.
+
+## Splaying: two steps at a time
+
+Rotating $x$ upwards one step at a time does bring it to the root, but a chain stays a chain, and the next access is slow again. Look at the **grandparent** as well:
+
+| Case | Do |
+|--|--|
+| $x$ is a child of the root | rotate $x$ |
+| $x$ and $p$ are both left children, or both right children | rotate **$p$ first**, then $x$ |
+| one left, one right | rotate $x$ twice |
+
+The middle row makes the difference. Rotating the parent first folds a long chain roughly in half. The depth of every node on the path is about halved.
+
+```cpp filename="splay.hpp"
+// Sorted multiset as a splay tree with order statistics. Amortized O(log n).
+struct SplaySet {
+    struct Node { int val; int ch[2] = {0, 0}; int p = 0, size = 1; };
+    vector<Node> t{Node{}};
+    int root = 0;
+    SplaySet() { t[0].size = 0; }
+
+    void pull(int x) { t[x].size = 1 + t[t[x].ch[0]].size + t[t[x].ch[1]].size; }
+    int side(int x) const { return t[t[x].p].ch[1] == x; }            // 0: left child, 1: right child
+    void rotate(int x) {
+        int p = t[x].p, g = t[p].p, s = side(x), b = t[x].ch[1 - s];
+        if (g) t[g].ch[side(p)] = x;
+        t[p].ch[s] = b;
+        if (b) t[b].p = p;
+        t[x].ch[1 - s] = p;
+        t[p].p = x;
+        t[x].p = g;
+        pull(p);
+        pull(x);
+    }
+    void splay(int x) {
+        while (t[x].p) {
+            int p = t[x].p;
+            if (t[p].p) rotate(side(x) == side(p) ? p : x);
+            rotate(x);
+        }
+        root = x;
+    }
+    void insert(int v) {
+        int x = root, p = 0;
+        while (x) { p = x; x = t[x].ch[t[x].val < v]; }
+        t.push_back(Node{v});
+        x = t.size() - 1;
+        t[x].p = p;
+        if (p) t[p].ch[t[p].val < v] = x;
+        splay(x);                                 // also repairs all sizes on the path
+    }
+    int count_less(int v) {                       // afterwards the last visited node is the root
+        int x = root, last = 0, res = 0;
+        while (x) {
+            last = x;
+            if (t[x].val < v) { res += t[t[x].ch[0]].size + 1; x = t[x].ch[1]; }
+            else x = t[x].ch[0];
+        }
+        if (last) splay(last);
+        return res;
+    }
+    int kth(int k) {                              // 0-indexed, k < size
+        int x = root;
+        while (true) {
+            int left = t[t[x].ch[0]].size;
+            if (k < left) x = t[x].ch[0];
+            else if (k == left) break;
+            else { k -= left + 1; x = t[x].ch[1]; }
+        }
+        splay(x);
+        return t[x].val;
+    }
+    bool erase(int v) {
+        int i = count_less(v);
+        if (i >= t[root].size || kth(i) != v) return false;           // kth brings the node to the root
+        int a = t[root].ch[0], b = t[root].ch[1];
+        t[a].p = t[b].p = 0;
+        if (!a) { root = b; return true; }
+        while (t[a].ch[1]) a = t[a].ch[1];        // largest on the left becomes the root
+        t[0].p = 0;
+        splay(a);
+        t[a].ch[1] = b;
+        if (b) t[b].p = a;
+        pull(a);
+        return true;
+    }
+};
+```
+
+<Callout type="warning" title="Always splay the last node you visited">
+Even when a search fails, splay the node where it ended. The long walk down is paid for only by the restructuring on the way up. Skipping it makes $O(n)$ per search possible again and again.
+</Callout>
+
+## Why it is fast (sketch)
+
+Give every node the score $\log_2(\text{size of its subtree})$, and call the sum of all scores the potential. A chain has a high potential, a balanced tree a low one. An expensive splay happens deep in a chain-like tree, and it lowers the potential by about as much as it costs. An exact calculation shows that a splay costs at most $3 \log_2 n + 1$ after taking the change of potential into account. See [amortized analysis](/ds/foundations/amortized) for the method.
+
+## Splay or treap?
+
+| | Treap | Splay |
+|--|--|--|
+| Length of code | shorter | longer |
+| Randomness | needed | not needed |
+| Single operation | $O(\log n)$ expected | may take $O(n)$; average $O(\log n)$ |
+| Can be made persistent | yes | no |
+| Frequently used items | no benefit | found faster |
+| [Link-cut trees](/ds/graph-structures/link-cut-tree) | $O(\log^2 n)$ | **$O(\log n)$** |
+
+In short: use a treap for sequences and sets, and learn splay trees for link-cut trees.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "The class above, plus neighbours.", tier: "warmup" },
+  { name: "Substring Reversals", platform: "CSES", link: "https://cses.fi/problemset/task/2073", difficulty: "—", concepts: [], why: "Splay as a sequence: bring two nodes to the top and flip what lies between them.", tier: "standard" },
+  { name: "Reversals and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/2074", difficulty: "—", concepts: [], why: "The same, with sums.", tier: "standard" },
+  { name: "Dynamic Sequence Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/dynamic_sequence_range_affine_range_sum", difficulty: "—", concepts: [], why: "All range operations.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Link-Cut Trees](/ds/graph-structures/link-cut-tree) are splay trees put to their best use. For text editing, see [Rope](/ds/balanced-bst/rope).
+
+**Further reading:** D. D. Sleator and R. E. Tarjan, *Self-Adjusting Binary Search Trees*, 1985 · [OI Wiki: Splay](https://oi-wiki.org/ds/splay/)

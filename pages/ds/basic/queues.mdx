@@ -1,0 +1,133 @@
+---
+title: "Queues"
+description: "First in, first out. Breadth-first search, multi-source BFS, and a queue that always knows its minimum"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Queues
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Stacks & Monotonic Stacks", href: "/ds/basic/stacks" }]} />
+
+A queue is a line at a shop. People join at the back and are served from the front, so whoever has waited longest goes next.
+
+```cpp
+queue<int> q;
+q.push(5);       // join at the back
+q.front();       // who is next (crashes if empty)
+q.pop();         // serve them, returns nothing
+q.empty();
+```
+
+All of these are $O(1)$.
+
+## The main use: breadth-first search
+
+Suppose you stand in a maze and want the fewest steps to every cell. First visit everything 1 step away, then everything 2 steps away, and so on.
+
+A queue does this ordering for you. Cells found at distance $d$ join the line behind all the other distance-$d$ cells and in front of every distance-$(d+1)$ cell. So cells always leave the queue in order of distance.
+
+That is also why the first time you reach a cell, you have already found its shortest distance. You never need to visit it again.
+
+```cpp filename="bfs_grid.hpp"
+// Fewest steps from any starting cell to every cell. '#' is a wall. -1 = unreachable. O(nm).
+vector<vector<int>> grid_bfs(const vector<string>& g, const vector<pair<int, int>>& starts) {
+    int n = g.size(), m = g[0].size();
+    vector<vector<int>> dist(n, vector<int>(m, -1));
+    queue<pair<int, int>> q;
+    for (auto [r, c] : starts) { dist[r][c] = 0; q.push({r, c}); }
+    const int dr[] = {1, -1, 0, 0}, dc[] = {0, 0, 1, -1};
+    while (!q.empty()) {
+        auto [r, c] = q.front(); q.pop();
+        for (int k = 0; k < 4; k++) {
+            int nr = r + dr[k], nc = c + dc[k];
+            if (nr < 0 || nc < 0 || nr >= n || nc >= m) continue;
+            if (g[nr][nc] == '#' || dist[nr][nc] != -1) continue;
+            dist[nr][nc] = dist[r][c] + 1;        // mark when pushing, not when popping
+            q.push({nr, nc});
+        }
+    }
+    return dist;
+}
+```
+
+**Several starts at once.** The function takes a *list* of starting cells. If there are five fires, put all five in the queue at distance 0. Each cell then gets its distance to the nearest fire, in one BFS instead of five. This is called **multi-source BFS**.
+
+<Callout type="warning" title="Mark when you push">
+If you wait until a cell is popped to mark it, all of its neighbours may push it first. The answer stays correct, but the queue can grow enormously and you run out of time or memory.
+</Callout>
+
+## A queue that knows its minimum
+
+We want `push`, `pop` and "smallest element currently in the queue", all fast.
+
+A stack can do this easily: store the running minimum beside each value (see [Stacks](/ds/basic/stacks)). A queue cannot copy the trick directly, because elements leave from the opposite end.
+
+The fix is to build a queue **from two stacks**. Push onto the `in` stack. When you need to pop and the `out` stack is empty, pour everything from `in` to `out`. Pouring reverses the order, so the oldest element ends up on top, which is exactly the one to remove.
+
+The queue's minimum is the smaller of the two stacks' minimums.
+
+```cpp filename="min_queue.hpp"
+// Queue with O(1) amortized push, pop and minimum.
+struct MinQueue {
+    vector<pair<int, int>> in, out;               // {value, minimum at or below}
+    static void put(vector<pair<int, int>>& s, int x) {
+        s.push_back({x, s.empty() ? x : min(x, s.back().second)});
+    }
+    void push(int x) { put(in, x); }
+    void pop() {
+        if (out.empty())
+            while (!in.empty()) { put(out, in.back().first); in.pop_back(); }
+        out.pop_back();
+    }
+    int get_min() const {
+        if (in.empty()) return out.back().second;
+        if (out.empty()) return in.back().second;
+        return min(in.back().second, out.back().second);
+    }
+    int size() const { return in.size() + out.size(); }
+};
+```
+
+**Is pouring slow?** A single pour can be $O(n)$, but each element is poured only once in its life. So $n$ operations cost $O(n)$ overall, or $O(1)$ each on average. This way of counting is [amortized analysis](/ds/foundations/amortized).
+
+**It is not only for minimums.** The only thing we used is that two partial results can be combined. The same structure works for gcd, bitwise AND, OR, and even matrix products. None of those can be "subtracted", so prefix sums cannot handle them, but two stacks can. For a product where order matters, be careful to combine `out` before `in`, since `out` holds the older elements.
+
+## Which kind of queue?
+
+| Need | Use |
+|--|--|
+| Oldest first | `queue` |
+| Smallest or largest first | `priority_queue` ([heaps](/ds/heap)) |
+| Add and remove at both ends | `deque` ([next page](/ds/basic/deque)) |
+| Edges with weights 0 and 1 | `deque`: push to the front for weight 0, to the back for weight 1 |
+
+## Common mistakes
+
+1. **Using BFS when edges have different weights.** "Fewest edges" is not "least total weight". Use [Dijkstra](/graphs/shortest-paths-mst).
+2. **Not clearing the queue between test cases** when it is global. Declare it locally.
+3. **Expecting `pop()` to return the value.** Read `front()` first.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Message Route", platform: "CSES", link: "https://cses.fi/problemset/task/1667", difficulty: "—", concepts: [], why: "Plain BFS, plus storing parents to recover the path.", tier: "warmup" },
+  { name: "Labyrinth", platform: "CSES", link: "https://cses.fi/problemset/task/1193", difficulty: "—", concepts: [], why: "Grid BFS with path recovery.", tier: "warmup" },
+  { name: "Josephus Problem I", platform: "CSES", link: "https://cses.fi/problemset/task/2162", difficulty: "—", concepts: [], why: "Simulate the circle by moving the front to the back.", tier: "warmup" },
+  { name: "Monsters", platform: "CSES", link: "https://cses.fi/problemset/task/1194", difficulty: "—", concepts: [], why: "Multi-source BFS from all monsters, then BFS for you.", tier: "standard" },
+  { name: "Lunar New Year and a Wander", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1106/D", difficulty: "1500", concepts: ["data structures", "dfs and similar"], why: "Replace the queue by a priority queue to get the smallest order.", tier: "standard" },
+  { name: "Labyrinth", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1063/B", difficulty: "1800", concepts: ["graphs", "shortest paths"], why: "0-1 BFS with a deque.", tier: "standard" },
+  { name: "Three States", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/590/C", difficulty: "2200", concepts: ["dfs and similar", "graphs"], why: "One BFS from each of three countries, then combine.", tier: "advanced" },
+  { name: "Queue Operate All Composite", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/queue_operate_all_composite", difficulty: "—", concepts: [], why: "The two-stack queue with functions instead of minimums; order matters.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Deque & Monotonic Queue](/ds/basic/deque) solves the moving-minimum problem in an even shorter way.
+
+**Further reading:** [cp-algorithms: Minimum Queue](https://cp-algorithms.com/data_structures/stack_queue_modification.html) · [USACO Guide: BFS](https://usaco.guide/gold/bfs)

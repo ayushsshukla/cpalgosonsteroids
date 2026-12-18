@@ -1,0 +1,195 @@
+---
+title: "Stacks & Monotonic Stacks"
+description: "Last in, first out. Bracket matching, nearest smaller elements, the largest rectangle in a histogram, and a stack that knows its minimum"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Stacks & Monotonic Stacks
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
+
+A stack is a pile of plates. You add to the top and take from the top. The last plate you put down is the first you pick up.
+
+Use one whenever the thing that matters is the **most recent unfinished item**.
+
+```cpp
+stack<int> st;
+st.push(5);        // add on top
+st.top();          // look at the top (crashes if empty!)
+st.pop();          // remove the top, returns nothing
+st.empty();        // check this before top() or pop()
+```
+
+A `vector` with `push_back`, `back` and `pop_back` does the same job and also lets you look below the top. Many people use that instead.
+
+## Matching brackets
+
+Is `{[()]}()` properly nested? Reading left to right, a closing bracket must match the most recent opening bracket that is still open. "Most recent still open" is the top of a stack.
+
+```cpp filename="brackets.hpp"
+// Is s a correctly nested sequence of (), [], {} ? O(n).
+bool balanced(const string& s) {
+    vector<char> open;
+    for (char c : s) {
+        if (c == '(') open.push_back(')');        // push what we expect to see later
+        else if (c == '[') open.push_back(']');
+        else if (c == '{') open.push_back('}');
+        else {
+            if (open.empty() || open.back() != c) return false;
+            open.pop_back();
+        }
+    }
+    return open.empty();                          // anything left was never closed
+}
+```
+
+Pushing the *expected closer* means the check is a single comparison.
+
+## Monotonic stacks
+
+**Problem.** For each position, find the nearest position to its left that holds a strictly smaller value.
+
+Looking back from each position costs $O(n^2)$ in the worst case. The trick is to notice which elements have become useless.
+
+Suppose we have seen 7 and then 4. From now on, can 7 ever be anyone's nearest smaller element? No. Whenever 7 would be small enough, so is 4, and 4 is closer. So when 4 arrives, we can throw 7 away.
+
+Throw away every element that is $\ge$ the new one, and what is left is always increasing from bottom to top. The top is then the answer for the new element.
+
+Trace on `[2, 7, 4, 6, 3]`:
+
+| new value | popped | nearest smaller | stack afterwards |
+|--|--|--|--|
+| 2 | – | none | 2 |
+| 7 | – | 2 | 2 7 |
+| 4 | 7 | 2 | 2 4 |
+| 6 | – | 4 | 2 4 6 |
+| 3 | 6, 4 | 2 | 2 3 |
+
+```cpp filename="nearest_smaller.hpp"
+// left[i] = nearest j < i with a[j] < a[i], or -1. O(n).
+vector<int> nearest_smaller_left(const vector<int>& a) {
+    int n = a.size();
+    vector<int> left(n), st;                      // st holds indices, values increasing
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && a[st.back()] >= a[i]) st.pop_back();
+        left[i] = st.empty() ? -1 : st.back();
+        st.push_back(i);
+    }
+    return left;
+}
+```
+
+**Why it is fast.** Each index is pushed once and popped at most once, so the `while` loop runs at most $n$ times in total, no matter how the pops are spread out.
+
+**The four variants.** Change the comparison to get the others:
+
+| You want | Pop while the top is | Direction |
+|--|--|--|
+| nearest smaller on the left | `>= a[i]` | left to right |
+| nearest larger on the left | `<= a[i]` | left to right |
+| nearest smaller on the right | `>= a[i]` | right to left |
+| nearest larger on the right | `<= a[i]` | right to left |
+
+## Largest rectangle in a histogram
+
+Bars of width 1 stand side by side. Find the largest rectangle that fits under them.
+
+The best rectangle is limited by some bar: it is as tall as that bar and stretches both ways until it hits a shorter one. So for every bar, find the nearest smaller bar on each side. That is what we just built.
+
+One pass is enough. When a bar is popped, the new bar is its nearest smaller on the right, and whatever lies beneath it on the stack is the boundary on the left.
+
+```cpp filename="histogram.hpp"
+// Largest rectangle area under a histogram. O(n).
+ll largest_rectangle(vector<int> h) {
+    h.push_back(0);                               // a final bar of height 0 pops everything
+    vector<int> st;
+    ll best = 0;
+    for (int i = 0; i < (int)h.size(); i++) {
+        while (!st.empty() && h[st.back()] >= h[i]) {
+            ll height = h[st.back()];
+            st.pop_back();
+            int left = st.empty() ? -1 : st.back();
+            best = max(best, height * (i - left - 1));
+        }
+        st.push_back(i);
+    }
+    return best;
+}
+```
+
+With equal bars, the earlier one is popped with too small a width. That is harmless, because the last of the equal bars sees the full width.
+
+## Sum of the minimum of every block
+
+Add up $\min(a_l, \dots, a_r)$ over all blocks. There are about $n^2/2$ blocks, so we cannot list them. Turn the question around: **for how many blocks is $a_i$ the minimum?**
+
+If the nearest smaller element on the left is at $L$ and on the right at $R$, the block can start anywhere in $(L, i]$ and end anywhere in $[i, R)$. That gives $(i - L)(R - i)$ blocks.
+
+If a block contains its minimum twice, we must count it once. Treat ties differently on the two sides: strictly smaller on the left, smaller *or equal* on the right.
+
+```cpp filename="sum_of_mins.hpp"
+// Sum of min over all contiguous blocks. O(n).
+ll sum_of_minimums(const vector<int>& a) {
+    int n = a.size();
+    vector<int> L(n), R(n, n), st;
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && a[st.back()] >= a[i]) {
+            R[st.back()] = i;                     // first element to the right that is <=
+            st.pop_back();
+        }
+        L[i] = st.empty() ? -1 : st.back();       // last element to the left that is <
+        st.push_back(i);
+    }
+    ll total = 0;
+    for (int i = 0; i < n; i++) total += (ll)a[i] * (i - L[i]) * (R[i] - i);
+    return total;
+}
+```
+
+"Count how often each element is responsible" is called the **contribution technique**. It is worth remembering well beyond this page.
+
+## A stack that knows its minimum
+
+Store, next to each value, the minimum of everything at or below it. Popping restores the older minimum automatically. This becomes useful for [queues](/ds/basic/queues).
+
+```cpp filename="min_stack.hpp"
+struct MinStack {
+    vector<pair<int, int>> st;                    // {value, minimum up to here}
+    void push(int x) { st.push_back({x, st.empty() ? x : min(x, st.back().second)}); }
+    void pop() { st.pop_back(); }
+    int top() const { return st.back().first; }
+    int get_min() const { return st.back().second; }
+    bool empty() const { return st.empty(); }
+};
+```
+
+## Common mistakes
+
+1. **`top()` on an empty stack.** This is undefined behaviour and often shows up only on the judge.
+2. **Storing values when you need positions.** Store indices. You can always look up the value.
+3. **`>` where you need `>=`.** Decide what should happen with equal elements before you write the loop.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Nearest Smaller Values", platform: "CSES", link: "https://cses.fi/problemset/task/1645", difficulty: "—", concepts: [], why: "The monotonic stack on its own.", tier: "warmup" },
+  { name: "Regular Bracket Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/26/B", difficulty: "1400", concepts: ["greedy"], why: "Longest regular bracket subsequence; a counter is enough.", tier: "warmup" },
+  { name: "Longest Regular Bracket Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/5/C", difficulty: "1900", concepts: ["constructive algorithms", "data structures"], why: "Longest correct bracket substring, and how many there are.", tier: "standard" },
+  { name: "Advertisement", platform: "CSES", link: "https://cses.fi/problemset/task/1142", difficulty: "—", concepts: [], why: "Largest rectangle in a histogram.", tier: "standard" },
+  { name: "Mike and Feet", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/547/B", difficulty: "1900", concepts: ["binary search", "data structures"], why: "For every window size, the largest minimum.", tier: "standard" },
+  { name: "Discrete Centrifugal Jumps", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1407/D", difficulty: "2200", concepts: ["data structures", "dp"], why: "Nearest larger and smaller bars act as edges in a shortest path.", tier: "standard" },
+  { name: "Maximum Building II", platform: "CSES", link: "https://cses.fi/problemset/task/1148", difficulty: "—", concepts: [], why: "Count rectangles by size in a grid, one histogram per row.", tier: "advanced" },
+  { name: "Skyscrapers (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1313/C2", difficulty: "1900", concepts: ["data structures", "dp"], why: "Best mountain shape: run the stack from both sides.", tier: "advanced" },
+  { name: "Imbalanced Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/817/D", difficulty: "1900", concepts: ["data structures", "divide and conquer"], why: "Sum of (max \u2212 min) over all blocks, using the contribution technique twice.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Queues](/ds/basic/queues), and then the [monotonic deque](/ds/basic/deque), which is this page's idea with a window that moves.
+
+**Further reading:** [cp-algorithms: Minimum Stack](https://cp-algorithms.com/data_structures/stack_queue_modification.html) · [USACO Guide: Stacks](https://usaco.guide/gold/stacks)

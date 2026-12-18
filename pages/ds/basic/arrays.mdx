@@ -1,392 +1,169 @@
 ---
-title: Arrays & Prefix Sums
-description: Static arrays, std::vector, prefix sums, difference arrays, and essential array techniques for competitive programming
+title: "Arrays & Vectors"
+description: "How arrays work, how vectors grow, and the three walking patterns (scan, two pointers, sliding window) that solve a large share of easy problems"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
-import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
-# Arrays & Prefix Sums
+# Arrays & Vectors
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-beginner">Beginner</span>
-  <span className="badge badge-easy">Essential</span>
 </div>
 
-## Why This Topic Matters
+An array is a row of numbered boxes sitting side by side in memory. Because the boxes are the same size and have no gaps, the computer can jump straight to box $i$: it takes the start address and adds $i$ box-widths. That is why reading `a[i]` costs the same whether $i$ is 0 or 999,999.
 
-Arrays are the foundation of all data structures. Every segment tree, BIT, DP table, and adjacency list builds on arrays. Prefix sums turn $O(n)$ range sum queries into $O(1)$. Knowing when to use static arrays vs vectors, prefix sums vs difference arrays makes you faster in every contest.
+The other side of this is that there are no gaps to use. To insert at the front, every existing element has to move over by one.
 
-**Contest relevance**: Every CP problem. Prefix sums are required knowledge from Div.2 A upward.
+| Operation | Cost | Why |
+|--|--|--|
+| Read or write `a[i]` | $O(1)$ | one address calculation |
+| Add at the end (`push_back`) | $O(1)$ on average | there is usually spare room |
+| Insert or erase in the middle | $O(n)$ | everything after it shifts |
+| Search, unsorted | $O(n)$ | nothing to guide you |
+| Search, sorted | $O(\log n)$ | binary search halves the range |
 
----
+## Vectors
 
-## Learning Objectives
-
-- Use static arrays and `std::vector` correctly (global vs local, reserve, resize)
-- Build 1D and 2D prefix sum arrays and answer range sum queries in $O(1)$
-- Use difference arrays for $O(1)$ range updates with $O(n)$ reconstruction
-- Apply binary search, two pointers, and Kadane's algorithm
-- Avoid classic CP mistakes (memset misuse, overflow in LCM, off-by-one)
-
----
-
-## Static Arrays
+In C++, use `vector` by default. It is an array that knows its own size and can grow.
 
 ```cpp
-int a[100005];          // global, zero-initialized
-int b[100005] = {};     // local, explicitly zero-initialized
-int c[] = {1, 2, 3};   // array literal
+vector<int> v;                 // empty
+vector<int> a(n);              // n zeros
+vector<int> b(n, 7);           // n sevens
+vector<vector<int>> g(n, vector<int>(m));   // n rows, m columns, all zero
+
+v.push_back(5);                // add at the end
+v.back();                      // last element
+v.pop_back();                  // remove the last element
+v.size();                      // how many elements (an UNSIGNED number, see below)
 ```
 
-**Global vs local**: global arrays are zero-initialized and live in BSS/data segment. Local arrays are uninitialized and on the stack. **Prefer global** for large arrays (>$10^5$ elements).
+When a vector runs out of room it allocates a block about twice as large and copies everything over. One such copy is slow, but it doubles the room, so the next one is twice as far away. Over $n$ pushes the total copying is at most about $2n$ steps. If you know the final size, `v.reserve(n)` skips the copying.
 
-**2D arrays**:
-```cpp
-int grid[1005][1005];   // global: safe (~4MB)
-// int grid[1005][1005]; // local: 4MB stack — likely stack overflow
-```
-
----
-
-## std::vector
-
-```cpp
-vector<int> v;
-v.push_back(5);          // amortized O(1)
-v.pop_back();            // O(1)
-v.resize(n, 0);          // resize with fill value
-v.assign(n, val);        // fill with val
-v.clear();               // clear (capacity unchanged)
-v.shrink_to_fit();       // release excess memory
-
-// 2D vector
-vector<vector<int>> adj(n);                        // adjacency list
-vector<vector<int>> dp(n, vector<int>(m, 0));      // DP table
-```
-
-**Reserve** to avoid reallocations:
-```cpp
-vector<int> v;
-v.reserve(n);  // pre-allocate, no realloc below n
-```
-
-<Callout type="info">
-`push_back` is amortized $O(1)$ because the vector doubles capacity on overflow. Over $n$ pushes, total copy work is $< 2n$. See [Amortized Analysis](/ds/foundations/amortized).
+<Callout type="warning" title="size() is unsigned">
+`v.size() - 1` on an empty vector is not −1. It wraps around to a huge number, and a loop using it runs off the end. Write `int n = v.size();` first and use `n`.
 </Callout>
 
----
+**Where to put large arrays.** Local variables live on the stack, which is often only 8 MB. A local `int a[5000000]` may crash immediately. Use a `vector` or a global array.
 
-## Prefix Sums (1D)
+## Pattern 1: scan and remember
 
-A prefix sum array $P$ allows any range sum query in $O(1)$ after $O(n)$ preprocessing.
+Many problems fall to a single pass that carries a small summary of what it has seen.
 
-$$P[i] = A[0] + A[1] + \cdots + A[i]$$
+**Example: maximum subarray sum.** Find the largest sum of a non-empty block of consecutive elements.
 
-$$\text{sum}(l, r) = P[r] - P[l-1]$$
+Trying every block costs $O(n^2)$. Instead, ask at each position: *what is the best block that ends exactly here?* There are only two candidates. Either extend the best block that ended at the previous position, or start fresh. Extending is only worth it if that previous sum was positive.
 
-```cpp
-// Build (1-indexed for cleaner range queries)
-int a[100005], p[100005];
-// a[1..n] is the input array
-for (int i = 1; i <= n; i++)
-    p[i] = p[i-1] + a[i];
+Trace on `[4, -6, 3, 5, -1]`:
 
-// Query: sum of a[l..r]
-int range_sum(int l, int r) {
-    return p[r] - p[l-1];
+| $x$ | extend | start fresh | best ending here | best overall |
+|--|--|--|--|--|
+| 4 | – | 4 | 4 | 4 |
+| −6 | −2 | −6 | −2 | 4 |
+| 3 | 1 | 3 | 3 | 4 |
+| 5 | 8 | 5 | 8 | 8 |
+| −1 | 7 | −1 | 7 | **8** |
+
+```cpp filename="max_subarray.hpp"
+// Largest sum of a non-empty contiguous block (Kadane's algorithm). O(n).
+ll max_subarray(const vector<int>& a) {
+    ll here = a[0], best = a[0];
+    for (int i = 1; i < (int)a.size(); i++) {
+        here = max(here + a[i], (ll)a[i]);   // extend, or start fresh
+        best = max(best, here);
+    }
+    return best;
 }
 ```
 
-**0-indexed version**:
-```cpp
-vector<long long> prefix(n + 1, 0);
-for (int i = 0; i < n; i++)
-    prefix[i+1] = prefix[i] + a[i];
+Starting from `a[0]` and not from 0 matters: if every number is negative, the answer is the least negative one, not 0.
 
-// sum of a[l..r] (inclusive, 0-indexed)
-long long sum = prefix[r+1] - prefix[l];
+## Pattern 2: two pointers
+
+**Example.** In a *sorted* array, count pairs of positions whose sum is at most $T$.
+
+Put one finger on the smallest element and one on the largest.
+
+- If $a_l + a_r \le T$, then $a_l$ also works with everything between them, because those are no larger than $a_r$. That is $r - l$ pairs counted in one step. Move $l$ right.
+- Otherwise $a_r$ is too large even for the smallest remaining partner, so it can never be used. Move $r$ left.
+
+Every step retires one element for good, so there are at most $n$ steps after sorting.
+
+```cpp filename="two_pointers.hpp"
+// Number of pairs i < j with a[i] + a[j] <= T. O(n log n) for the sort, then O(n).
+ll pairs_at_most(vector<int> a, ll T) {
+    sort(a.begin(), a.end());
+    ll count = 0;
+    int l = 0, r = (int)a.size() - 1;
+    while (l < r) {
+        if ((ll)a[l] + a[r] <= T) { count += r - l; l++; }
+        else r--;
+    }
+    return count;
+}
 ```
 
-<Callout type="warning">
-Use `long long` for prefix sums when $n \leq 10^5$ and values $\leq 10^9$: the sum can reach $10^{14}$, exceeding `int` range.
+## Pattern 3: sliding window
+
+**Example.** All numbers are non-negative. Find the longest block with sum at most $S$.
+
+Grow the block on the right. When the sum gets too large, drop elements from the left until it fits again. The left end never has to move back: if a block starting at $l$ is already too large, making it longer cannot help.
+
+```cpp filename="sliding_window.hpp"
+// Longest contiguous block with sum <= S. Requires every a[i] >= 0. O(n).
+int longest_block(const vector<int>& a, ll S) {
+    ll sum = 0;
+    int l = 0, best = 0;
+    for (int r = 0; r < (int)a.size(); r++) {
+        sum += a[r];
+        while (sum > S && l <= r) sum -= a[l++];
+        best = max(best, r - l + 1);
+    }
+    return best;
+}
+```
+
+There is a loop inside a loop, but this is still $O(n)$. The pointer `l` only moves forward, so the inner loop runs at most $n$ times *over the whole run*.
+
+<Callout type="warning" title="Negative numbers break this">
+With negative values, making the block longer can make the sum smaller, so dropping from the left is no longer safe. Use [prefix sums](/ds/basic/prefix-difference) for that version.
 </Callout>
 
----
-
-## Prefix Sums (2D)
-
-For a 2D grid, precompute sums so any rectangle query is $O(1)$.
-
-$$P[i][j] = \sum_{r \leq i, c \leq j} A[r][c]$$
-
-**Build** (inclusion-exclusion):
-```cpp
-// 1-indexed
-int p[1005][1005] = {};
-for (int i = 1; i <= n; i++)
-    for (int j = 1; j <= m; j++)
-        p[i][j] = a[i][j] + p[i-1][j] + p[i][j-1] - p[i-1][j-1];
-```
-
-**Query**: sum of rectangle with corners $(r_1, c_1)$ to $(r_2, c_2)$:
-```cpp
-int rect_sum(int r1, int c1, int r2, int c2) {
-    return p[r2][c2] - p[r1-1][c2] - p[r2][c1-1] + p[r1-1][c1-1];
-}
-```
-
-The four-term formula is the 2D inclusion-exclusion principle.
-
----
-
-## Difference Arrays
-
-Difference arrays support $O(1)$ range updates (add $v$ to all elements in $[l, r]$) and $O(n)$ reconstruction.
-
-**Key idea**: store $D[i] = A[i] - A[i-1]$. A range add on $[l,r]$ becomes two point updates.
+## Library calls worth memorising
 
 ```cpp
-// Initialize difference array
-int d[100005] = {};
-// or: d[i] = a[i] - a[i-1]
-
-// Range update: add val to a[l..r] (1-indexed)
-void range_add(int l, int r, int val) {
-    d[l] += val;
-    d[r+1] -= val;
-}
-
-// Reconstruct array after all updates
-void reconstruct(int* a, int n) {
-    a[1] = d[1];
-    for (int i = 2; i <= n; i++)
-        a[i] = a[i-1] + d[i];
-}
+sort(a.begin(), a.end());                              // ascending
+sort(a.begin(), a.end(), greater<int>());              // descending
+auto it = lower_bound(a.begin(), a.end(), x);          // first element >= x (a must be sorted)
+auto jt = upper_bound(a.begin(), a.end(), x);          // first element >  x
+int copies = jt - it;                                  // how many times x occurs
+a.erase(unique(a.begin(), a.end()), a.end());          // drop repeats (sort first)
+ll total = accumulate(a.begin(), a.end(), 0LL);        // 0LL, or the sum is done in int
+nth_element(a.begin(), a.begin() + k, a.end());        // a[k] is now the k-th smallest, O(n)
 ```
 
-**When to use**: multiple range add operations, read the final array once. If you need range queries between updates, use a [Fenwick Tree](/ds/fenwick/classic-bit) or [Segment Tree with Lazy Propagation](/ds/segment-tree/lazy-propagation).
+## Common mistakes
 
-**2D difference array**: supports rectangle range additions.
+1. **Overflow.** $10^5$ values of $10^9$ add up to $10^{14}$. Keep sums in `long long`.
+2. **Forgetting to sort** before `lower_bound`, `unique` or two pointers. The code runs and gives wrong answers.
+3. **`memset` with ordinary values.** It fills *bytes*. Only 0 and −1 do what you expect for integers. Use `fill`.
 
-```cpp
-// Add val to rectangle (r1,c1)-(r2,c2)
-void rect_add(int r1, int c1, int r2, int c2, int val) {
-    d[r1][c1] += val;
-    d[r1][c2+1] -= val;
-    d[r2+1][c1] -= val;
-    d[r2+1][c2+1] += val;
-}
-
-// Reconstruct 2D array
-for (int i = 1; i <= n; i++)
-    for (int j = 1; j <= m; j++)
-        a[i][j] = d[i][j] + a[i-1][j] + a[i][j-1] - a[i-1][j-1];
-```
-
----
-
-## Sorting & Binary Search
-
-```cpp
-sort(a, a + n);                         // ascending
-sort(a, a + n, greater<int>());         // descending
-sort(v.begin(), v.end());
-
-// Custom comparator
-sort(points.begin(), points.end(), [](auto& a, auto& b) {
-    return a.x != b.x ? a.x < b.x : a.y < b.y;
-});
-
-// Binary search (sorted array required)
-lower_bound(a, a + n, x);   // iterator to first element >= x
-upper_bound(a, a + n, x);   // iterator to first element > x
-binary_search(a, a + n, x); // returns bool
-
-// Count occurrences of x
-int cnt = upper_bound(a, a+n, x) - lower_bound(a, a+n, x);
-
-// nth_element (partial sort — O(n) expected)
-nth_element(a, a + k, a + n);  // a[k] is the k-th smallest
-```
-
----
-
-## Key Array Algorithms
-
-```cpp
-// Reverse
-reverse(a, a + n);
-
-// Rotate: a[k..n-1] moves to front
-rotate(a, a + k, a + n);
-
-// Unique (removes consecutive duplicates — sort first)
-sort(a, a + n);
-int new_n = unique(a, a + n) - a;
-
-// Fill
-fill(a, a + n, val);
-memset(a, 0, sizeof(a));    // sets all bytes to 0 — correct for int
-memset(a, -1, sizeof(a));   // sets all bytes to 0xFF = -1 for int (two's complement)
-memset(a, 0x3f, sizeof(a)); // sets each byte to 63 — common CP trick for "infinity"
-
-// Sum / min / max
-accumulate(a, a + n, 0LL);  // sum (0LL prevents int overflow)
-*min_element(a, a + n);
-*max_element(a, a + n);
-```
-
----
-
-## Sliding Window / Two Pointers
-
-```cpp
-// Maximum subarray sum (Kadane's algorithm)
-long long max_sum = 0, cur = 0;
-for (int x : a) {
-    cur = max(0LL, cur + x);
-    max_sum = max(max_sum, cur);
-}
-// Note: if all elements negative, max_sum = 0 (empty subarray).
-// For non-empty: track separately.
-
-// Two pointers: count pairs with sum == target (sorted array)
-sort(a, a + n);
-int l = 0, r = n - 1, count = 0;
-while (l < r) {
-    int s = a[l] + a[r];
-    if (s == target) { count++; l++; r--; }
-    else if (s < target) l++;
-    else r--;
-}
-
-// Sliding window maximum (monotonic deque)
-deque<int> dq;  // stores indices, front = max
-for (int i = 0; i < n; i++) {
-    while (!dq.empty() && dq.front() < i - k + 1) dq.pop_front();
-    while (!dq.empty() && a[dq.back()] <= a[i]) dq.pop_back();
-    dq.push_back(i);
-    if (i >= k - 1) ans[i - k + 1] = a[dq.front()];
-}
-```
-
----
-
-## Complexity Summary
-
-<ComplexityTable rows={[
-  { operation: "Random access", time: "O(1)", space: "O(1)" },
-  { operation: "push_back (amortized)", time: "O(1)", space: "O(1)" },
-  { operation: "sort", time: "O(n log n)", space: "O(log n)" },
-  { operation: "binary search", time: "O(log n)", space: "O(1)" },
-  { operation: "nth_element", time: "O(n) expected", space: "O(1)" },
-  { operation: "Prefix sum build", time: "O(n)", space: "O(n)" },
-  { operation: "Prefix sum query", time: "O(1)", space: "O(1)" },
-  { operation: "Difference array range update", time: "O(1)", space: "O(1)" },
-  { operation: "Difference array reconstruct", time: "O(n)", space: "O(1)" },
-  { operation: "Sliding window max (deque)", time: "O(n)", space: "O(k)" },
-]} />
-
----
-
-## Common Mistakes
-
-1. **`memset` with non-0/non-(-1)/non-0x3f**: `memset(a, 1, sizeof(a))` sets each byte to 1, giving `0x01010101 = 16843009` per int — not what you want.
-2. **`int` overflow in prefix sums**: $n = 10^5$, values $= 10^9$ → sum up to $10^{14}$. Use `long long`.
-3. **`lower_bound` on unsorted range**: undefined behavior.
-4. **Off-by-one in `upper_bound - lower_bound`**: count of $x$ is `upper_bound(x) - lower_bound(x)`.
-5. **Difference array right boundary**: `d[r+1] -= val` — need array of size $n+2$ to avoid out-of-bounds.
-6. **2D prefix sum**: the rectangle query formula has 4 terms — easy to forget the `+p[r1-1][c1-1]`.
-7. **Kadane on all-negative**: returns 0 (empty subarray). Handle separately if non-empty required.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Static Range Sum Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1646",
-    difficulty: "600",
-    concepts: ["prefix sum"],
-    tier: "warmup"
-  },
-  {
-    name: "Distinct Numbers",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1621",
-    difficulty: "600",
-    concepts: ["sorting", "unique"],
-    tier: "warmup"
-  },
-  {
-    name: "Maximum Subarray Sum",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1643",
-    difficulty: "800",
-    concepts: ["Kadane", "sliding window"],
-    tier: "warmup"
-  },
-  {
-    name: "Apartments",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1084",
-    difficulty: "800",
-    concepts: ["sorting", "two pointers"],
-    tier: "warmup"
-  },
-  {
-    name: "Forest Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1652",
-    difficulty: "1000",
-    concepts: ["2D prefix sum"],
-    tier: "warmup"
-  },
-  {
-    name: "Subarray Sums I",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1660",
-    difficulty: "1200",
-    concepts: ["prefix sum", "two pointers"],
-    tier: "standard"
-  },
-  {
-    name: "Concert Tickets",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1091",
-    difficulty: "1000",
-    concepts: ["binary search", "multiset"],
-    tier: "standard"
-  },
-  {
-    name: "Salary Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1144",
-    difficulty: "1500",
-    concepts: ["difference array", "coordinate compression"],
-    tier: "standard"
-  }
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Sort, then count the places where the value changes.", tier: "warmup" },
+  { name: "Maximum Subarray Sum", platform: "CSES", link: "https://cses.fi/problemset/task/1643", difficulty: "—", concepts: [], why: "Pattern 1, exactly as above.", tier: "warmup" },
+  { name: "Ferris Wheel", platform: "CSES", link: "https://cses.fi/problemset/task/1090", difficulty: "—", concepts: [], why: "Two pointers: try to seat the lightest child with the heaviest.", tier: "warmup" },
+  { name: "Apartments", platform: "CSES", link: "https://cses.fi/problemset/task/1084", difficulty: "—", concepts: [], why: "Two sorted lists, one pointer in each.", tier: "standard" },
+  { name: "Playlist", platform: "CSES", link: "https://cses.fi/problemset/task/1141", difficulty: "—", concepts: [], why: "Sliding window where the rule is \"no repeats\".", tier: "standard" },
+  { name: "Sum of Three Values", platform: "CSES", link: "https://cses.fi/problemset/task/1641", difficulty: "—", concepts: [], why: "Fix one value, then run two pointers on the rest.", tier: "standard" },
+  { name: "Books", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/279/B", difficulty: "1400", concepts: ["binary search", "brute force"], why: "Longest block with bounded sum, straight from Pattern 3.", tier: "standard" },
+  { name: "Distinct Values Subarrays", platform: "CSES", link: "https://cses.fi/problemset/task/3420", difficulty: "—", concepts: [], why: "Count all valid windows, not just the longest.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+Continue with [Prefix Sums & Difference Arrays](/ds/basic/prefix-difference). It removes the "non-negative only" limit above and answers any range sum instantly.
 
-## Related Topics
-
-- [Complexity Analysis](/ds/foundations/complexity) — understanding when prefix sums are sufficient vs needing a segment tree
-- [Coordinate Compression](/ds/foundations/coordinate-compression) — map large values to small indices before using prefix sums
-- [Fenwick Tree](/ds/fenwick/classic-bit) — prefix sums with point updates in $O(\log n)$
-- [Segment Tree](/ds/segment-tree/basic) — range queries with range updates
-- [Lazy Propagation](/ds/segment-tree/lazy-propagation) — range updates in $O(\log n)$
-
----
-
-## References
-
-1. cp-algorithms — [Prefix Sums](https://cp-algorithms.com/algebra/prefix-sums.html)
-2. USACO Guide — [Prefix Sums](https://usaco.guide/silver/prefix-sums)
-3. cp-algorithms — [Difference Arrays](https://cp-algorithms.com/data_structures/difference_array.html)
+**Further reading:** [USACO Guide: Two Pointers](https://usaco.guide/silver/two-pointers) · [CSES Book, chapter 8](https://cses.fi/book/book.pdf)

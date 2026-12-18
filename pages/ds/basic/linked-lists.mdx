@@ -1,0 +1,155 @@
+---
+title: "Linked Lists"
+description: "Removing from the middle in constant time, the two-array version used in contests, the delete-in-reverse trick, and cycle detection"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Linked Lists
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
+
+In an array, removing an element from the middle means shifting everything after it. A linked list avoids that. Each element remembers **who comes before it and who comes after it**, and nothing else. To remove someone from a chain of people holding hands, their two neighbours simply join hands.
+
+| | array | linked list |
+|--|--|--|
+| Go to the $i$-th element | $O(1)$ | $O(n)$ |
+| Remove an element you are already at | $O(n)$ | $O(1)$ |
+| Insert next to an element you are at | $O(n)$ | $O(1)$ |
+
+The words "already at" matter. *Finding* a position in a linked list is slow. Lists help only when something else tells you where to act.
+
+## The contest version: two arrays
+
+Textbooks build lists from nodes and pointers. In contests the elements are usually numbered $1$ to $n$ already, so two arrays are enough.
+
+```cpp filename="dll.hpp"
+// Doubly linked list over 1..n, with 0 and n+1 as end markers.
+struct LinkedList {
+    vector<int> prv, nxt;
+    LinkedList(int n) : prv(n + 2), nxt(n + 2) {
+        for (int i = 0; i <= n + 1; i++) { prv[i] = i - 1; nxt[i] = i + 1; }
+    }
+    void remove(int x) {                          // neighbours join hands
+        nxt[prv[x]] = nxt[x];
+        prv[nxt[x]] = prv[x];
+    }
+    void restore(int x) {                         // undo the most recent remove
+        nxt[prv[x]] = x;
+        prv[nxt[x]] = x;
+    }
+    void insert_after(int p, int x) {             // x is not currently in the list
+        prv[x] = p;  nxt[x] = nxt[p];
+        prv[nxt[p]] = x;  nxt[p] = x;
+    }
+};
+```
+
+The end markers 0 and $n+1$ are called **sentinels**. Every real element always has two neighbours, so there are no special cases for the first and last.
+
+Look at `restore`. A removed element still remembers its old neighbours, so undoing is as easy as removing, **as long as you undo in the opposite order**. Donald Knuth called this trick *dancing links*, and it is the engine behind fast backtracking for exact-cover puzzles such as Sudoku.
+
+## Trick: go backwards
+
+Linked lists are good at deleting and bad at searching. So if a problem asks you to *insert* elements and find their neighbours, try running time in reverse and *delete* them instead.
+
+**Example.** Numbers arrive one at a time. For each new number, find the smallest difference to any number that arrived before it.
+
+Going forwards you would need a balanced tree (`set`). Going backwards:
+
+1. Sort everything and link the elements in sorted order. At this moment, *all* numbers are present.
+2. Process arrivals from last to first. The closest values to the current number are its two neighbours in the list, because the list holds exactly the numbers that arrived earlier.
+3. Remove it and continue.
+
+```cpp filename="closest_before.hpp"
+// ans[i] = min |a[i] - a[j]| over j < i, for i >= 1; ans[0] = -1. O(n log n) for sorting, then O(n).
+vector<ll> closest_before(const vector<int>& a) {
+    int n = a.size();
+    vector<int> order(n), pos(n);
+    iota(order.begin(), order.end(), 0);
+    sort(order.begin(), order.end(), [&](int x, int y) { return a[x] < a[y]; });
+    for (int i = 0; i < n; i++) pos[order[i]] = i + 1;      // place in sorted order, 1-based
+    LinkedList list(n);
+    vector<ll> ans(n, -1);
+    for (int i = n - 1; i >= 1; i--) {
+        int p = pos[i], l = list.prv[p], r = list.nxt[p];
+        ll best = LLONG_MAX;
+        if (l >= 1) best = min(best, (ll)a[i] - a[order[l - 1]]);
+        if (r <= n) best = min(best, (ll)a[order[r - 1]] - a[i]);
+        ans[i] = best;
+        list.remove(p);
+    }
+    return ans;
+}
+```
+
+## `std::list`
+
+C++ has a ready-made version. Its useful property is that iterators stay valid when *other* elements are added or removed.
+
+```cpp
+list<int> l = {1, 2, 4};
+auto it = find(l.begin(), l.end(), 4);   // O(n): walking
+l.insert(it, 3);                         // 1 2 3 4, O(1)
+it = l.erase(it);                        // removes 4, returns the next position
+l.splice(l.end(), other);                // move a whole other list here, O(1)
+```
+
+In practice it is slow to walk through, because its nodes are scattered across memory and the processor cannot read ahead. Prefer the two-array version when you can.
+
+## Finding a cycle
+
+Start at some element and keep following `next`. If the path eventually loops, where does the loop begin and how long is it?
+
+You could mark visited elements, which needs $O(n)$ memory. Floyd's method needs none. Send out a **tortoise** that moves one step at a time and a **hare** that moves two. On a circular track the faster runner must lap the slower one, so if they meet, there is a cycle.
+
+To find its start, put the tortoise back at the beginning and move both one step at a time. They meet exactly at the start of the cycle.
+
+<Callout type="proof" title="Why the second meeting is at the start of the cycle">
+Let the tail before the cycle have $t$ steps and the cycle have length $c$. At the first meeting the tortoise has taken $s$ steps and the hare $2s$. They stand on the same element, so the difference $s$ is a multiple of $c$. Now move the tortoise to the beginning. After $t$ more steps, the tortoise is at the start of the cycle. The hare has taken $2s + t$ steps. Since $2s$ is a multiple of $c$, that is the same place as $t$ steps from the beginning: the start of the cycle.
+</Callout>
+
+```cpp filename="floyd.hpp"
+// Follow x -> nxt[x] from start. Returns {first element on the cycle, cycle length}. O(n) time, O(1) memory.
+pair<int, int> find_cycle(const vector<int>& nxt, int start) {
+    int slow = nxt[start], fast = nxt[nxt[start]];
+    while (slow != fast) { slow = nxt[slow]; fast = nxt[nxt[fast]]; }
+    slow = start;
+    while (slow != fast) { slow = nxt[slow]; fast = nxt[fast]; }
+    int len = 1;
+    for (int x = nxt[slow]; x != slow; x = nxt[x]) len++;
+    return {slow, len};
+}
+```
+
+The same algorithm appears inside [Pollard's rho](/math/number-theory/pollard-rho) factorisation, where the sequence is far too long to store.
+
+## Common mistakes
+
+1. **Removing the same element twice.** The second removal joins the wrong neighbours. Keep a `removed` flag if it can happen.
+2. **Restoring in the wrong order.** It must be last removed, first restored.
+3. **Using a list to get the $i$-th element.** That is $O(n)$ per access. If you need both positions and deletions, use an [ordered set](/ds/associative/policy-based) or a [treap](/ds/balanced-bst/implicit-treap).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Josephus Problem I", platform: "CSES", link: "https://cses.fi/problemset/task/2162", difficulty: "—", concepts: [], why: "Circular list: step, then remove.", tier: "warmup" },
+  { name: "Segments Removal", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/899/E", difficulty: "2000", concepts: ["data structures", "dsu"], why: "Remove blocks, and join neighbours when they match.", tier: "standard" },
+  { name: "Dancing Lessons", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/45/C", difficulty: "1900", concepts: ["data structures"], why: "List for the line of people, plus a heap to pick the next pair.", tier: "standard" },
+  { name: "Two Teams", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1154/E", difficulty: "1800", concepts: ["data structures", "implementation"], why: "Remove the strongest and their neighbours, skipping those already gone.", tier: "standard" },
+  { name: "Union of Doubly Linked Lists", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/847/A", difficulty: "1500", concepts: ["implementation"], why: "Join several lists end to end.", tier: "standard" },
+  { name: "Correct Bracket Sequence Editor", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/670/E", difficulty: "1700", concepts: ["data structures", "dsu"], why: "A bracket-sequence editor: move, and delete whole blocks.", tier: "advanced" },
+  { name: "Planets Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1160", difficulty: "—", concepts: [], why: "Distances along functional graphs, where cycles matter.", tier: "advanced" },
+  { name: "Berserk Monsters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1922/D", difficulty: "1900", concepts: ["brute force", "data structures"], why: "Removing elements changes only their neighbours, so recheck only those.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have finished the basics. Move on to [Associative Containers](/ds/associative) for looking things up by key, or to the [Fenwick tree](/ds/fenwick) for range sums with updates.
+
+**Further reading:** [cp-algorithms: Tortoise and Hare](https://cp-algorithms.com/others/tortoise_and_hare.html) · D. E. Knuth, *Dancing Links*, 2000 ([arXiv](https://arxiv.org/abs/cs/0011047))

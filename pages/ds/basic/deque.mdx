@@ -1,0 +1,160 @@
+---
+title: "Deque & Monotonic Queue"
+description: "Maximum of every sliding window in linear time, shortest block with a large enough sum, and how the same trick speeds up DP"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Deque & Monotonic Queue
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Stacks & Monotonic Stacks", href: "/ds/basic/stacks" }, { title: "Prefix Sums", href: "/ds/basic/prefix-difference" }]} />
+
+A **deque** (say "deck") is a line where you can join and leave at *both* ends. In C++:
+
+```cpp
+deque<int> d;
+d.push_back(1);  d.push_front(2);
+d.back();        d.front();
+d.pop_back();    d.pop_front();
+d[i];            // random access also works, O(1)
+```
+
+It is rarely interesting by itself. What makes it important is one technique: the **monotonic queue**.
+
+## Maximum of every window
+
+Given an array and a length $k$, report the maximum of each block of $k$ consecutive elements.
+
+Checking each window separately costs $O(nk)$. Let us find useless elements again, as we did with the [monotonic stack](/ds/basic/stacks).
+
+Picture a company where people are ranked by skill and everyone retires after exactly $k$ years. If someone joins who is both **younger and better** than you, you will never be the best again: you retire first, and until then they outrank you. You might as well leave today.
+
+So keep a line of "people who could still be the best one day":
+
+1. **New element arrives:** remove everyone at the back who is no better than it. Then add it at the back.
+2. **Window moves:** if the front has fallen out of the window, remove it.
+3. **The maximum is at the front**, because the line is always in decreasing order.
+
+Trace with $k = 3$ on `[4, 2, 5, 1, 3, 2]` (values shown, indices stored):
+
+| $i$ | value | line afterwards | window max |
+|--|--|--|--|
+| 0 | 4 | 4 | |
+| 1 | 2 | 4 2 | |
+| 2 | 5 | 5 | 5 |
+| 3 | 1 | 5 1 | 5 |
+| 4 | 3 | 5 3 | 5 |
+| 5 | 2 | 3 2 | 3 |
+
+At $i = 5$ the 5 (index 2) leaves because the window now covers indices 3 to 5.
+
+```cpp filename="window_max.hpp"
+// Maximum of every window of length k. O(n).
+vector<int> window_max(const vector<int>& a, int k) {
+    deque<int> d;                                 // indices; values strictly decreasing
+    vector<int> ans;
+    for (int i = 0; i < (int)a.size(); i++) {
+        while (!d.empty() && a[d.back()] <= a[i]) d.pop_back();
+        d.push_back(i);
+        if (d.front() <= i - k) d.pop_front();    // fell out of the window
+        if (i >= k - 1) ans.push_back(a[d.front()]);
+    }
+    return ans;
+}
+```
+
+Every index enters once and leaves once, so the total work is $O(n)$, whatever $k$ is. For the minimum, change `<=` to `>=`.
+
+## Speeding up a DP
+
+You stand on stone 0 and want to reach stone $n-1$. Each jump moves 1 to $k$ stones forward, and landing on stone $i$ costs $c_i$. Minimise the total cost.
+
+$$dp[i] = c_i + \min_{i-k \le j \lt i} dp[j]$$
+
+Read the minimum again: it is a **sliding-window minimum over the `dp` array itself**. So we keep a monotonic queue of `dp` values as we compute them, and $O(nk)$ becomes $O(n)$.
+
+```cpp filename="jump_dp.hpp"
+// Cheapest way from stone 0 to stone n-1 with jumps of 1..k. O(n).
+ll min_jump_cost(const vector<int>& c, int k) {
+    int n = c.size();
+    vector<ll> dp(n);
+    deque<int> d;                                 // indices; dp values increasing
+    dp[0] = c[0];
+    d.push_back(0);
+    for (int i = 1; i < n; i++) {
+        if (d.front() < i - k) d.pop_front();     // too far away to jump from
+        dp[i] = c[i] + dp[d.front()];
+        while (!d.empty() && dp[d.back()] >= dp[i]) d.pop_back();
+        d.push_back(i);
+    }
+    return dp[n - 1];
+}
+```
+
+Whenever a DP takes the best of "the last $k$ states", this applies. If the transition has the form $dp[j] + f(j) + g(i)$, put $dp[j] + f(j)$ in the queue and add $g(i)$ outside.
+
+## Shortest block with sum at least K
+
+Negative numbers are allowed, so a plain sliding window fails. Use prefix sums: find $i \lt j$ with $P[j] - P[i] \ge K$ and $j - i$ as small as possible.
+
+Walk $j$ from left to right and keep candidate starting points $i$. Two observations remove almost all of them:
+
+- If $P[i'] \ge P[i]$ with $i' \lt i$, then $i'$ is useless: $i$ gives a larger sum **and** a shorter block. So the kept prefix values are increasing.
+- Once $i$ has been matched with some $j$, any later $j$ only gives a longer block for the same $i$. So remove it for good.
+
+```cpp filename="shortest_block.hpp"
+// Length of the shortest contiguous block with sum >= K (K >= 1), or -1. Any signs. O(n).
+int shortest_block(const vector<int>& a, ll K) {
+    int n = a.size(), best = INT_MAX;
+    vector<ll> P(n + 1);
+    for (int i = 0; i < n; i++) P[i + 1] = P[i] + a[i];
+    deque<int> d;
+    for (int j = 0; j <= n; j++) {
+        while (!d.empty() && P[j] - P[d.front()] >= K) { best = min(best, j - d.front()); d.pop_front(); }
+        while (!d.empty() && P[d.back()] >= P[j]) d.pop_back();
+        d.push_back(j);
+    }
+    return best == INT_MAX ? -1 : best;
+}
+```
+
+## Monotonic queue or something else?
+
+| Situation | Tool |
+|--|--|
+| Windows whose two ends only move right | monotonic queue, $O(n)$ |
+| Arbitrary ranges, fixed array | [sparse table](/ds/sparse/sparse-table), $O(1)$ per query |
+| Arbitrary ranges, changing array | [segment tree](/ds/segment-tree/basic), $O(\log n)$ |
+| You cannot see the trick during a contest | `multiset`: insert the new element, erase the old one, $O(n \log k)$ |
+
+The last row is a good fallback. It is slower but hard to get wrong.
+
+## Common mistakes
+
+1. **Storing values instead of indices.** You can no longer tell when the front has expired.
+2. **`d.front() <= i - k` against `d.front() < i - k`.** The first is for "window of length $k$ ending at $i$", the second for "the $k$ positions before $i$". Try it on a tiny example.
+3. **Erasing from a `multiset` by value.** `ms.erase(x)` removes *every* copy. Use `ms.erase(ms.find(x))`.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Sliding Window Minimum", platform: "CSES", link: "https://cses.fi/problemset/task/3221", difficulty: "—", concepts: [], why: "The technique on its own.", tier: "warmup" },
+  { name: "Maximum Subarray Sum II", platform: "CSES", link: "https://cses.fi/problemset/task/1644", difficulty: "—", concepts: [], why: "Window minimum over prefix sums; block length is between $a$ and $b$.", tier: "warmup" },
+  { name: "Watching Fireworks is Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/372/C", difficulty: "2100", concepts: ["data structures", "dp"], why: "DP with a distance limit; only the number of steps matters.", tier: "standard" },
+  { name: "Cashback", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/940/E", difficulty: "2000", concepts: ["data structures", "dp"], why: "Choose block length cleverly, then take window minimums.", tier: "standard" },
+  { name: "Pictures with Kittens (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1077/F2", difficulty: "2100", concepts: ["data structures", "dp"], why: "DP over \"how many chosen\", with one monotonic queue per layer.", tier: "standard" },
+  { name: "Balanced Playlist", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1237/D", difficulty: "2000", concepts: ["binary search", "data structures"], why: "Doubled array and a moving window maximum.", tier: "advanced" },
+  { name: "Sliding Window Cost", platform: "CSES", link: "https://cses.fi/problemset/task/1077", difficulty: "—", concepts: [], why: "A harder window question: median plus sums.", tier: "advanced" },
+  { name: "Strip", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/487/B", difficulty: "2000", concepts: ["binary search", "data structures"], why: "A DP needing two monotonic queues and a third minimum.", tier: "advanced" },
+  { name: "Deque Operate All Composite", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/deque_operate_all_composite", difficulty: "—", concepts: [], why: "The two-stack idea extended to both ends.", tier: "killer" }
+]} />
+## Where to go next
+
+Finish the section with [Linked Lists](/ds/basic/linked-lists), or go straight to [sparse tables](/ds/sparse/sparse-table) for ranges that do not slide.
+
+**Further reading:** [cp-algorithms: Minimum Stack / Queue](https://cp-algorithms.com/data_structures/stack_queue_modification.html) · [USACO Guide: Sliding Window](https://usaco.guide/gold/sliding-window)

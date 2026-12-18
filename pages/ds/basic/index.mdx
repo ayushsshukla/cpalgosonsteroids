@@ -1,0 +1,39 @@
+---
+title: "Basic Data Structures"
+description: "The six building blocks every other data structure is made from, in the order you should learn them"
+---
+
+
+# Basic Data Structures
+
+A **data structure** is a way of arranging data so that the questions you care about become cheap to answer. The same numbers can be slow or fast to work with depending on how you store them.
+
+This section covers the simplest ones. They are short, they appear in almost every contest, and everything later in the handbook is built on top of them.
+
+## Read in this order
+
+| Step | Page | The question it answers |
+|--|--|--|
+| 1 | [Arrays & Vectors](/ds/basic/arrays) | How do I store a list and walk through it without wasting work? |
+| 2 | [Prefix Sums & Difference Arrays](/ds/basic/prefix-difference) | What is the sum between positions $l$ and $r$? How do I add to a whole range at once? |
+| 3 | [Stacks](/ds/basic/stacks) | What is the *most recent* thing I have not dealt with yet? |
+| 4 | [Queues](/ds/basic/queues) | What is the *oldest* thing I have not dealt with yet? |
+| 5 | [Deque & Monotonic Queue](/ds/basic/deque) | What is the maximum of a window that slides along the array? |
+| 6 | [Linked Lists](/ds/basic/linked-lists) | How do I delete from the middle without shifting everything? |
+
+## How to choose
+
+Start from the operations the problem asks for, not from the structure you happen to know.
+
+| You need to… | Use | Cost |
+|--|--|--|
+| Read or write position $i$ | array | $O(1)$ |
+| Sum a range, array never changes | prefix sums | $O(1)$ per query |
+| Add to many ranges, read the array once at the end | difference array | $O(1)$ per update |
+| Find the nearest smaller or larger element | monotonic stack | $O(n)$ in total |
+| Explore a graph level by level | queue | $O(1)$ per push or pop |
+| Minimum or maximum of every window of length $k$ | monotonic deque | $O(n)$ in total |
+| Remove known elements from the middle of a sequence | linked list | $O(1)$ each |
+| Mix range sums **and** updates | [Fenwick tree](/ds/fenwick/classic-bit) | $O(\log n)$ |
+
+The last row is where the basic structures stop being enough. When you reach it, move on to the [Fenwick tree](/ds/fenwick) section.

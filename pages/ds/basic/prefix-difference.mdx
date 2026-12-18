@@ -1,0 +1,166 @@
+---
+title: "Prefix Sums & Difference Arrays"
+description: "Answer any range-sum question instantly, update whole ranges instantly, and see why the two techniques are exact opposites"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Prefix Sums & Difference Arrays
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
+
+You are given an array of $n$ numbers and $q$ questions: "what is the sum from position $l$ to position $r$?" Adding the numbers up each time costs up to $n$ steps, so $q$ questions cost $q \cdot n$. With both at $2 \cdot 10^5$ that is $4 \cdot 10^{10}$ steps, which is far too slow.
+
+The wasted work is easy to spot. The sums of positions 1–1000 and 1–1001 share a thousand additions, and we do them twice.
+
+## Prefix sums
+
+Think of the distance markers on a road. To find the distance between two towns you do not measure the road again. You subtract one marker from the other.
+
+Let $P[i]$ be the sum of the **first $i$ elements**, with $P[0] = 0$.
+
+| $i$ | 0 | 1 | 2 | 3 | 4 | 5 |
+|--|--|--|--|--|--|--|
+| $a[i]$ (0-indexed) | 3 | 1 | 4 | 1 | 5 | |
+| $P[i]$ | 0 | 3 | 4 | 8 | 9 | 14 |
+
+The sum of positions 1 to 3 (values 1, 4, 1) is "the first 4 elements" minus "the first 1 element": $P[4] - P[1] = 9 - 3 = 6$.
+
+$$a[l] + a[l+1] + \cdots + a[r] = P[r+1] - P[l]$$
+
+```cpp filename="prefix.hpp"
+// Range sums on an array that never changes. Build O(n), query O(1).
+struct PrefixSum {
+    vector<ll> P;                                  // P[i] = sum of the first i elements
+    PrefixSum(const vector<int>& a) : P(a.size() + 1) {
+        for (int i = 0; i < (int)a.size(); i++) P[i + 1] = P[i] + a[i];
+    }
+    ll sum(int l, int r) const { return P[r + 1] - P[l]; }   // inclusive, 0-indexed
+};
+```
+
+The extra $P[0] = 0$ is what lets $l = 0$ work without a special case.
+
+## Counting blocks with a given sum
+
+How many contiguous blocks have sum exactly $K$? Negative numbers are allowed, so a sliding window will not work.
+
+A block from $l$ to $r$ has sum $P[r+1] - P[l]$. So we are counting pairs of prefix values that differ by $K$. Walk through the prefix values, and at each one ask how many earlier values were equal to `current - K`.
+
+```cpp filename="count_sum.hpp"
+// Number of contiguous blocks with sum exactly K (any signs). O(n log n).
+ll blocks_with_sum(const vector<int>& a, ll K) {
+    map<ll, ll> seen;
+    seen[0] = 1;                       // the empty prefix
+    ll cur = 0, count = 0;
+    for (int x : a) {
+        cur += x;
+        auto it = seen.find(cur - K);
+        if (it != seen.end()) count += it->second;
+        seen[cur]++;
+    }
+    return count;
+}
+```
+
+The same idea counts blocks whose sum is **divisible by $m$**: two prefixes work exactly when they leave the same remainder, so store remainders instead of sums. Make the remainder non-negative first, with `((cur % m) + m) % m`.
+
+## Two dimensions
+
+For a grid, let $P[i][j]$ be the sum of the rectangle made of the first $i$ rows and first $j$ columns.
+
+To get an arbitrary rectangle, take the large corner rectangle, cut off the strip above, and cut off the strip to the left. The top-left corner has now been removed twice, so add it back once.
+
+```cpp filename="prefix2d.hpp"
+// Rectangle sums on a fixed grid. Build O(nm), query O(1).
+struct PrefixSum2D {
+    vector<vector<ll>> P;
+    PrefixSum2D(const vector<vector<int>>& a) {
+        int n = a.size(), m = a[0].size();
+        P.assign(n + 1, vector<ll>(m + 1));
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < m; j++)
+                P[i + 1][j + 1] = a[i][j] + P[i][j + 1] + P[i + 1][j] - P[i][j];
+    }
+    // rows r1..r2, columns c1..c2, all inclusive and 0-indexed
+    ll sum(int r1, int c1, int r2, int c2) const {
+        return P[r2 + 1][c2 + 1] - P[r1][c2 + 1] - P[r2 + 1][c1] + P[r1][c1];
+    }
+};
+```
+
+## Difference arrays
+
+Now flip the problem. You get $q$ instructions "add $v$ to every position from $l$ to $r$", and only after all of them do you need the final array.
+
+Instead of touching every position, write down only where things **change**. At $l$ the running amount goes up by $v$. Just after $r$ it comes back down. A single left-to-right pass then rebuilds the array.
+
+Example with 6 positions: add 5 to positions 1–3, then add 2 to positions 2–5.
+
+| position | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|--|--|--|--|--|--|--|--|
+| change $D$ | 0 | +5 | +2 | 0 | −5 | 0 | −2 |
+| running total | 0 | 5 | 7 | 7 | 2 | 2 | |
+
+```cpp filename="difference.hpp"
+// Many range additions, then read the array once. Update O(1), finish O(n).
+struct RangeAdder {
+    vector<ll> D;
+    RangeAdder(int n) : D(n + 1) {}
+    void add(int l, int r, ll v) { D[l] += v; D[r + 1] -= v; }   // inclusive, 0-indexed
+    vector<ll> finish() const {
+        vector<ll> a(D.size() - 1);
+        ll run = 0;
+        for (int i = 0; i < (int)a.size(); i++) a[i] = run += D[i];
+        return a;
+    }
+};
+```
+
+<Callout type="info" title="The two techniques undo each other">
+Prefix sums turn *changes* into *values*. Differences turn *values* into *changes*. Taking the prefix sums of a difference array gives back the original array, which is exactly what `finish()` does.
+</Callout>
+
+## Which one do I need?
+
+| Situation | Tool |
+|--|--|
+| Array fixed, many range sums | prefix sums |
+| Many range additions, read at the end | difference array |
+| Additions and sums mixed together | [Fenwick tree](/ds/fenwick/range-range) or [lazy segment tree](/ds/segment-tree/lazy-propagation) |
+| Range *minimum*, array fixed | [sparse table](/ds/sparse/sparse-table) |
+
+Why not prefix minimums for the last row? Because you can subtract a sum but you cannot "subtract" a minimum. Knowing the minimum of the first 10 and of the first 3 says nothing certain about positions 4–10. Prefix techniques need an operation that can be undone: sums, XOR, counts.
+
+## Common mistakes
+
+1. **`int` prefix sums.** Use `long long`.
+2. **Off by one.** Pick one convention ("$P[i]$ = first $i$ elements") and never mix it with another.
+3. **`D` too short.** `add(l, n-1, v)` writes to `D[n]`, so `D` needs $n + 1$ slots.
+4. **Forgetting `seen[0] = 1`** in the counting trick. You then miss every block that starts at position 0.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Static Range Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1646", difficulty: "—", concepts: [], why: "The technique with nothing added.", tier: "warmup" },
+  { name: "Range Xor Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1650", difficulty: "—", concepts: [], why: "Same idea. XOR undoes itself, so it works in place of minus.", tier: "warmup" },
+  { name: "Forest Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1652", difficulty: "—", concepts: [], why: "Two-dimensional prefix sums.", tier: "warmup" },
+  { name: "Subarray Sums II", platform: "CSES", link: "https://cses.fi/problemset/task/1661", difficulty: "—", concepts: [], why: "Count blocks with a given sum when negatives are allowed.", tier: "standard" },
+  { name: "Subarray Divisibility", platform: "CSES", link: "https://cses.fi/problemset/task/1662", difficulty: "—", concepts: [], why: "Match equal remainders.", tier: "standard" },
+  { name: "Karen and Coffee", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/816/B", difficulty: "1400", concepts: ["binary search", "data structures"], why: "Differences to build coverage, then prefix sums to answer. Uses both halves of this page.", tier: "standard" },
+  { name: "Greg and Array", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/295/A", difficulty: "1400", concepts: ["data structures", "implementation"], why: "Differences applied twice: operations on operations.", tier: "standard" },
+  { name: "Number of Ways", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/466/C", difficulty: "1700", concepts: ["binary search", "brute force"], why: "Split the array into three parts of equal sum.", tier: "standard" },
+  { name: "Good Subarrays", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1398/C", difficulty: "1600", concepts: ["data structures", "dp"], why: "A neat change of variable turns it into \"count blocks with sum 0\".", tier: "advanced" },
+  { name: "Star sky", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/835/C", difficulty: "1600", concepts: ["dp", "implementation"], why: "One 2D prefix table per brightness level.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Stacks](/ds/basic/stacks) come next in this section. If you want updates and sums together, jump to the [Fenwick tree](/ds/fenwick/classic-bit).
+
+**Further reading:** [USACO Guide: Prefix Sums](https://usaco.guide/silver/prefix-sums)

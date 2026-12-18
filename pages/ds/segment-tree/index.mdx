@@ -1,136 +1,38 @@
 ---
-title: Segment Tree Empire
-description: Complete guide to segment tree variants — from basics to beats and persistence
+title: "Segment Tree"
+description: "One structure for almost every \"query a range, change a range\" problem, and the variants worth knowing"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
-# Segment Tree Empire
+# Segment Tree
 
-The segment tree is the most powerful general-purpose data structure in competitive programming.
-Master every variant.
+A segment tree answers questions about ranges of an array that keeps changing. It handles sums, minimums, gcds, "longest run of ones", and nearly anything else that can be computed by **combining the answers of two halves**. Each operation takes $O(\log n)$.
 
-<TopicGrid>
-  <TopicCard
-    title="Basic Segment Tree"
-    href="/ds/segment-tree/basic"
-    description="Recursive and iterative implementations. Point update, range query."
-    difficulty="medium"
-    time="3h"
-    tags={["range sum", "range min/max", "point update"]}
-  />
-  <TopicCard
-    title="Lazy Propagation"
-    href="/ds/segment-tree/lazy-propagation"
-    description="Range updates in O(log n). Range add, range assign, mixed updates."
-    difficulty="medium"
-    time="3h"
-    tags={["range update", "lazy", "push down"]}
-  />
-  <TopicCard
-    title="Segment Tree Beats"
-    href="/ds/segment-tree/segment-tree-beats"
-    description="Range chmin/chmax with range sum queries. Ji driver segmentation."
-    difficulty="expert"
-    time="5h"
-    tags={["beats", "chmin", "chmax", "Ji driver"]}
-  />
-  <TopicCard
-    title="Merge Sort Tree"
-    href="/ds/segment-tree/merge-sort-tree"
-    description="Segment tree where each node stores a sorted array. Kth smallest queries."
-    difficulty="hard"
-    time="3h"
-    tags={["merge sort", "kth", "offline"]}
-  />
-  <TopicCard
-    title="Persistent Segment Tree"
-    href="/ds/segment-tree/persistent"
-    description="Version-based segment tree. Query historical versions. Kth number on range."
-    difficulty="hard"
-    time="4h"
-    tags={["persistent", "versions", "kth"]}
-  />
-  <TopicCard
-    title="Dynamic Segment Tree"
-    href="/ds/segment-tree/dynamic"
-    description="Sparse coordinate-free segment tree. For huge ranges with few updates."
-    difficulty="hard"
-    time="3h"
-    tags={["dynamic", "sparse", "huge range"]}
-  />
-  <TopicCard
-    title="Li Chao Tree"
-    href="/ds/segment-tree/lichao-tree"
-    description="Segment tree for line / convex hull trick queries. Static and dynamic."
-    difficulty="hard"
-    time="3h"
-    tags={["CHT", "lines", "DP optimization"]}
-  />
-  <TopicCard
-    title="Segment Tree on Trees"
-    href="/ds/segment-tree/seg-on-tree"
-    description="Combine segment tree with HLD for path queries on trees."
-    difficulty="hard"
-    time="2h"
-    tags={["HLD", "path queries", "tree"]}
-  />
-  <TopicCard
-    title="2D Segment Tree"
-    href="/ds/segment-tree/2d-segtree"
-    description="Segment tree of segment trees for 2D range queries."
-    difficulty="expert"
-    time="4h"
-    tags={["2D", "range", "offline"]}
-  />
-  <TopicCard
-    title="Wavelet Tree"
-    href="/ds/segment-tree/wavelet-tree"
-    description="Quantile queries, kth element in range, count smaller/larger."
-    difficulty="expert"
-    time="5h"
-    tags={["wavelet", "kth", "quantile"]}
-  />
-  <TopicCard
-    title="Segment Tree of Vectors"
-    href="/ds/segment-tree/seg-of-vectors"
-    description="Nodes store vectors for offline fractional cascading."
-    difficulty="expert"
-    time="4h"
-    tags={["vectors", "offline", "fractional cascading"]}
-  />
-  <TopicCard
-    title="Applications & Patterns"
-    href="/ds/segment-tree/applications"
-    description="Common segment tree problem patterns and tricks."
-    tags={["patterns", "contest", "tricks"]}
-  />
-</TopicGrid>
+If you learn only one advanced data structure, make it this one.
 
----
+## The core
 
-## Segment Tree Taxonomy
+1. [Basic Segment Tree](/ds/segment-tree/basic): change one element, query a range.
+2. [Lazy Propagation](/ds/segment-tree/lazy-propagation): change a whole range at once.
+3. [Applications & Patterns](/ds/segment-tree/applications): what to store in a node, searching inside the tree, sweeping.
 
-```
-Segment Tree
-├── Basic (range query + point update)
-│   ├── Recursive
-│   └── Iterative (bottom-up)
-├── With Lazy Propagation (range update)
-│   ├── Range add
-│   ├── Range assign
-│   └── Multiple operations (compose)
-├── Advanced Variants
-│   ├── Segment Tree Beats (Ji driver)
-│   ├── Merge Sort Tree
-│   ├── Segment Tree of Vectors
-│   └── Li Chao Tree
-├── Persistent Segment Tree
-│   └── Persistent Wavelet Tree
-├── Dynamic Segment Tree (sparse)
-├── 2D Segment Tree
-└── Combining with other structures
-    ├── HLD + Seg Tree (path queries)
-    ├── Seg Tree + Hashing
-    └── Seg Tree + BIT (fractal cascading)
-```
+After these three you can solve most segment tree problems you will meet.
+
+## The variants
+
+| Page | Use it when |
+|--|--|
+| [Dynamic Segment Tree](/ds/segment-tree/dynamic) | positions go up to $10^9$ and you cannot compress them |
+| [Merge Sort Tree](/ds/segment-tree/merge-sort-tree) | you ask "how many values in this range are at most $x$?" |
+| [Li Chao Tree](/ds/segment-tree/lichao-tree) | you insert lines and ask for the lowest one at $x$ |
+| [Segment Tree Beats](/ds/segment-tree/segment-tree-beats) | updates look like $a_i = \min(a_i, x)$ |
+| [2D Segment Tree](/ds/segment-tree/2d-segtree) | ranges are rectangles and the operation is not a sum |
+| [Persistent Segment Tree](/ds/persistence/persistent-segment-tree) | you ask about older versions |
+| [Wavelet Tree](/ds/strings/wavelet-strings) | $k$-th smallest in a range, array fixed |
+| [Heavy-Light Decomposition](/ds/graph-structures/hld) | the "range" is a path in a tree |
+
+## Do you need one?
+
+- Array never changes and you want min, max or gcd: a [sparse table](/ds/sparse/sparse-table) is simpler.
+- Only sums: a [Fenwick tree](/ds/fenwick/classic-bit) is shorter and faster.
+- Two halves cannot be combined (such as counting distinct values): see [sqrt decomposition](/ds/sqrt).

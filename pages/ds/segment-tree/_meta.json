@@ -2,14 +2,22 @@
   "index": "Overview",
   "basic": "Basic Segment Tree",
   "lazy-propagation": "Lazy Propagation",
-  "segment-tree-beats": "Segment Tree Beats",
-  "merge-sort-tree": "Merge Sort Tree",
-  "persistent": "Persistent Segment Tree",
+  "applications": "Applications & Patterns",
   "dynamic": "Dynamic Segment Tree",
+  "merge-sort-tree": "Merge Sort Tree",
   "lichao-tree": "Li Chao Tree",
-  "seg-on-tree": "Segment Tree on Trees (HLD)",
+  "segment-tree-beats": "Segment Tree Beats",
   "2d-segtree": "2D Segment Tree",
-  "seg-of-vectors": "Segment Tree of Vectors",
-  "wavelet-tree": "Wavelet Tree",
-  "applications": "Applications & Patterns"
+  "persistent": {
+    "title": "Persistent Segment Tree →",
+    "href": "/ds/persistence/persistent-segment-tree"
+  },
+  "wavelet-tree": {
+    "title": "Wavelet Tree →",
+    "href": "/ds/strings/wavelet-strings"
+  },
+  "seg-on-tree": {
+    "title": "Segment Tree on Trees (HLD) →",
+    "href": "/ds/graph-structures/hld"
+  }
 }

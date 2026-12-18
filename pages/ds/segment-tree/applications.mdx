@@ -1,0 +1,163 @@
+---
+title: "Applications & Patterns"
+description: "Decide what a node should store, search inside the tree, and sweep one dimension away. With worked examples for each"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Applications & Patterns
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }, { title: "Lazy Propagation", href: "/ds/segment-tree/lazy-propagation" }]} />
+
+The code of a segment tree hardly ever changes. The thinking is in one question: **what must two halves tell me so that I can answer for the whole?**
+
+## Pattern 1: store more than the answer
+
+**Example.** Largest sum of a contiguous block inside $[l, r]$, with updates.
+
+Suppose each half reports only its own best block. That is not enough: the best block of the whole may **cross the middle**. A crossing block is the end of the left half plus the beginning of the right half. So each half must also report its best *suffix* and best *prefix*.
+
+Now those must be computed too. The best prefix of the whole is either the best prefix of the left half, or the entire left half plus the best prefix of the right half. That requires the total sum. Nothing further is needed, so the list is complete: **sum, best prefix, best suffix, best block**.
+
+```cpp filename="best_block.hpp"
+// Node for "largest sum of a contiguous block" (the empty block counts as 0).
+struct Best {
+    ll sum = 0, pre = 0, suf = 0, best = 0;
+    static Best leaf(ll x) { return {x, max(x, 0LL), max(x, 0LL), max(x, 0LL)}; }
+    static Best join(const Best& a, const Best& b) {
+        return {a.sum + b.sum,
+                max(a.pre, a.sum + b.pre),
+                max(b.suf, b.sum + a.suf),
+                max({a.best, b.best, a.suf + b.pre})};
+    }
+};
+```
+
+Use this recipe: write down what you want, check what the crossing case needs, add it, and repeat until nothing new appears.
+
+| Question | What a node stores |
+|--|--|
+| Longest run of equal elements | length, first and last element, run at each end, best run |
+| Is this bracket string balanced? | unmatched closing, unmatched opening |
+| Hash of a substring | hash, length |
+| Number of minimums | minimum, how often it occurs |
+| Fibonacci-like recurrences | a small matrix |
+
+## Pattern 2: search inside the tree
+
+**Example.** Find the first position at or after $l$ whose value is at least $x$.
+
+A binary search around `query` costs $O(\log^2 n)$. But the tree *is* a binary search. Store the maximum in every node. If a block's maximum is below $x$, skip the entire block. Otherwise look in the left child first, then in the right.
+
+```cpp filename="first_at_least.hpp"
+// First index i >= l with a[i] >= x, or -1. st is a SegTree that stores maximums. O(log n).
+template <class Tree>
+int first_at_least(const Tree& st, int l, ll x, int v, int lo, int hi) {
+    if (hi < l || st.t[v] < x) return -1;         // too far left, or nothing large enough
+    if (lo == hi) return lo;
+    int mid = (lo + hi) / 2;
+    int res = first_at_least(st, l, x, 2 * v, lo, mid);
+    if (res != -1) return res;
+    return first_at_least(st, l, x, 2 * v + 1, mid + 1, hi);
+}
+template <class Tree>
+int first_at_least(const Tree& st, int l, ll x) { return first_at_least(st, l, x, 1, 0, st.n - 1); }
+```
+
+The same walk finds the $k$-th one in a tree of counts, or the point where a prefix sum passes a limit.
+
+## Pattern 3: the tree over values
+
+As with a [Fenwick tree](/ds/fenwick/bit-applications), positions may stand for **values**. A DP like
+
+$$dp_i = 1 + \max_{\,a_i - d \,\le\, a_j \,\le\, a_i + d} dp_j$$
+
+becomes a range maximum over values, followed by a point update. Whenever a transition takes the best over an *interval of some quantity*, index a segment tree by that quantity.
+
+## Pattern 4: sweep one dimension
+
+**Example.** Find the total area covered by $n$ rectangles, where overlaps count once.
+
+Move a vertical line from left to right. It only matters *where the line is covered*. When the line meets the left edge of a rectangle, its $y$-range is covered one more time; at the right edge, one time fewer. Between two events, the area grows by (covered length) × (distance moved).
+
+So we need: add $\pm 1$ to a range, and the total length with count above 0. A small trick avoids lazy propagation: each removal undoes an earlier addition of *exactly the same range*. So the notes never have to be pushed down.
+
+```cpp filename="union_area.hpp"
+struct Rect { ll x1, y1, x2, y2; };               // x1 < x2 and y1 < y2
+
+// Area covered by at least one rectangle. O(n log n).
+ll union_area(const vector<Rect>& rs) {
+    if (rs.empty()) return 0;
+    vector<ll> ys;
+    vector<array<ll, 4>> events;                  // {x, +1 or -1, y1, y2}
+    for (auto& r : rs) {
+        ys.push_back(r.y1); ys.push_back(r.y2);
+        events.push_back({r.x1, +1, r.y1, r.y2});
+        events.push_back({r.x2, -1, r.y1, r.y2});
+    }
+    sort(ys.begin(), ys.end());
+    ys.erase(unique(ys.begin(), ys.end()), ys.end());
+    sort(events.begin(), events.end());
+    int m = ys.size() - 1;                        // strip i is [ys[i], ys[i+1]]
+    vector<int> times(4 * m);
+    vector<ll> covered(4 * m);
+    auto change = [&](auto&& self, int v, int lo, int hi, int l, int r, int d) -> void {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r) times[v] += d;
+        else {
+            int mid = (lo + hi) / 2;
+            self(self, 2 * v, lo, mid, l, r, d);
+            self(self, 2 * v + 1, mid + 1, hi, l, r, d);
+        }
+        if (times[v] > 0) covered[v] = ys[hi + 1] - ys[lo];
+        else covered[v] = lo == hi ? 0 : covered[2 * v] + covered[2 * v + 1];
+    };
+    ll area = 0, last = events[0][0];
+    for (auto [x, d, y1, y2] : events) {
+        area += covered[1] * (x - last);
+        last = x;
+        int l = lower_bound(ys.begin(), ys.end(), y1) - ys.begin();
+        int r = lower_bound(ys.begin(), ys.end(), y2) - ys.begin() - 1;
+        change(change, 1, 0, m - 1, l, r, d);
+    }
+    return area;
+}
+```
+
+A related classic: **for every right end $r$, maintain an answer for all left ends $l$ at once**. When $r$ moves by one, a range of $l$ changes. This solves "how many blocks have max − min = length − 1?" and many more.
+
+## Pattern 5: trees
+
+Number the nodes of a rooted tree in DFS order. A subtree becomes a contiguous range, so subtree updates and queries are ordinary range operations. Paths need [heavy-light decomposition](/ds/graph-structures/hld).
+
+## Pattern 6: each element changes only a few times
+
+"Replace every element in a range by its square root, and ask for sums." No note can express that. But a number up to $10^{12}$ becomes 1 after at most 6 square roots. So walk down to the leaves, and skip blocks in which every element is already at most 1. The total number of leaf visits is at most $6n$.
+
+Look for this whenever an operation **shrinks** values: modulo, division, square root, number of divisors.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Hotel Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1143", difficulty: "—", concepts: [], why: "Pattern 2, then a point update.", tier: "warmup" },
+  { name: "Subarray Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1190", difficulty: "—", concepts: [], why: "Pattern 1, exactly as above.", tier: "warmup" },
+  { name: "Prefix Sum Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2166", difficulty: "—", concepts: [], why: "Best prefix within a range.", tier: "standard" },
+  { name: "Pizzeria Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2206", difficulty: "—", concepts: [], why: "Split |a \u2212 b| into two trees.", tier: "standard" },
+  { name: "Area of Rectangles", platform: "CSES", link: "https://cses.fi/problemset/task/1741", difficulty: "—", concepts: [], why: "Pattern 4, exactly as above.", tier: "standard" },
+  { name: "SUM and REPLACE", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/920/F", difficulty: "2000", concepts: ["brute force", "data structures"], why: "Pattern 6 with the number of divisors.", tier: "standard" },
+  { name: "New Year Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/620/E", difficulty: "2100", concepts: ["bitmasks", "data structures"], why: "Pattern 5 with 64 colours as bits.", tier: "standard" },
+  { name: "Ant colony", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/474/F", difficulty: "2100", concepts: ["data structures", "math"], why: "Minimum, gcd, and a count.", tier: "standard" },
+  { name: "Pudding Monsters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/526/F", difficulty: "3000", concepts: ["data structures", "divide and conquer"], why: "For every right end, all left ends at once.", tier: "advanced" },
+  { name: "Tree Generator\u2122", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1149/C", difficulty: "2700", concepts: ["data structures", "implementation"], why: "Tree diameter from a bracket string.", tier: "advanced" },
+  { name: "Good Subsegments", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/997/E", difficulty: "3000", concepts: ["data structures"], why: "Range updates with \"remember how often the minimum was seen\".", tier: "killer" }
+]} />
+## Where to go next
+
+Choose a variant from the [overview](/ds/segment-tree). [Dynamic Segment Tree](/ds/segment-tree/dynamic) is a natural next step.
+
+**Further reading:** [cp-algorithms: Segment Tree, advanced versions](https://cp-algorithms.com/data_structures/segment_tree.html) · [USACO Guide: More Applications of Segment Tree](https://usaco.guide/plat/segtree-ext)

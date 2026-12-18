@@ -1,0 +1,141 @@
+---
+title: "Dynamic Segment Tree"
+description: "A segment tree over a billion positions that creates nodes only when they are needed, and how to merge two of them"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Dynamic Segment Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }]} />
+
+Positions may go up to $10^9$. An array of $4 \cdot 10^9$ nodes will not fit. Usually you [compress the coordinates](/ds/foundations/coordinate-compression) first. But that requires all positions in advance, and sometimes they depend on previous answers.
+
+## Build only what you touch
+
+With $10^5$ updates, almost the entire tree is empty. An empty block needs no node, since its sum is simply 0.
+
+So start with nothing. When an update walks down to position $i$, create the nodes on its path if they are missing. Each update creates at most $\log_2 10^9 \approx 30$ nodes. Children can no longer be found at `2v` and `2v + 1`, so each node stores where its children are. Index 0 means "does not exist".
+
+```cpp filename="dynamic_segtree.hpp"
+// Point add, range sum over positions 0..size-1, with nodes created on demand. O(log size).
+struct DynamicSegTree {
+    struct Node { ll sum = 0; int l = 0, r = 0; };
+    ll size;
+    vector<Node> t{Node{}, Node{}};               // node 0: "missing", node 1: the root
+    DynamicSegTree(ll size) : size(size) {}
+
+    void add(ll i, ll x) {
+        int v = 1;
+        ll lo = 0, hi = size - 1;
+        t[v].sum += x;
+        while (lo < hi) {
+            ll mid = (lo + hi) / 2;
+            bool right = i > mid;
+            int next = right ? t[v].r : t[v].l;
+            if (!next) {
+                next = t.size();
+                t.push_back(Node{});
+                (right ? t[v].r : t[v].l) = next;
+            }
+            v = next;
+            t[v].sum += x;
+            if (right) lo = mid + 1; else hi = mid;
+        }
+    }
+    ll query(ll l, ll r) const { return query(1, 0, size - 1, l, r); }
+    ll query(int v, ll lo, ll hi, ll l, ll r) const {
+        if (!v || r < lo || hi < l) return 0;     // a missing block sums to 0
+        if (l <= lo && hi <= r) return t[v].sum;
+        ll mid = (lo + hi) / 2;
+        return query(t[v].l, lo, mid, l, r) + query(t[v].r, mid + 1, hi, l, r);
+    }
+};
+```
+
+<Callout type="warning" title="References into a growing vector">
+Do not keep a reference such as `int& next = t[v].l` while calling `t.push_back`. The vector may move, and the reference then points to freed memory. The code above stores the index first and writes it afterwards.
+</Callout>
+
+**Memory.** Estimate updates × 30 nodes × 16 bytes. For $10^5$ updates that is about 48 MB. Reserve the space in advance to avoid copying.
+
+**Range updates** work with [lazy propagation](/ds/segment-tree/lazy-propagation) as usual. `push` must then create both children, so there can be up to four times as many nodes.
+
+## Merging two trees
+
+Here is something an ordinary segment tree cannot do. Give each group its own dynamic tree, indexed by value. When two groups unite, merge their trees:
+
+- if one of the two nodes is missing, return the other
+- otherwise merge the left children, merge the right children, and recompute
+
+```cpp filename="segtree_merge.hpp"
+// A forest of count trees over values 0..size-1. Merging destroys both inputs.
+struct MergeableTrees {
+    struct Node { int cnt = 0, l = 0, r = 0; };
+    int size;
+    vector<Node> t{Node{}};
+    MergeableTrees(int size) : size(size) {}
+
+    int single(int x) { return single(0, size - 1, x); }      // a new tree holding one value
+    int single(int lo, int hi, int x) {
+        int v = t.size();
+        t.push_back({1, 0, 0});
+        if (lo < hi) {
+            int mid = (lo + hi) / 2;
+            int c = x <= mid ? single(lo, mid, x) : single(mid + 1, hi, x);
+            (x <= mid ? t[v].l : t[v].r) = c;
+        }
+        return v;
+    }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        t[a].cnt += t[b].cnt;                     // leaves and inner nodes alike
+        t[a].l = merge(t[a].l, t[b].l);
+        t[a].r = merge(t[a].r, t[b].r);
+        return a;
+    }
+    int kth(int v, int k) const {                 // k-th smallest value, k from 1 to cnt
+        int lo = 0, hi = size - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2, left = t[t[v].l].cnt;
+            if (k <= left) { v = t[v].l; hi = mid; }
+            else { k -= left; v = t[v].r; lo = mid + 1; }
+        }
+        return lo;
+    }
+};
+```
+
+**How expensive is it?** Each step of `merge` that does not stop immediately uses up one node of `b`, which is never visited again. So all merges together cost at most as much as the total number of nodes ever created: $O(n \log \text{size})$. There is no need to compare sizes, as in [small-to-large](/ds/dsu/dsu-on-trees).
+
+## Which tool for huge coordinates?
+
+| Situation | Tool |
+|--|--|
+| All positions known in advance | compression and an ordinary tree: fastest |
+| Positions arrive online | **dynamic segment tree** |
+| Groups that merge, each needing order statistics | **segment tree merging** |
+| Only "is it present", "next larger" | [set](/ds/associative/sets) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Solve it without compressing.", tier: "warmup" },
+  { name: "Physical Education Lessons", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/915/E", difficulty: "2300", concepts: ["data structures", "implementation"], why: "Assign ranges over a billion days.", tier: "standard" },
+  { name: "Pillars", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/474/E", difficulty: "2000", concepts: ["binary search", "data structures"], why: "DP over heights up to 10^15.", tier: "standard" },
+  { name: "Lomsat gelral", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/600/E", difficulty: "2300", concepts: ["data structures", "dfs and similar"], why: "Merge trees up the tree: dominant colour.", tier: "standard" },
+  { name: "Mass Change Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/911/G", difficulty: "2500", concepts: ["data structures"], why: "For each value, a tree of positions: merge x into y on a range.", tier: "standard" },
+  { name: "Blood Cousins", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/208/E", difficulty: "2100", concepts: ["binary search", "data structures"], why: "Cousins by depth. Compare with the other methods.", tier: "advanced" },
+  { name: "Dominant Indices", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1009/F", difficulty: "2300", concepts: ["data structures", "dsu"], why: "Depth counts merged upwards.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Persistent Segment Tree](/ds/persistence/persistent-segment-tree) also creates nodes on demand, in order to keep old versions.
+
+**Further reading:** [cp-algorithms: Dynamic segment tree](https://cp-algorithms.com/data_structures/segment_tree.html) · [USACO Guide: Sparse Segment Trees](https://usaco.guide/plat/sparse-segtree)

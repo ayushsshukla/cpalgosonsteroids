@@ -1,0 +1,124 @@
+---
+title: "Li Chao Tree"
+description: "Insert lines in any order and find the lowest one at x, with one short function and no geometry"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Li Chao Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }]} />
+
+**The problem.** Lines $y = kx + m$ are added one at a time. Between additions, you are asked: which line gives the **smallest** value at $x = 7$?
+
+This comes up all the time in dynamic programming. A transition like $dp_i = \min_j (dp_j + b_j \cdot a_i)$ is exactly "the lowest of the lines $y = b_j x + dp_j$ at $x = a_i$".
+
+## The one fact you need
+
+Two different lines cross **at most once**.
+
+So take a block of $x$-values and two lines. Compare them at the middle of the block. One is lower there: the *winner*. Because there is at most one crossing, the loser can only be better on **one side**, either somewhere in the left half or somewhere in the right half, never both.
+
+## The algorithm
+
+Build a segment tree over the $x$-values. Each node keeps **one** line.
+
+To insert a line into a node:
+
+1. Compare the new line with the one stored here, at the middle. Keep the winner in the node.
+2. The loser may still be useful on one side. Look at the ends: if it is lower at the left end, send it to the left child. If it is lower at the right end, send it to the right child. Otherwise throw it away.
+
+Only one child is visited, so an insertion takes $O(\log C)$ steps, where $C$ is the number of $x$-values.
+
+To query $x$, walk from the root down to the leaf of $x$ and take the smallest value among the lines along the way. Nothing is lost, because a line was only ever discarded or moved away from places where another line beats it.
+
+```cpp filename="lichao.hpp"
+// Lowest line at integer x in [L, R]. add O(log C), query O(log C), nodes created on demand.
+struct LiChao {
+    static constexpr ll INF = 4e18;
+    struct Line { ll k = 0, m = INF; ll at(ll x) const { return k * x + m; } };
+    struct Node { Line line; int l = 0, r = 0; };
+    ll L, R;
+    vector<Node> t{Node{}, Node{}};               // node 0: missing, node 1: the root
+    LiChao(ll L, ll R) : L(L), R(R) {}
+
+    void add(ll k, ll m) { add(1, L, R, {k, m}); }
+    void add(int v, ll lo, ll hi, Line nw) {
+        while (true) {
+            ll mid = lo + (hi - lo) / 2;
+            if (nw.at(mid) < t[v].line.at(mid)) swap(nw, t[v].line);      // the winner stays
+            bool left = nw.at(lo) < t[v].line.at(lo), right = nw.at(hi) < t[v].line.at(hi);
+            if (lo == hi || (!left && !right)) return;                    // the loser is useless
+            int next = left ? t[v].l : t[v].r;
+            if (!next) {
+                next = t.size();
+                t.push_back({nw});
+                (left ? t[v].l : t[v].r) = next;
+                return;
+            }
+            v = next;
+            if (left) hi = mid; else lo = mid + 1;
+        }
+    }
+    ll query(ll x) const {                        // INF if there are no lines
+        ll res = INF, lo = L, hi = R;
+        for (int v = 1; v;) {
+            res = min(res, t[v].line.at(x));
+            ll mid = lo + (hi - lo) / 2;
+            if (x <= mid) { v = t[v].l; hi = mid; }
+            else { v = t[v].r; lo = mid + 1; }
+        }
+        return res;
+    }
+};
+```
+
+For the **highest** line, insert $(-k, -m)$ and negate the answer.
+
+<Callout type="warning" title="Overflow">
+The code evaluates every line at both ends of the block, not only at your query points. Make sure that $|k| \cdot \max(|L|, |R|) + |m|$ stays below about $4 \cdot 10^{18}$. If it does not, use `__int128`, or compress the query points and build the tree over their indices.
+</Callout>
+
+## Lines that exist only on an interval
+
+A *segment* is a line that is valid only for $x$ in $[a, b]$. Split $[a, b]$ into $O(\log C)$ tree nodes, as in a range update. In each of them the segment covers the whole block, so insert it there as an ordinary line. The cost is $O(\log^2 C)$.
+
+## More than lines
+
+The only property used was that two functions **cross at most once**. Any such family works: $y = a + \sqrt{x - b}$, shifted copies of one concave or convex function, and so on.
+
+## Li Chao tree or convex hull trick?
+
+| | [Convex hull trick](/math/optimization/convex-hull-trick) | Li Chao tree |
+|--|--|--|
+| Lines sorted by slope | $O(1)$ amortized, very fast | $O(\log C)$ |
+| Lines in any order | needs a `set`, delicate | **same short code** |
+| Segments | no | yes |
+| Undo the last insertion | hard | easy: each node changed is recorded |
+| Keep old versions | hard | yes: copy the path |
+
+If you are unsure, use Li Chao. There are fewer ways to get it wrong.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Line Add Get Min", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/line_add_get_min", difficulty: "—", concepts: [], why: "The template.", tier: "warmup" },
+  { name: "Segment Add Get Min", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/segment_add_get_min", difficulty: "—", concepts: [], why: "The version with segments.", tier: "standard" },
+  { name: "Kalila and Dimna in the Logging Industry", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/319/C", difficulty: "2100", concepts: ["dp", "geometry"], why: "DP where slopes are already sorted. Solve it both ways.", tier: "standard" },
+  { name: "The Fair Nut and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Rectangles sorted by x.", tier: "standard" },
+  { name: "Product Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/631/E", difficulty: "2600", concepts: ["data structures", "dp"], why: "Best move of one element: lines from prefix sums.", tier: "standard" },
+  { name: "Escape Through Leaf", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/932/F", difficulty: "2700", concepts: ["data structures", "dp"], why: "One tree per node, merged up a tree.", tier: "advanced" },
+  { name: "Bear and Bowling 4", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/660/F", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Largest weighted block: lines from prefix sums.", tier: "advanced" },
+  { name: "Lena and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/678/F", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Lines appear and disappear: combine with a segment tree over time.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Convex Hull Trick](/math/optimization/convex-hull-trick) explains the DP side. [Segment Tree Beats](/ds/segment-tree/segment-tree-beats) is the next variant here.
+
+**Further reading:** [cp-algorithms: Convex hull trick and Li Chao tree](https://cp-algorithms.com/geometry/convex_hull_trick.html)

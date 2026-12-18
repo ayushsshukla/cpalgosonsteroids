@@ -1,0 +1,132 @@
+---
+title: "Merge Sort Tree"
+description: "Put a sorted list in every node to count values in a range by size, and see which other containers can live in nodes"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Merge Sort Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }]} />
+
+**The problem.** The array is fixed. How many elements among positions $l$ to $r$ are at most $x$?
+
+A number per node cannot answer this, as the answer depends on $x$. But if a block is **sorted**, one binary search gives the count.
+
+## A sorted copy in every node
+
+Let each node of a [segment tree](/ds/segment-tree/basic) hold the sorted list of its block. The list of a node is the merge of its two children's lists. If you have seen merge sort, this is merge sort in which you keep every intermediate result.
+
+Each element appears once on every level, so the total size is $n \log_2 n$. For $n = 10^5$ that is about $1.7 \cdot 10^6$ numbers.
+
+A query splits $[l, r]$ into $O(\log n)$ blocks and does a binary search in each: $O(\log^2 n)$.
+
+```cpp filename="merge_sort_tree.hpp"
+// Fixed array. count: how many a[i] <= x for i in [l, r]. Build O(n log n), query O(log^2 n).
+struct MergeSortTree {
+    int n;
+    vector<vector<int>> t;
+    MergeSortTree(const vector<int>& a) : n(a.size()), t(2 * n) {
+        for (int i = 0; i < n; i++) t[n + i] = {a[i]};
+        for (int i = n - 1; i > 0; i--) {
+            t[i].resize(t[2 * i].size() + t[2 * i + 1].size());
+            merge(t[2 * i].begin(), t[2 * i].end(), t[2 * i + 1].begin(), t[2 * i + 1].end(), t[i].begin());
+        }
+    }
+    int count(int l, int r, int x) const {
+        int res = 0;
+        auto take = [&](int v) { res += upper_bound(t[v].begin(), t[v].end(), x) - t[v].begin(); };
+        for (l += n, r += n + 1; l < r; l /= 2, r /= 2) {
+            if (l & 1) take(l++);
+            if (r & 1) take(--r);
+        }
+        return res;
+    }
+    int kth(int l, int r, int k) const {          // k-th smallest in [l, r], k from 1. O(log^3 n)
+        const vector<int>& all = t[1];            // (for n = 1 the root is the single leaf)
+        int lo = 0, hi = n - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (count(l, r, all[mid]) >= k) hi = mid; else lo = mid + 1;
+        }
+        return all[lo];
+    }
+};
+```
+
+## What else can be in a node?
+
+The same construction works with other containers. Each element belongs to $\log_2 n$ nodes, so each node may hold any structure built from its block's elements.
+
+| In every node | Answers for a range |
+|--|--|
+| sorted list | count of values $\le x$, next value above $x$ |
+| sorted list with prefix sums | sum of the values $\le x$ |
+| [multiset](/ds/associative/sets) | next value above $x$, **with updates** |
+| [ordered set](/ds/associative/policy-based) | count of values $\le x$, **with updates** |
+| [XOR basis](/math/linear-algebra/xor-basis) | largest XOR of a subset |
+| [convex hull](/math/optimization/convex-hull-trick) of lines | best line at $x$ |
+| [binary trie](/ds/trie/binary-trie) | largest $a_i \oplus x$ |
+
+With a container that can be updated, changing $a_i$ means erasing the old value and inserting the new one in all $\log_2 n$ nodes above $i$, which is $O(\log^2 n)$.
+
+```cpp filename="tree_of_sets.hpp"
+// Smallest value >= x in a range, with point changes. All operations O(log^2 n).
+struct TreeOfSets {
+    int n;
+    vector<int> a;
+    vector<multiset<int>> t;
+    TreeOfSets(const vector<int>& v) : n(v.size()), a(v), t(2 * n) {
+        for (int i = 0; i < n; i++)
+            for (int p = i + n; p > 0; p /= 2) t[p].insert(a[i]);
+    }
+    void set(int i, int x) {
+        for (int p = i + n; p > 0; p /= 2) { t[p].erase(t[p].find(a[i])); t[p].insert(x); }
+        a[i] = x;
+    }
+    int next_value(int l, int r, int x) const {   // INT_MAX if there is none
+        int res = INT_MAX;
+        auto look = [&](int v) { auto it = t[v].lower_bound(x); if (it != t[v].end()) res = min(res, *it); };
+        for (l += n, r += n + 1; l < r; l /= 2, r /= 2) {
+            if (l & 1) look(l++);
+            if (r & 1) look(--r);
+        }
+        return res;
+    }
+};
+```
+
+## Getting rid of a logarithm
+
+In a query, we search for the same $x$ in many lists. **Fractional cascading** avoids repeating the work. Search once in the root's list. Each list entry remembers where it would be in the left and in the right child's list. Following those links gives the position in each child in $O(1)$, and a query takes $O(\log n)$ in total.
+
+In practice, use one of these instead:
+
+| Tool | Count $\le x$ | $k$-th smallest | Online | Updates |
+|--|--|--|--|--|
+| Merge sort tree | $O(\log^2 n)$ | $O(\log^3 n)$ | yes | with other containers |
+| [Offline Fenwick tree](/ds/fenwick/bit-applications) | $O(\log n)$ | – | no | no |
+| [Persistent segment tree](/ds/persistence/persistent-segment-tree) | $O(\log n)$ | $O(\log n)$ | yes | no |
+| [Wavelet matrix](/ds/strings/wavelet-strings) | $O(\log V)$ | $O(\log V)$ | yes | no |
+
+The merge sort tree wins when it is the first thing you think of and $n \le 10^5$, or when the node needs an unusual container.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Range Queries and Copies", platform: "CSES", link: "https://cses.fi/problemset/task/1737", difficulty: "—", concepts: [], why: "Not solvable with this page. Recognise when you need persistence.", tier: "standard" },
+  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: [], why: "Use `kth` and measure.", tier: "standard" },
+  { name: "Army Creation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/813/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Online counting in ranges.", tier: "standard" },
+  { name: "Valera and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/369/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Intervals containing at least one of several points.", tier: "advanced" },
+  { name: "Souvenirs", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/765/F", difficulty: "3100", concepts: ["data structures"], why: "Closest values inside a range, offline.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Li Chao Tree](/ds/segment-tree/lichao-tree) stores lines in the nodes, one per node.
+
+**Further reading:** [cp-algorithms: Saving the entire subarrays in each vertex](https://cp-algorithms.com/data_structures/segment_tree.html)

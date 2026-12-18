@@ -1,0 +1,110 @@
+---
+title: "2D Segment Tree"
+description: "Minimum or maximum over a rectangle of a changing grid, with a segment tree inside every node of another"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# 2D Segment Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }, { title: "2D Fenwick Tree", href: "/ds/fenwick/2d-bit" }]} />
+
+**The problem.** Cells of a grid change. Report the **minimum** of a rectangle.
+
+For sums, a [2D Fenwick tree](/ds/fenwick/2d-bit) is shorter and faster. It relies on subtracting, which a minimum does not allow. So we need a segment tree in both directions.
+
+## A tree of trees
+
+Build a segment tree over the **rows**. Each of its nodes represents a block of rows. Inside each node, put a complete segment tree over the **columns**, where position $y$ holds the minimum of column $y$ *within that block of rows*.
+
+**Query** rows $x_1..x_2$, columns $y_1..y_2$: the outer tree splits the rows into $O(\log n)$ blocks. In each block, ask its inner tree for the columns, $O(\log m)$. Altogether $O(\log n \log m)$.
+
+**Update** cell $(x, y)$: in the outer tree, climb from row $x$ to the root. At every outer node, update the inner tree at column $y$.
+
+<Callout type="info" title="How the inner trees of larger blocks get their values">
+For a block of rows that consists of two halves, the value at inner position $(\text{block}, j)$ is the minimum of the same inner position $j$ in the two halves. This holds for *every* inner node $j$, not only for leaves. So an inner tree is never rebuilt from scratch.
+</Callout>
+
+The bottom-up version of the [basic tree](/ds/segment-tree/basic) makes this very short:
+
+```cpp filename="segtree2d.hpp"
+// Point change, rectangle minimum (inclusive, 0-indexed). O(log n * log m), memory 4nm.
+struct SegTree2D {
+    int n, m;
+    vector<vector<int>> t;                        // t[i][j]: row block i, column block j
+    SegTree2D(const vector<vector<int>>& a) : n(a.size()), m(a[0].size()), t(2 * n, vector<int>(2 * m, INT_MAX)) {
+        for (int i = 0; i < n; i++) {
+            for (int j = 0; j < m; j++) t[i + n][j + m] = a[i][j];
+            for (int j = m - 1; j > 0; j--) t[i + n][j] = min(t[i + n][2 * j], t[i + n][2 * j + 1]);
+        }
+        for (int i = n - 1; i > 0; i--)
+            for (int j = 1; j < 2 * m; j++) t[i][j] = min(t[2 * i][j], t[2 * i + 1][j]);
+    }
+    void set(int x, int y, int v) {
+        x += n; y += m;
+        t[x][y] = v;
+        for (int j = y / 2; j > 0; j /= 2) t[x][j] = min(t[x][2 * j], t[x][2 * j + 1]);
+        for (int i = x / 2; i > 0; i /= 2)
+            for (int j = y; j > 0; j /= 2) t[i][j] = min(t[2 * i][j], t[2 * i + 1][j]);
+    }
+    int row_query(int i, int l, int r) const {    // within row block i, columns [l, r)
+        int res = INT_MAX;
+        for (l += m, r += m; l < r; l /= 2, r /= 2) {
+            if (l & 1) res = min(res, t[i][l++]);
+            if (r & 1) res = min(res, t[i][--r]);
+        }
+        return res;
+    }
+    int query(int x1, int y1, int x2, int y2) const {
+        int res = INT_MAX;
+        int l = x1 + n, r = x2 + n + 1;
+        for (; l < r; l /= 2, r /= 2) {
+            if (l & 1) res = min(res, row_query(l++, y1, y2 + 1));
+            if (r & 1) res = min(res, row_query(--r, y1, y2 + 1));
+        }
+        return res;
+    }
+};
+```
+
+## What does not work: range updates
+
+Lazy propagation fails in the outer tree. A note on a block of rows would concern only *some* columns, and passing it down would mean passing down an entire inner tree.
+
+Two ways out:
+
+- If updates are "add" and queries are "sum", use [four Fenwick trees](/ds/fenwick/2d-bit).
+- If the operation does not depend on order (for example, "raise to at least $x$" with maximum queries), do not push at all. Leave the notes in place, and combine all notes you meet on the way down.
+
+## Alternatives
+
+| Situation | Better choice |
+|--|--|
+| Grid never changes | 2D [sparse table](/ds/sparse/sparse-table), $O(1)$ per query |
+| Sums or XOR | [2D Fenwick tree](/ds/fenwick/2d-bit) |
+| $10^5$ points with large coordinates | inner [dynamic trees](/ds/segment-tree/dynamic), or a [KD tree](/ds/geometry-structures/kd-tree) |
+| All operations known in advance | sweep one dimension, with a single one-dimensional tree |
+| "Quad tree" that splits both axes at once | **avoid**: a query on a thin strip can cost $O(n)$ |
+
+The last row is a well-known trap. Dividing a square into four quarters looks natural, but a rectangle one row high crosses $O(n)$ of them.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Forest Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1739", difficulty: "—", concepts: [], why: "Sums. Compare memory and speed with the Fenwick version.", tier: "warmup" },
+  { name: "Animals and Puzzle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/713/D", difficulty: "2700", concepts: ["binary search", "data structures"], why: "Fixed grid: a 2D sparse table and binary search.", tier: "standard" },
+  { name: "Intersection of Permutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1093/E", difficulty: "2400", concepts: ["data structures"], why: "Points move; count in rectangles.", tier: "standard" },
+  { name: "Points", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/19/D", difficulty: "2800", concepts: ["data structures"], why: "Next point up and to the right: a tree of sets.", tier: "advanced" },
+  { name: "Point Add Rectangle Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/point_add_rectangle_sum", difficulty: "—", concepts: [], why: "Large coordinates.", tier: "advanced" }
+]} />
+## Where to go next
+
+That completes the segment tree family. Continue with [Heavy-Light Decomposition](/ds/graph-structures/hld) to use these trees on paths, or with [Persistence](/ds/persistence).
+
+**Further reading:** [cp-algorithms: 2D Segment Tree](https://cp-algorithms.com/data_structures/segment_tree.html)

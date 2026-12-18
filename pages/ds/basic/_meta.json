@@ -2,8 +2,8 @@
   "index": "Overview",
   "arrays": "Arrays & Vectors",
   "prefix-difference": "Prefix Sums & Difference Arrays",
-  "linked-lists": "Linked Lists",
-  "stacks": "Stack Family",
-  "queues": "Queue Family",
-  "deque": "Deque & Monotonic Queue"
+  "stacks": "Stacks & Monotonic Stacks",
+  "queues": "Queues",
+  "deque": "Deque & Monotonic Queue",
+  "linked-lists": "Linked Lists"
 }

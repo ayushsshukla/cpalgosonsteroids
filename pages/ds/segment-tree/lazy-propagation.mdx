@@ -1,10 +1,8 @@
 ---
-title: Lazy Propagation
-description: Range updates in O(log n) — the most important segment tree technique
+title: "Lazy Propagation"
+description: "Change a whole range in O(log n) by leaving notes for later. How notes combine, and a template that covers add, assign and more"
 ---
 
-import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -12,337 +10,166 @@ import { ProblemTable } from '../../../components/ProblemTable'
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-medium">Medium</span>
-  <span className="badge badge-hard">Essential</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }
-]} />
+<Prerequisites items={[{ title: "Basic Segment Tree", href: "/ds/segment-tree/basic" }]} />
 
-## Why This Topic Matters
+**The problem.** Add $v$ to *every* element from $l$ to $r$, and ask for range minimums or sums in between.
 
-Without lazy propagation, range updates cost $O(n)$. With it: $O(\log n)$.
+Updating each element separately costs $O(n \log n)$ per request. But remember that a *query* stops as soon as a block is completely inside the range. Could an update stop there too?
 
-This unlocks: range add, range assign, range multiply — all in $O(\log n)$ per operation.
+## Leave a note
 
-**Contest relevance**: Codeforces Div.1 B/C, virtually every problem with "range updates + range queries".
+You manage a large office building. An order arrives: "everyone in the building gets 5 more chairs". Instead of visiting every room, you update the total for the building and pin a **note** to the front door: *+5 for every room in here, not passed on yet*.
 
----
+As long as people ask only about the whole building, nobody needs to go inside. Only when someone asks about a single floor do you take the note off the door and hand copies to each floor. That is all there is to it: do the work **only when someone needs to look inside**.
 
-## The Core Idea
+So each node stores two things:
 
-**Problem**: We want to "add 5 to all elements in $[l, r]$". Without lazy, we'd update each leaf — $O(n)$ worst case.
+- its **result**, always correct for its block
+- a **note**: a change that applies to its whole block and has *not* been passed to its children
 
-**Lazy idea**: Instead of propagating updates immediately, **defer** them. Store a pending update at each node: "when I eventually reach this node's children, add this value to them."
+## Three small functions
 
-When we **traverse** a node during query/update:
-1. Apply the pending lazy update to the node
-2. Push the lazy update down to children ("push down")
-3. Continue the traversal
+Everything is built from these:
 
-This way, we only actually propagate when needed — achieving $O(\log n)$ per operation.
+1. **apply(node, note):** the whole block changes. Update its result at once, and add the change to its note.
+2. **push(node):** before going to the children, pass the note to both and clear it.
+3. **pull(node):** after returning from the children, recompute the result.
 
----
+For "add $v$", with range sum: applying to a block of length $len$ increases the sum by $v \cdot len$. For a minimum it increases by just $v$.
 
-## Invariant
+## When notes meet
 
-<Callout type="theorem" title="Lazy Invariant">
-At every point, the segment tree node $v$ covering interval $[l, r]$ stores the **correct value for $[l, r]$**, but the **lazy tag represents pending updates to its children** (not yet applied to them).
+A node may receive a second note before the first was passed on. The two must be **combined into one**. For additions: $+3$ and then $+5$ is $+8$.
 
-When we visit a node, we must push down its lazy tag to children before recursing.
-</Callout>
+With several kinds of updates, the order matters. Take "assign $x$" and "add $v$":
 
----
+- add 3, then assign 10: the result is *assign 10*. The old note is irrelevant.
+- assign 10, then add 3: the result is *assign 13*.
 
-## Implementation: Range Add + Range Sum
+A neat way to avoid case distinctions: write every note as $x \mapsto b \cdot x + c$. Adding is $(1, v)$, assigning is $(0, x)$, multiplying is $(m, 0)$. Applying $(b_1, c_1)$ first and then $(b_2, c_2)$:
 
-```cpp
+$$b_2 (b_1 x + c_1) + c_2 = (b_1 b_2)\,x + (b_2 c_1 + c_2)$$
+
+One rule covers all combinations.
+
+```cpp filename="lazy_affine.hpp"
+// Range update x -> b*x + c (add: b=1; assign: b=0; multiply: c=0), range sum, all modulo M. O(log n).
 struct LazySegTree {
+    static constexpr ll M = 998244353;
+    struct Note { ll b = 1, c = 0; };             // the default note changes nothing
     int n;
-    vector<long long> tree, lazy;
+    vector<ll> sum;
+    vector<Note> note;
 
-    LazySegTree(int n) : n(n), tree(4*n, 0), lazy(4*n, 0) {}
-
-    void build(vector<int>& a, int v, int l, int r) {
-        if (l == r) { tree[v] = a[l]; return; }
-        int mid = (l+r)/2;
-        build(a, 2*v, l, mid);
-        build(a, 2*v+1, mid+1, r);
-        tree[v] = tree[2*v] + tree[2*v+1];
+    LazySegTree(const vector<int>& a) : n(a.size()), sum(4 * n), note(4 * n) { build(1, 0, n - 1, a); }
+    void build(int v, int lo, int hi, const vector<int>& a) {
+        if (lo == hi) { sum[v] = a[lo] % M; return; }
+        int mid = (lo + hi) / 2;
+        build(2 * v, lo, mid, a);
+        build(2 * v + 1, mid + 1, hi, a);
+        sum[v] = (sum[2 * v] + sum[2 * v + 1]) % M;
     }
-
-    // Apply a lazy update to node v covering [l, r]
-    void apply(int v, int l, int r, long long val) {
-        tree[v] += val * (r - l + 1);   // update aggregate
-        lazy[v] += val;                   // store for children
+    void apply(int v, int len, Note f) {
+        sum[v] = (f.b * sum[v] + f.c * len) % M;
+        note[v] = {f.b * note[v].b % M, (f.b * note[v].c + f.c) % M};     // the old note first, then f
     }
-
-    // Push lazy tag down to children
-    void push_down(int v, int l, int r) {
-        if (lazy[v] == 0) return;
-        int mid = (l+r)/2;
-        apply(2*v,   l,     mid, lazy[v]);
-        apply(2*v+1, mid+1, r,   lazy[v]);
-        lazy[v] = 0;
+    void push(int v, int lo, int hi) {
+        int mid = (lo + hi) / 2;
+        apply(2 * v, mid - lo + 1, note[v]);
+        apply(2 * v + 1, hi - mid, note[v]);
+        note[v] = Note{};
     }
-
-    // Range update: add val to a[ql..qr]
-    void update(int v, int l, int r, int ql, int qr, long long val) {
-        if (ql > r || qr < l) return;
-        if (ql <= l && r <= qr) { apply(v, l, r, val); return; }
-        push_down(v, l, r);
-        int mid = (l+r)/2;
-        update(2*v, l, mid, ql, qr, val);
-        update(2*v+1, mid+1, r, ql, qr, val);
-        tree[v] = tree[2*v] + tree[2*v+1];
+    void update(int l, int r, Note f) { update(1, 0, n - 1, l, r, f); }
+    void update(int v, int lo, int hi, int l, int r, Note f) {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r) { apply(v, hi - lo + 1, f); return; }
+        push(v, lo, hi);                          // we are about to look inside
+        int mid = (lo + hi) / 2;
+        update(2 * v, lo, mid, l, r, f);
+        update(2 * v + 1, mid + 1, hi, l, r, f);
+        sum[v] = (sum[2 * v] + sum[2 * v + 1]) % M;
     }
-
-    void update(int ql, int qr, long long val) { update(1, 0, n-1, ql, qr, val); }
-
-    // Range query: sum of a[ql..qr]
-    long long query(int v, int l, int r, int ql, int qr) {
-        if (ql > r || qr < l) return 0;
-        if (ql <= l && r <= qr) return tree[v];
-        push_down(v, l, r);
-        int mid = (l+r)/2;
-        return query(2*v, l, mid, ql, qr) + query(2*v+1, mid+1, r, ql, qr);
+    ll query(int l, int r) { return query(1, 0, n - 1, l, r); }
+    ll query(int v, int lo, int hi, int l, int r) {
+        if (r < lo || hi < l) return 0;
+        if (l <= lo && hi <= r) return sum[v];
+        push(v, lo, hi);
+        int mid = (lo + hi) / 2;
+        return (query(2 * v, lo, mid, l, r) + query(2 * v + 1, mid + 1, hi, l, r)) % M;
     }
-
-    long long query(int ql, int qr) { return query(1, 0, n-1, ql, qr); }
 };
 ```
 
----
+## A smaller version: range add, range minimum
 
-## Range Assign + Range Sum
+This combination is so frequent that it deserves its own short code. Additions do not depend on order, so notes can stay where they are forever. Just add them on the way back up.
 
-"Set all elements in $[l, r]$ to $v$" is trickier — the lazy tag must track whether an assignment has happened.
-
-```cpp
-struct AssignSegTree {
-    const long long NONE = LLONG_MIN;  // sentinel: no pending assignment
+```cpp filename="add_min.hpp"
+// Range add, range minimum, without pushing. O(log n).
+struct AddMin {
     int n;
-    vector<long long> tree, lazy;
-
-    AssignSegTree(int n) : n(n), tree(4*n, 0), lazy(4*n, NONE) {}
-
-    void apply(int v, int l, int r, long long val) {
-        tree[v] = val * (r - l + 1);
-        lazy[v] = val;
+    vector<ll> mn, extra;                         // mn[v] includes extra[v], but not the notes above v
+    AddMin(const vector<ll>& a) : n(a.size()), mn(4 * n), extra(4 * n) { build(1, 0, n - 1, a); }
+    void build(int v, int lo, int hi, const vector<ll>& a) {
+        if (lo == hi) { mn[v] = a[lo]; return; }
+        int mid = (lo + hi) / 2;
+        build(2 * v, lo, mid, a);
+        build(2 * v + 1, mid + 1, hi, a);
+        mn[v] = min(mn[2 * v], mn[2 * v + 1]);
     }
-
-    void push_down(int v, int l, int r) {
-        if (lazy[v] == NONE) return;
-        int mid = (l+r)/2;
-        apply(2*v,   l,     mid, lazy[v]);
-        apply(2*v+1, mid+1, r,   lazy[v]);
-        lazy[v] = NONE;
+    void add(int l, int r, ll x) { add(1, 0, n - 1, l, r, x); }
+    void add(int v, int lo, int hi, int l, int r, ll x) {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r) { mn[v] += x; extra[v] += x; return; }
+        int mid = (lo + hi) / 2;
+        add(2 * v, lo, mid, l, r, x);
+        add(2 * v + 1, mid + 1, hi, l, r, x);
+        mn[v] = min(mn[2 * v], mn[2 * v + 1]) + extra[v];
     }
-
-    void update(int v, int l, int r, int ql, int qr, long long val) {
-        if (ql > r || qr < l) return;
-        if (ql <= l && r <= qr) { apply(v, l, r, val); return; }
-        push_down(v, l, r);
-        int mid = (l+r)/2;
-        update(2*v, l, mid, ql, qr, val);
-        update(2*v+1, mid+1, r, ql, qr, val);
-        tree[v] = tree[2*v] + tree[2*v+1];
-    }
-
-    long long query(int v, int l, int r, int ql, int qr) {
-        if (ql > r || qr < l) return 0;
-        if (ql <= l && r <= qr) return tree[v];
-        push_down(v, l, r);
-        int mid = (l+r)/2;
-        return query(2*v, l, mid, ql, qr) + query(2*v+1, mid+1, r, ql, qr);
+    ll query(int l, int r) const { return query(1, 0, n - 1, l, r); }
+    ll query(int v, int lo, int hi, int l, int r) const {
+        if (r < lo || hi < l) return LLONG_MAX / 2;
+        if (l <= lo && hi <= r) return mn[v];
+        int mid = (lo + hi) / 2;
+        return min(query(2 * v, lo, mid, l, r), query(2 * v + 1, mid + 1, hi, l, r)) + extra[v];
     }
 };
 ```
 
----
+## Designing your own
 
-## Combining Multiple Lazy Updates
+Answer four questions before you write any code:
 
-When you have **both** add and assign operations, the lazy composition is:
+1. What **result** does a node store?
+2. What is a **note**, and what is the note that does nothing?
+3. How does a note change a result, given only the block's **length**?
+4. How do an old note and a new one combine into **one**?
 
-| Existing lazy | New operation | Result |
-|---------------|---------------|--------|
-| Add $a$ | Add $b$ | Add $a+b$ |
-| Assign $a$ | Add $b$ | Assign $a+b$ |
-| Add $a$ | Assign $b$ | Assign $b$ (overrides!) |
-| Assign $a$ | Assign $b$ | Assign $b$ |
+If question 3 has no answer, plain lazy propagation does not work. For example, "replace each element by its square root" cannot be applied to a sum. Sometimes a fix is to store more in the node. Sometimes you can just walk down to the leaves, because each element can only change a few times. And sometimes you need [Segment Tree Beats](/ds/segment-tree/segment-tree-beats).
 
-```cpp
-struct Lazy {
-    long long add = 0;
-    long long assign = LLONG_MIN;  // NONE
-    bool has_assign = false;
-};
+## Common mistakes
 
-Lazy compose(Lazy old_lazy, Lazy new_lazy) {
-    if (new_lazy.has_assign)
-        return new_lazy;   // new assign wipes everything
-    // new is add-only
-    Lazy result = old_lazy;
-    if (result.has_assign) result.assign += new_lazy.add;
-    else result.add += new_lazy.add;
-    return result;
-}
-```
+1. **No `push` before entering the children,** in the query as well as in the update.
+2. **Combining notes in the wrong order.** The new one acts *after* the old one.
+3. **Forgetting the length.** Adding $v$ changes a sum by $v \cdot len$.
+4. **0 as the "no note" marker for assignment.** Assigning 0 is a valid update. Use the affine form or a separate flag.
 
----
-
-## Range Add + Range Min/Max
-
-A common variant: range add, query range minimum.
-
-```cpp
-struct RangeAddRangeMin {
-    int n;
-    vector<long long> tree, lazy;
-
-    RangeAddRangeMin(int n) : n(n), tree(4*n, 0), lazy(4*n, 0) {}
-
-    void apply(int v, long long val) {
-        tree[v] += val;
-        lazy[v] += val;
-    }
-
-    void push_down(int v) {
-        if (lazy[v]) {
-            apply(2*v, lazy[v]);
-            apply(2*v+1, lazy[v]);
-            lazy[v] = 0;
-        }
-    }
-
-    void update(int v, int l, int r, int ql, int qr, long long val) {
-        if (ql > r || qr < l) return;
-        if (ql <= l && r <= qr) { apply(v, val); return; }
-        push_down(v);
-        int mid = (l+r)/2;
-        update(2*v, l, mid, ql, qr, val);
-        update(2*v+1, mid+1, r, ql, qr, val);
-        tree[v] = min(tree[2*v], tree[2*v+1]);
-    }
-
-    long long query(int v, int l, int r, int ql, int qr) {
-        if (ql > r || qr < l) return LLONG_MAX;
-        if (ql <= l && r <= qr) return tree[v];
-        push_down(v);
-        int mid = (l+r)/2;
-        return min(query(2*v, l, mid, ql, qr), query(2*v+1, mid+1, r, ql, qr));
-    }
-};
-```
-
----
-
-## Lazy Tag Design Principle
-
-For any combination of operations, ask:
-
-1. **What does the aggregate store?** (sum, min, max, ...)
-2. **How does a lazy tag affect the aggregate?** (add $v \cdot \text{len}$ to sum, add $v$ to min, ...)
-3. **How do you compose two lazy tags?** (what happens when a new update arrives at a node with existing lazy?)
-
-If you can answer all three, you can implement lazy propagation for that operation set.
-
-<Callout type="theorem" title="Composability Requirement">
-For lazy propagation to work correctly, the lazy tag operations must form a **monoid** with a well-defined composition rule. Specifically: applying tag $A$ then tag $B$ must equal applying the composed tag $\text{compose}(A, B)$.
-</Callout>
-
----
-
-## Iterative Lazy Propagation
-
-Harder but faster:
-
-```cpp
-struct IterativeLazy {
-    int n;
-    vector<long long> tree, lazy;
-
-    IterativeLazy(int n) : n(n), tree(2*n, 0), lazy(n, 0) {}
-
-    void apply(int p, long long val, int k) {
-        tree[p] += val * k;
-        if (p < n) lazy[p] += val;
-    }
-
-    void build(int p) {
-        while (p > 1) { p >>= 1; tree[p] = tree[2*p] + tree[2*p+1] + lazy[p] * /* len */ 0; }
-        // Iterative lazy needs careful length tracking — see full impl
-    }
-
-    void push(int p, int len) {
-        // Push from root down to p
-        for (int s = __lg(n); s > 0; s--) {
-            int i = p >> s;
-            if (lazy[i]) {
-                apply(2*i,   lazy[i], len - (len >> 1));  // left half len
-                apply(2*i+1, lazy[i], len >> 1);           // right half len
-                lazy[i] = 0;
-            }
-            len = (p >> (s-1)) & 1 ? len >> 1 : len - (len >> 1);
-        }
-    }
-};
-```
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "Build", time: "O(n)", space: "O(n)" },
-  { operation: "Range update (lazy)", time: "O(log n)", space: "O(log n) stack" },
-  { operation: "Range query (with lazy)", time: "O(log n)", space: "O(log n) stack" },
-  { operation: "Space (tree + lazy)", time: "—", space: "O(4n)" },
-]} />
-
----
-
-## Common Mistakes
-
-1. **Forgetting `push_down` before recursing**: causes wrong answers.
-2. **Wrong `apply` function**: e.g., adding `val` (not `val * len`) to sum.
-3. **Lazy not cleared after push**: lazy[v] must be reset to 0/NONE after pushing.
-4. **Wrong composition order**: when combining old and new lazy, order matters.
-5. **Identity element wrong**: lazy tag identity must not modify the aggregate.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Range Update Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1651",
-    difficulty: "1400",
-    concepts: ["lazy propagation", "range add", "point query"],
-    tier: "warmup"
-  },
-  {
-    name: "Polynomial Queries",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1736",
-    difficulty: "1800",
-    concepts: ["lazy propagation", "range add increasing"],
-    trick: "Add 1, 2, 3, ... to a range — store two lazy values: start value and increment",
-    tier: "standard"
-  },
-  { name: "Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_affine_range_sum", difficulty: "—", concepts: ["lazy propagation", "judge your template"], tier: "standard" },
-  { name: "Circular RMQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/52/C", difficulty: "2200", concepts: ["data structures"], tier: "standard" },
-  { name: "A Simple Task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/558/E", difficulty: "2300", concepts: ["data structures", "sortings", "strings"], tier: "advanced" },
-  { name: "XOR on Segment", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/242/E", difficulty: "2000", concepts: ["bitmasks", "data structures"], tier: "standard" }
+  { name: "Range Update Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1651", difficulty: "—", concepts: [], why: "Range add, read one element.", tier: "warmup" },
+  { name: "Range Updates and Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1735", difficulty: "—", concepts: [], why: "Both \"add\" and \"assign\".", tier: "standard" },
+  { name: "Range Affine Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_affine_range_sum", difficulty: "—", concepts: [], why: "The template above.", tier: "standard" },
+  { name: "Circular RMQ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/52/C", difficulty: "2200", concepts: ["data structures"], why: "Range add and minimum on a circle.", tier: "standard" },
+  { name: "A Simple Task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/558/E", difficulty: "2300", concepts: ["data structures", "sortings"], why: "Sort blocks of letters with 26 counters.", tier: "standard" },
+  { name: "XOR on Segment", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/242/E", difficulty: "2000", concepts: ["bitmasks", "data structures"], why: "XOR on a range, sums by bit.", tier: "standard" },
+  { name: "Polynomial Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1736", difficulty: "—", concepts: [], why: "Add 1, 2, 3, \u2026: the note is itself a small formula.", tier: "advanced" },
+  { name: "The Child and Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/D", difficulty: "2300", concepts: ["data structures", "math"], why: "Range modulo: no note needed, because values shrink quickly.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Applications & Patterns](/ds/segment-tree/applications) is the page that connects this tool to real problems.
 
-## References
-
-1. cp-algorithms — [Segment Tree: Lazy Propagation](https://cp-algorithms.com/data_structures/segment_tree.html#lazy-propagation)
-2. Codeforces EDU — Segment Tree Part 2
-3. USACO Guide — [Lazy Segment Tree](https://usaco.guide/plat/segtree-ext)
+**Further reading:** [cp-algorithms: Range updates (Lazy Propagation)](https://cp-algorithms.com/data_structures/segment_tree.html) · [USACO Guide: Range Update Range Query](https://usaco.guide/plat/RURQ) · [AtCoder Library: Lazy Segtree](https://atcoder.github.io/ac-library/production/document_en/lazysegtree.html)

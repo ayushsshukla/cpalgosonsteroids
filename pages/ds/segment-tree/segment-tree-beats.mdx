@@ -1,0 +1,133 @@
+---
+title: "Segment Tree Beats"
+description: "Handle \"cap every element at x\" together with sums, by also remembering the second largest value"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Segment Tree Beats
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Lazy Propagation", href: "/ds/segment-tree/lazy-propagation" }, { title: "Amortized Analysis", href: "/ds/foundations/amortized" }]} />
+
+**The problem.** Two kinds of operations:
+
+- for all $i$ from $l$ to $r$, set $a_i = \min(a_i, x)$
+- report the sum from $l$ to $r$
+
+[Lazy propagation](/ds/segment-tree/lazy-propagation) gets stuck. Knowing the sum of a block does not tell you how it changes when some unknown elements are lowered to $x$.
+
+## Store the right things
+
+Suppose a node knows four numbers:
+
+- the largest value, `mx`
+- how many elements have it, `cnt`
+- the **second** largest *different* value, `second`
+- the sum
+
+Now an order "cap at $x$" arrives. There are three cases:
+
+1. $x \ge$ `mx`: nothing changes. Stop.
+2. `second` $\lt x \lt$ `mx`: exactly the `cnt` largest elements drop to $x$, and nothing else changes. The new sum is `sum - cnt * (mx - x)`. Update and stop.
+3. $x \le$ `second`: several different values are affected. We cannot compute the result here, so go to both children.
+
+Cases 1 and 2 are instant. Case 3 looks dangerous: in principle we might walk through the entire tree.
+
+## Why it is fast anyway
+
+In case 3, the largest and second largest values both become $x$. So the number of **different values** in this block falls by at least one.
+
+At the start, the blocks contain at most $n$ different values per level, $O(n \log n)$ in total. A cap operation adds at most one new value to each of the $O(\log n)$ partially covered nodes. Each extra visit destroys at least one. So the total number of extra visits is $O((n + q) \log n)$.
+
+An expensive step always makes future steps cheaper. That is [amortized analysis](/ds/foundations/amortized) at its best.
+
+```cpp filename="beats.hpp"
+// Range chmin (a[i] = min(a[i], x)), range sum, range maximum. O((n + q) log n) in total.
+struct Beats {
+    struct Node { ll sum; int mx, second, cnt; };
+    int n;
+    vector<Node> t;
+    static Node join(const Node& a, const Node& b) {
+        Node c;
+        c.sum = a.sum + b.sum;
+        c.mx = max(a.mx, b.mx);
+        c.cnt = (a.mx == c.mx ? a.cnt : 0) + (b.mx == c.mx ? b.cnt : 0);
+        c.second = max(a.mx == c.mx ? a.second : a.mx, b.mx == c.mx ? b.second : b.mx);
+        return c;
+    }
+    Beats(const vector<int>& a) : n(a.size()), t(4 * n) { build(1, 0, n - 1, a); }
+    void build(int v, int lo, int hi, const vector<int>& a) {
+        if (lo == hi) { t[v] = {a[lo], a[lo], INT_MIN, 1}; return; }
+        int mid = (lo + hi) / 2;
+        build(2 * v, lo, mid, a);
+        build(2 * v + 1, mid + 1, hi, a);
+        t[v] = join(t[2 * v], t[2 * v + 1]);
+    }
+    void cap(int v, int x) {                      // requires second < x
+        if (x >= t[v].mx) return;
+        t[v].sum -= (ll)t[v].cnt * (t[v].mx - x);
+        t[v].mx = x;
+    }
+    void push(int v) { cap(2 * v, t[v].mx); cap(2 * v + 1, t[v].mx); }
+    void chmin(int l, int r, int x) { chmin(1, 0, n - 1, l, r, x); }
+    void chmin(int v, int lo, int hi, int l, int r, int x) {
+        if (r < lo || hi < l || t[v].mx <= x) return;                     // case 1
+        if (l <= lo && hi <= r && t[v].second < x) { cap(v, x); return; } // case 2
+        push(v);                                                          // case 3, or partial overlap
+        int mid = (lo + hi) / 2;
+        chmin(2 * v, lo, mid, l, r, x);
+        chmin(2 * v + 1, mid + 1, hi, l, r, x);
+        t[v] = join(t[2 * v], t[2 * v + 1]);
+    }
+    ll sum(int l, int r) { return sum(1, 0, n - 1, l, r); }
+    ll sum(int v, int lo, int hi, int l, int r) {
+        if (r < lo || hi < l) return 0;
+        if (l <= lo && hi <= r) return t[v].sum;
+        push(v);
+        int mid = (lo + hi) / 2;
+        return sum(2 * v, lo, mid, l, r) + sum(2 * v + 1, mid + 1, hi, l, r);
+    }
+};
+```
+
+There is no separate note. The value `mx` **is** the note: when a node's maximum is lower than a child's, the child has not heard about the cap yet. `push` tells it.
+
+## Going further
+
+**Both directions.** For $a_i = \max(a_i, x)$ as well, store the mirror image: smallest, second smallest, and count. The cost stays the same. Be careful with blocks that contain only one or two different values, where the largest and the smallest overlap.
+
+**Together with "add to a range".** Keep *two* additions per node: one for the largest elements and one for all others. The known bound becomes $O(\log^2 n)$ per operation on average, and it is still fast in practice.
+
+**Other operations.** The general recipe has two parts. A **stop condition** tells you when nothing inside changes. A **tag condition** tells you when the whole block changes in a way you can compute at once. If neither holds, go deeper, and find a quantity that shrinks each time.
+
+| Update on a range | Go deeper unless | What shrinks |
+|--|--|--|
+| $\min(a_i, x)$ | `second` $\lt x$ | number of different values |
+| $a_i \bmod x$ | `mx` $\lt x$ (nothing to do) | the value at least halves |
+| $\lfloor a_i / x \rfloor$ | all elements change by the same amount | `mx - mn` |
+| bitwise AND with $x$ | all elements change in the same way | bits on which they differ |
+
+## When to think of it
+
+Look for an update of the form "limit", "cap", "at most" on ranges, mixed with sums. If the queries ask only for *maximum* or *minimum*, ordinary lazy propagation is enough.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "The Child and Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/D", difficulty: "2300", concepts: ["data structures", "math"], why: "Modulo on ranges: the simplest member of the family.", tier: "standard" },
+  { name: "Cartesian Tree ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1290/E", difficulty: "3300", concepts: ["data structures"], why: "Cap operations on a growing sequence.", tier: "standard" },
+  { name: "SUM and REPLACE", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/920/F", difficulty: "2000", concepts: ["brute force", "data structures"], why: "Values that shrink quickly.", tier: "standard" },
+  { name: "Range Chmin Chmax Add Range Sum", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_chmin_chmax_add_range_sum", difficulty: "—", concepts: [], why: "All operations together.", tier: "advanced" },
+  { name: "Nagini", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/855/F", difficulty: "3100", concepts: ["binary search", "data structures"], why: "Cap, with sums over only some of the elements.", tier: "advanced" },
+  { name: "Stations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1572/F", difficulty: "3400", concepts: ["data structures"], why: "Broadcast ranges that shrink.", tier: "killer" }
+]} />
+## Where to go next
+
+[2D Segment Tree](/ds/segment-tree/2d-segtree), or leave arrays behind with [Heavy-Light Decomposition](/ds/graph-structures/hld).
+
+**Further reading:** [Codeforces blog: A simple introduction to "Segment tree beats"](https://codeforces.com/blog/entry/57319) · [USACO Guide: Segment Tree Beats](https://usaco.guide/adv/segtree-beats)

@@ -3,8 +3,11 @@
   "classic": "Union-Find (DSU)",
   "weighted-dsu": "Weighted DSU",
   "bipartite-dsu": "Bipartite DSU",
-  "rollback-dsu": "DSU with Rollback",
-  "persistent-dsu": "Persistent DSU",
   "dsu-on-trees": "DSU on Trees (Small-to-Large)",
-  "offline-connectivity": "Offline Dynamic Connectivity"
+  "rollback-dsu": "DSU with Rollback",
+  "offline-connectivity": "Offline Dynamic Connectivity",
+  "persistent-dsu": {
+    "title": "Persistent DSU →",
+    "href": "/ds/persistence/persistent-dsu"
+  }
 }

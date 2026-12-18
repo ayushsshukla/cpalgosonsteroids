@@ -2,9 +2,9 @@
   "index": "Overview",
   "binary-heap": "Binary Heap",
   "d-ary-heap": "D-ary Heap",
-  "pairing-heap": "Pairing Heap",
-  "fibonacci-heap": "Fibonacci Heap",
   "leftist-heap": "Leftist & Skew Heap",
+  "pairing-heap": "Pairing Heap",
+  "meldable-heap": "Meldable Heaps in Contests",
   "persistent-heap": "Persistent Heap",
-  "meldable-heap": "Meldable Heaps"
+  "fibonacci-heap": "Fibonacci Heap"
 }

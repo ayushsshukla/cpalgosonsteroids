@@ -1,0 +1,115 @@
+---
+title: "Policy-Based Structures (PBDS)"
+description: "GCC's built-in ordered set with \"k-th smallest\" and \"how many are smaller\", and how to allow duplicates"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Policy-Based Structures (PBDS)
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+A `set` is sorted, yet it cannot tell you its 100th element without walking there. It also cannot say *how many* elements are below 50.
+
+GCC ships a tree that can do both in $O(\log n)$. It belongs to a library called *policy-based data structures*, or **PBDS**. Copy this and use it:
+
+```cpp filename="ordered_set.hpp"
+#include <ext/pb_ds/assoc_container.hpp>
+#include <ext/pb_ds/tree_policy.hpp>
+
+template <class T>
+using ordered_set = __gnu_pbds::tree<T, __gnu_pbds::null_type, less<T>,
+    __gnu_pbds::rb_tree_tag, __gnu_pbds::tree_order_statistics_node_update>;
+```
+
+It behaves like `set`, with two extra operations:
+
+| Call | Meaning |
+|--|--|
+| `s.order_of_key(x)` | how many elements are strictly smaller than `x` |
+| `s.find_by_order(k)` | iterator to the element with index `k`, counting from 0 |
+
+The two are opposites of each other. For `{2, 5, 7, 11}`: `order_of_key(7)` is 2, `*find_by_order(2)` is 7, and `order_of_key(8)` is 3 even though 8 is not present.
+
+## How does it work?
+
+Every node of the search tree also stores **how many nodes are in its subtree**. To find the $k$-th element, look at the size of the left subtree. If it has more than $k$ elements, go left. If it has exactly $k$, this node is the answer. Otherwise go right, and subtract what you skipped.
+
+You can add the same trick to any balanced tree, such as a [treap](/ds/balanced-bst/treap).
+
+## Allowing duplicates
+
+It is a *set*, so equal values are merged. Make them different by storing a pair: the value and a unique number.
+
+```cpp filename="ordered_multiset.hpp"
+// Multiset with order statistics. All operations O(log n).
+struct OrderedMultiset {
+    ordered_set<pair<int, int>> s;
+    int timer = 0;
+    void insert(int x) { s.insert({x, timer++}); }
+    bool erase(int x) {                           // removes one copy; false if there is none
+        auto it = s.lower_bound({x, -1});
+        if (it == s.end() || it->first != x) return false;
+        s.erase(it);
+        return true;
+    }
+    int count_less(int x) const { return s.order_of_key({x, -1}); }
+    int count_equal(int x) const { return s.order_of_key({x, INT_MAX}) - count_less(x); }
+    int kth(int k) const { return s.find_by_order(k)->first; }        // 0-indexed
+    int size() const { return s.size(); }
+};
+```
+
+<Callout type="warning" title="Do not use less_equal">
+A popular shortcut is to replace `less` by `less_equal`. Insertion then accepts duplicates, but `find` never finds anything, `erase(x)` does nothing, and `lower_bound` and `upper_bound` swap their roles. The pair version has none of these problems.
+</Callout>
+
+## PBDS or something else?
+
+| Situation | Better choice |
+|--|--|
+| Values known in advance | [Fenwick tree](/ds/fenwick/classic-bit) on compressed values: several times faster |
+| Values unknown, queries must be answered at once | **PBDS** |
+| You must split or merge collections | [treap](/ds/balanced-bst/fhq-treap) |
+| You need sums of the $k$ smallest | Fenwick tree or treap with sums |
+| Compiler is not GCC | not available. Use a Fenwick tree or treap |
+
+PBDS nodes are large, around 40 bytes, and memory access is scattered. Expect about $10^6$ operations per second or a little more.
+
+## Example: inversions in three lines
+
+```cpp filename="pbds_inversions.hpp"
+// Pairs i < j with a[i] > a[j], without compressing values. O(n log n).
+ll inversions_pbds(const vector<int>& a) {
+    OrderedMultiset s;
+    ll total = 0;
+    for (int x : a) {
+        total += s.size() - s.count_less(x) - s.count_equal(x);       // earlier and larger
+        s.insert(x);
+    }
+    return total;
+}
+```
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "List Removals", platform: "CSES", link: "https://cses.fi/problemset/task/1749", difficulty: "—", concepts: [], why: "Find and delete the k-th remaining element.", tier: "warmup" },
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "All operations in one problem.", tier: "warmup" },
+  { name: "Josephus Problem II", platform: "CSES", link: "https://cses.fi/problemset/task/2163", difficulty: "—", concepts: [], why: "Positions modulo the remaining size.", tier: "standard" },
+  { name: "Salary Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1144", difficulty: "—", concepts: [], why: "Count within a range of values, with changes.", tier: "standard" },
+  { name: "Nested Ranges Count", platform: "CSES", link: "https://cses.fi/problemset/task/2169", difficulty: "—", concepts: [], why: "Sweep by one end, order by the other.", tier: "standard" },
+  { name: "Multiset", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1354/D", difficulty: "1900", concepts: ["binary search", "data structures"], why: "Tight memory: PBDS fails here. Find out why, and use a Fenwick tree.", tier: "standard" },
+  { name: "Greetings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1915/F", difficulty: "1500", concepts: ["data structures", "divide and conquer"], why: "Nested segments as inversions.", tier: "advanced" }
+]} />
+## Where to go next
+
+That completes associative containers. Continue with [Heaps](/ds/heap) for when you only need the smallest element, or [Balanced BSTs](/ds/balanced-bst) to see how such trees are built.
+
+**Further reading:** [GCC manual: Policy-Based Data Structures](https://gcc.gnu.org/onlinedocs/libstdc++/manual/policy_data_structures.html) · [Codeforces blog: C++ STL: Policy based data structures](https://codeforces.com/blog/entry/11080)

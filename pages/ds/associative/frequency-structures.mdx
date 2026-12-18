@@ -1,0 +1,140 @@
+---
+title: "Frequency Structures"
+description: "Count occurrences while elements come and go, and always know the most common one"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Frequency Structures
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Maps & Hash Maps", href: "/ds/associative/maps" }]} />
+
+**The problem.** Elements are added and removed one at a time. After each step, report the count of the most common element.
+
+Counting alone is easy: `cnt[x]++` and `cnt[x]--`. The difficulty is the maximum. When the most common element loses a copy, what is the new maximum?
+
+## Count the counts
+
+Keep a second table: `having[c]` is the number of different values that currently occur exactly $c$ times.
+
+When $x$ goes from $c$ to $c + 1$ copies, it leaves group $c$ and joins group $c + 1$. Two numbers change.
+
+Now the maximum is easy to maintain, because a count changes by only **one** at a time:
+
+- **Adding:** if the new count is above the maximum, it *is* the new maximum.
+- **Removing:** if the old count was the maximum and its group is now empty, the new maximum is exactly one less, because the element we just changed is sitting there.
+
+```cpp filename="frequency.hpp"
+// Multiset of values 0..V-1 with the highest count, all O(1).
+struct FrequencyTable {
+    vector<int> cnt, having;                      // having[c]: number of values that occur c times
+    int top = 0;                                  // highest count
+    FrequencyTable(int V, int max_size) : cnt(V), having(max_size + 2) { having[0] = V; }
+    void add(int x) {
+        having[cnt[x]]--;
+        having[++cnt[x]]++;
+        top = max(top, cnt[x]);
+    }
+    void remove(int x) {                          // x must be present
+        having[cnt[x]]--;
+        if (cnt[x] == top && having[top] == 0) top--;
+        having[--cnt[x]]++;
+    }
+    int most_common_count() const { return top; }
+    int how_many_at_top() const { return having[top]; }
+};
+```
+
+This is also the perfect partner for [Mo's algorithm](/ds/sqrt/mos-algorithm), which needs constant-time `add` and `remove`.
+
+## Which element is it?
+
+If you need the element and not only its count, keep a `set` of values for each count, or one `set<pair<int,int>>` of (count, value). Each change is then one erase and one insert, $O(\log n)$:
+
+```cpp filename="ranked_frequency.hpp"
+// Like above, but knows which value is most common (the smallest one on ties). O(log n).
+struct RankedFrequency {
+    map<int, int> cnt;
+    set<pair<int, int>> order;                    // {-count, value}: the best comes first
+    void change(int x, int delta) {
+        int& c = cnt[x];
+        if (c > 0) order.erase({-c, x});
+        c += delta;
+        if (c > 0) order.insert({-c, x});
+        else cnt.erase(x);
+    }
+    int most_common() const { return order.begin()->second; }
+};
+```
+
+The general rule: **never change a key that is inside a set.** Take it out, change it, put it back.
+
+## Majority: more than half, with no memory
+
+Does some value fill more than half of an array? There is a method that uses just two variables.
+
+Let different values cancel each other in pairs. Each cancellation removes at most one copy of the majority value and at least one of the others. Since the majority has more than half, some of it must survive.
+
+```cpp filename="majority.hpp"
+// The value that occurs more than n/2 times, if there is one (Boyer-Moore). O(n) time, O(1) memory.
+optional<int> majority(const vector<int>& a) {
+    int candidate = 0, votes = 0;
+    for (int x : a) {
+        if (votes == 0) candidate = x;
+        votes += x == candidate ? 1 : -1;
+    }
+    if (2 * count(a.begin(), a.end(), candidate) > (ll)a.size()) return candidate;
+    return nullopt;                               // the survivor was not a true majority
+}
+```
+
+The second pass is necessary. In `[1, 2, 3]` some value survives, but none is a majority.
+
+The state (candidate, votes) of two pieces can be **combined** by cancelling them against each other. So a [segment tree](/ds/segment-tree/basic) can find the majority candidate of any range, and counting its occurrences there confirms or rejects it.
+
+## Windows with a count condition
+
+"Longest block in which no value occurs more than $k$ times" is a [sliding window](/ds/basic/arrays) over a frequency table: extend right, and shrink from the left while the condition fails.
+
+Blocks with **exactly** $k$ distinct values do not form a single window. Count "at most $k$" minus "at most $k-1$" instead.
+
+```cpp filename="exactly_k.hpp"
+// Contiguous blocks with at most k distinct values (values 0..V-1). O(n).
+ll at_most_distinct(const vector<int>& a, int V, int k) {
+    vector<int> cnt(V);
+    ll total = 0;
+    int distinct = 0, l = 0;
+    for (int r = 0; r < (int)a.size(); r++) {
+        if (cnt[a[r]]++ == 0) distinct++;
+        while (distinct > k) if (--cnt[a[l++]] == 0) distinct--;
+        total += r - l + 1;                       // every start from l to r works
+    }
+    return total;
+}
+ll exactly_distinct(const vector<int>& a, int V, int k) {
+    return at_most_distinct(a, V, k) - (k > 0 ? at_most_distinct(a, V, k - 1) : 0);
+}
+```
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Playlist", platform: "CSES", link: "https://cses.fi/problemset/task/1141", difficulty: "—", concepts: [], why: "Window with no repeats.", tier: "warmup" },
+  { name: "Distinct Values Subarrays II", platform: "CSES", link: "https://cses.fi/problemset/task/2428", difficulty: "—", concepts: [], why: "At most k distinct values, exactly as above.", tier: "standard" },
+  { name: "Distinct Characters Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1234/D", difficulty: "1600", concepts: ["data structures"], why: "Distinct letters in a range, with changes.", tier: "standard" },
+  { name: "Machine Learning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/940/F", difficulty: "2600", concepts: ["brute force", "data structures"], why: "Counts of counts inside Mo's algorithm.", tier: "standard" },
+  { name: "Cut and Stick", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1514/D", difficulty: "2000", concepts: ["binary search", "data structures"], why: "Majority of a range.", tier: "standard" },
+  { name: "Array Destruction", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1474/C", difficulty: "1700", concepts: ["brute force", "constructive algorithms"], why: "Multisets with forced choices.", tier: "standard" },
+  { name: "Exposition", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/6/E", difficulty: "1900", concepts: ["binary search", "data structures"], why: "Window where max \u2212 min stays small.", tier: "advanced" },
+  { name: "One Occurrence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/F", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "A value that occurs exactly once in the range.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Policy-Based Structures](/ds/associative/policy-based) add order statistics to the toolbox. For frequency *inside a range*, see [Range Frequency Queries](/ds/range-queries/range-frequency).
+
+**Further reading:** R. S. Boyer and J S. Moore, *MJRTY: A Fast Majority Vote Algorithm*, 1981

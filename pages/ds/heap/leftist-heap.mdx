@@ -1,0 +1,110 @@
+---
+title: "Leftist & Skew Heap"
+description: "Combine two heaps into one in O(log n) with a single short function that does everything else too"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Leftist & Skew Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Binary Heap", href: "/ds/heap/binary-heap" }]} />
+
+Two hospitals merge, and their waiting lists, ordered by urgency, must become one. With [binary heaps](/ds/heap/binary-heap), you would have to re-insert one list entirely.
+
+A **leftist heap** does it in $O(\log n)$. Better still, merging becomes the *only* operation you write:
+
+- **insert** $x$: merge with a heap that contains only $x$
+- **remove the top**: merge its left and right subtrees
+
+## Merging, first attempt
+
+We have two trees, each with its smallest element on top. The smaller of the two tops becomes the new top. Keep its left subtree, and merge its right subtree with the other tree, recursively.
+
+Each step moves one level down a **right** edge. So the cost is the length of the two rightmost paths. If those are short we win, but nothing so far prevents them from being long.
+
+## Keep the right side short
+
+Define the **rank** of a node as the number of nodes on its rightmost path. The rule: *the left child's rank is at least the right child's rank*. Whenever a merge breaks the rule, swap the two children. Nothing else depends on which child is left and which is right.
+
+<Callout type="proof" title="The rightmost path has at most log₂(n + 1) nodes">
+Claim: a tree whose root has rank $r$ contains at least $2^r - 1$ nodes. For $r = 1$ this is clear. For larger $r$, the right child has rank $r - 1$ and, by the rule, the left child has rank at least $r - 1$. So there are at least $1 + 2(2^{r-1} - 1) = 2^r - 1$ nodes. Therefore $r \le \log_2(n+1)$.
+</Callout>
+
+The left side can be very deep. That does not matter, since merging never goes there.
+
+```cpp filename="leftist.hpp"
+// Many min-heaps sharing one pool of nodes. Node 0 means "empty". merge, push, pop: O(log n).
+struct LeftistHeaps {
+    vector<ll> key;
+    vector<int> l, r, rank;
+    LeftistHeaps() : key(1), l(1), r(1), rank(1) {}
+
+    int single(ll k) {                            // a new heap with one element
+        key.push_back(k); l.push_back(0); r.push_back(0); rank.push_back(1);
+        return key.size() - 1;
+    }
+    int merge(int a, int b) {                     // returns the new root; a and b are used up
+        if (!a || !b) return a + b;
+        if (key[b] < key[a]) swap(a, b);
+        r[a] = merge(r[a], b);
+        if (rank[l[a]] < rank[r[a]]) swap(l[a], r[a]);
+        rank[a] = rank[r[a]] + 1;
+        return a;
+    }
+    int push(int root, ll k) { return merge(root, single(k)); }
+    int pop(int root) { return merge(l[root], r[root]); }
+    ll top(int root) const { return key[root]; }
+};
+```
+
+## Skew heaps: forget the ranks
+
+What if we do not store ranks and swap the children **every time**?
+
+```cpp filename="skew.hpp"
+struct SkewNode { ll key; SkewNode *l = nullptr, *r = nullptr; };
+
+// Merges two min-heaps. Amortized O(log n).
+SkewNode* skew_merge(SkewNode* a, SkewNode* b) {
+    if (!a) return b;
+    if (!b) return a;
+    if (b->key < a->key) swap(a, b);
+    a->r = skew_merge(a->r, b);
+    swap(a->l, a->r);                             // always
+    return a;
+}
+```
+
+This is a **skew heap**. A path that was just long on the right is moved to the left, where it does no harm. A single merge can still be slow, even $O(n)$, but the average over any sequence is $O(\log n)$.
+
+| | Leftist | Skew |
+|--|--|--|
+| Extra memory | one rank per node | none |
+| Guarantee | every merge $O(\log n)$ | only on average |
+| Recursion depth | at most about $2 \log_2 n$ | can be $O(n)$: stack risk |
+| Can be made [persistent](/ds/heap/persistent-heap) | yes | not safely |
+
+Prefer the leftist version unless you are in a great hurry.
+
+## Adding to all elements at once
+
+With a **pending value** at the root you can add $v$ to every key in a heap in $O(1)$. Push it down to the children just before you look at them, in `merge` and in `pop`. It is the same idea as [lazy propagation](/ds/segment-tree/lazy-propagation), and it is needed for the minimum arborescence algorithm.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Roads in Yusland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/671/D", difficulty: "2900", concepts: ["data structures", "dp"], why: "Cheapest set of paths covering a tree: heaps of offers, merged upwards.", tier: "standard" },
+  { name: "Forbidden Value", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1455/G", difficulty: "2900", concepts: ["data structures", "dp"], why: "Merge with \"add to all\" on a program's branches. Compare small-to-large.", tier: "standard" },
+  { name: "Directed MST", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/directedmst", difficulty: "—", concepts: [], why: "Minimum arborescence: merge plus \"add to all\".", tier: "advanced" }
+]} />
+## Where to go next
+
+The [pairing heap](/ds/heap/pairing-heap) merges in $O(1)$. For typical problems, see [Meldable Heaps in Contests](/ds/heap/meldable-heap).
+
+**Further reading:** [cp-algorithms: Randomized Heap](https://cp-algorithms.com/data_structures/randomized_heap.html) · D. D. Sleator and R. E. Tarjan, *Self-Adjusting Heaps*, 1986

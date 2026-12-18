@@ -1,0 +1,133 @@
+---
+title: "Pairing Heap"
+description: "A heap with almost no rules that turns out to be one of the fastest. Constant-time insert and merge, and a two-pass removal"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Pairing Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Leftist & Skew Heap", href: "/ds/heap/leftist-heap" }]} />
+
+How little structure can a heap have and still be fast? The pairing heap allows **any number of children** per node, in any order. The only rule is the heap rule: no child is smaller than its parent.
+
+## Operations
+
+**Merge** two heaps: compare the tops. The loser becomes a child of the winner. That is $O(1)$.
+
+**Insert**: merge with a single node. $O(1)$.
+
+**Lower a key**: if the node now beats its parent, cut it off together with its subtree and merge it with the root. $O(1)$ work.
+
+**Remove the top**: here the bill arrives. The root's children, possibly very many, are left without a parent and must be combined into one tree.
+
+## Combining the orphans
+
+Merging them one after another into a single tree works, but can be slow again and again. The trick that gives the heap its name is to use **two passes**:
+
+1. Left to right: merge the children **in pairs**.
+2. Right to left: merge the resulting trees into one.
+
+For children `5 3 8 6 7`, the first pass makes (5,3) → 3, (8,6) → 6, and 7 alone. The second pass merges 7 with 6 → 6, then with 3 → 3.
+
+Pairing halves the number of trees that can ever be direct children again, so the next removal has less to do. The result is $O(\log n)$ amortized.
+
+## The code
+
+Each node stores its first child and its next sibling. That is enough for any number of children.
+
+```cpp filename="pairing_heap.hpp"
+// Min-heap. push and merge O(1), pop amortized O(log n), lower amortized below O(log n).
+struct PairingHeap {
+    struct Node { ll key; int child = -1, next = -1, prev = -1; };    // prev: left sibling, or parent if first
+    vector<Node> t;
+    int root = -1, count = 0;
+
+    int link(int a, int b) {                      // a and b are roots without siblings
+        if (a == -1) return b;
+        if (b == -1) return a;
+        if (t[b].key < t[a].key) swap(a, b);
+        t[b].next = t[a].child;
+        t[b].prev = a;
+        if (t[a].child != -1) t[t[a].child].prev = b;
+        t[a].child = b;
+        return a;
+    }
+    int push(ll k) {                              // returns a handle for lower()
+        t.push_back({k});
+        root = link(root, t.size() - 1);
+        count++;
+        return t.size() - 1;
+    }
+    ll top() const { return t[root].key; }
+    void pop() {
+        vector<int> trees;                        // first pass: link neighbours in pairs
+        for (int c = t[root].child; c != -1;) {
+            int d = t[c].next, rest = d == -1 ? -1 : t[d].next;
+            t[c].next = t[c].prev = -1;
+            if (d != -1) t[d].next = t[d].prev = -1;
+            trees.push_back(link(c, d));
+            c = rest;
+        }
+        root = -1;                                // second pass: from right to left
+        for (int i = (int)trees.size() - 1; i >= 0; i--) root = link(trees[i], root);
+        count--;
+    }
+    void lower(int x, ll k) {                     // k <= current key; x must still be in the heap
+        t[x].key = k;
+        if (x == root) return;
+        int p = t[x].prev, nx = t[x].next;        // cut x out of its sibling list
+        if (t[p].child == x) t[p].child = nx;
+        else t[p].next = nx;
+        if (nx != -1) t[nx].prev = p;
+        t[x].next = t[x].prev = -1;
+        root = link(root, x);
+    }
+    bool empty() const { return count == 0; }
+};
+```
+
+To merge two separate heaps, let them share one pool `t` and call `link` on their roots.
+
+Both passes use loops. A recursive version is shorter, but may go as deep as the number of children and overflow the stack.
+
+## How fast is it really?
+
+| Operation | Bound |
+|--|--|
+| insert, merge, read top | $O(1)$ |
+| remove top | $O(\log n)$ amortized |
+| lower a key | between $\Omega(\log \log n)$ and $O(2^{2\sqrt{\log \log n}})$, amortized |
+
+The exact cost of lowering a key is still an open question, more than thirty years after the heap was invented. In practice it behaves like a small constant. Pairing heaps usually beat [Fibonacci heaps](/ds/heap/fibonacci-heap), which have better bounds on paper.
+
+## In GCC, ready to use
+
+```cpp
+#include <ext/pb_ds/priority_queue.hpp>
+__gnu_pbds::priority_queue<int, greater<int>> a, b;       // a pairing heap by default
+auto it = a.push(5);      // returns a handle
+a.modify(it, 3);          // change the key
+a.erase(it);              // delete it
+a.join(b);                // moves everything from b into a
+```
+
+If you need merging in a contest, this is the least typing.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "Dijkstra with true key lowering.", tier: "standard" },
+  { name: "Forbidden Value", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1455/G", difficulty: "2900", concepts: ["data structures", "dp"], why: "Many heaps that are merged: try `join`.", tier: "standard" },
+  { name: "Roads in Yusland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/671/D", difficulty: "2900", concepts: ["data structures", "dp"], why: "Heaps merged up a tree.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Meldable Heaps in Contests](/ds/heap/meldable-heap) shows the problems where all of this pays off.
+
+**Further reading:** M. Fredman, R. Sedgewick, D. Sleator, R. Tarjan, *The Pairing Heap: A New Form of Self-Adjusting Heap*, 1986 · [GCC manual: Policy-Based Data Structures](https://gcc.gnu.org/onlinedocs/libstdc++/manual/policy_data_structures.html)

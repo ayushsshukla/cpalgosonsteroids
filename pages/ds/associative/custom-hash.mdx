@@ -1,0 +1,134 @@
+---
+title: "Custom Hash Functions"
+description: "How a hash table works, why the default hash can be broken on purpose, a safe replacement, and hashing pairs and vectors"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Custom Hash Functions
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Maps & Hash Maps", href: "/ds/associative/maps" }]} />
+
+## How a hash table works
+
+Take an array of $B$ drawers, called buckets. A **hash function** turns each key into a number, and the remainder modulo $B$ says which drawer it belongs to. To find a key, compute its drawer and look only there.
+
+If keys spread evenly, each drawer holds about one key, and every operation is $O(1)$. If many keys land in the same drawer, you must search through all of them, and an operation becomes $O(n)$. Two keys sharing a drawer is called a **collision**.
+
+Everything therefore depends on the keys spreading out.
+
+## How it breaks
+
+In GCC, the hash of an integer is *the integer itself*. And the number of buckets comes from a fixed, public list of primes, such as 107897.
+
+So an attacker inserts the keys $107897, 2 \cdot 107897, 3 \cdot 107897, \dots$. All of them have remainder 0 and fall into one drawer. With $2 \cdot 10^5$ such keys, the program needs about $2 \cdot 10^{10}$ steps.
+
+On platforms where others can hack your solution, this really happens.
+
+## The defence
+
+Two ingredients:
+
+1. **Scramble.** Use a function in which changing one input bit changes about half of the output bits, so that patterns in the keys disappear.
+2. **Surprise.** Mix in a random number chosen when the program starts. Then no input can be prepared in advance.
+
+```cpp filename="safe_hash.hpp"
+struct SafeHash {
+    static uint64_t mix(uint64_t x) {             // splitmix64: scrambles all bits
+        x += 0x9e3779b97f4a7c15;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111eb;
+        return x ^ (x >> 31);
+    }
+    static uint64_t seed() {                      // different in every run
+        static const uint64_t s = chrono::steady_clock::now().time_since_epoch().count();
+        return s;
+    }
+    size_t operator()(uint64_t x) const { return mix(x + seed()); }
+    template <class A, class B>
+    size_t operator()(const pair<A, B>& p) const {            // order matters: (1,2) differs from (2,1)
+        return mix((*this)(p.first) + (uint64_t)p.second);
+    }
+    template <class T>
+    size_t operator()(const vector<T>& v) const {
+        uint64_t h = mix(v.size() + seed());
+        for (const T& x : v) h = mix(h + (uint64_t)x);
+        return h;
+    }
+};
+```
+
+```cpp
+unordered_map<ll, int, SafeHash> cnt;
+unordered_set<pair<int, int>, SafeHash> edges;        // pairs of integers work too
+```
+
+You do not need to understand the constants. They were found by experiment, and they scramble well.
+
+<Callout type="warning" title="Do not combine hashes with a plain XOR">
+Using `h(a) ^ h(b)` for a pair gives $(1,2)$ and $(2,1)$ the same hash, and every pair $(a, a)$ gets 0. Scramble after each part, as above.
+</Callout>
+
+## Making it faster
+
+`cnt.reserve(n)` creates enough buckets at the start and avoids rebuilding the table as it grows.
+
+GCC also contains a second hash table, `gp_hash_table`, which stores entries directly in one array. It is often several times faster:
+
+```cpp
+#include <ext/pb_ds/assoc_container.hpp>
+__gnu_pbds::gp_hash_table<ll, int, SafeHash> cnt;
+```
+
+It needs the safe hash even more urgently, because its table sizes are powers of two and simple patterns hurt it badly.
+
+## Hashing as a tool for comparing
+
+A hash can also stand in for a large object: if two hashes are equal, the objects are *almost certainly* equal.
+
+A beautiful example is **XOR hashing** of sets. Give each value a random 64-bit number. The hash of a set is the XOR of its members' numbers.
+
+- The order of the elements does not matter.
+- Adding or removing one element is a single XOR.
+- With prefix XORs, you get the hash of any range.
+
+For example, a range contains each of its values an **even** number of times exactly when its XOR is 0, up to a tiny error probability.
+
+```cpp filename="even_ranges.hpp"
+// Number of contiguous blocks in which every value occurs an even number of times. O(n) expected.
+ll even_blocks(const vector<int>& a) {
+    unordered_map<uint64_t, ll, SafeHash> seen;
+    SafeHash code;                                // a random number for every value
+    uint64_t prefix = 0;
+    ll count = 0;
+    seen[0] = 1;
+    for (int x : a) {
+        prefix ^= code((uint64_t)x);
+        count += seen[prefix]++;
+    }
+    return count;
+}
+```
+
+How likely is a wrong answer? With $k$ different objects and 64-bit hashes, the chance that any two collide is about $k^2 / 2^{65}$. For $k = 10^6$ that is below one in ten million. With 32-bit hashes it would be almost certain. See [hashing probability](/math/probability/hashing-probability) for the calculation.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Kazaee", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1746/F", difficulty: "2800", concepts: ["data structures", "hashing"], why: "Every count divisible by k: random subsets and Fenwick trees.", tier: "standard" },
+  { name: "Three Occurrences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1418/G", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Blocks where every value occurs exactly three times.", tier: "standard" },
+  { name: "The Untended Antiquity", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/869/E", difficulty: "2400", concepts: ["data structures", "hashing"], why: "Random numbers on rectangles decide whether two cells are separated.", tier: "standard" },
+  { name: "The Number of Subpermutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1175/F", difficulty: "2500", concepts: ["brute force", "data structures"], why: "Find blocks that are permutations, using XOR hashes.", tier: "advanced" },
+  { name: "Hossam and Range Minimum Query", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1771/F", difficulty: "2500", concepts: ["binary search", "bitmasks"], why: "Smallest value with an odd count in a range, online.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Frequency Structures](/ds/associative/frequency-structures) put these maps to work.
+
+**Further reading:** [Codeforces blog: Blowing up unordered_map, and how to stop getting hacked on it](https://codeforces.com/blog/entry/62393)

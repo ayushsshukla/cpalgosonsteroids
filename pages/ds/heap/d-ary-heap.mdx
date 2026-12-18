@@ -1,0 +1,111 @@
+---
+title: "D-ary Heap"
+description: "More children per node means a flatter tree. When that helps, and a 4-ary heap that can lower keys"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# D-ary Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Binary Heap", href: "/ds/heap/binary-heap" }]} />
+
+A [binary heap](/ds/heap/binary-heap) gives each node two children. Why not four?
+
+With $d$ children per node the tree is flatter: height $\log_d n$ instead of $\log_2 n$. The two basic moves react differently:
+
+| Move | Steps | Comparisons per step | Total |
+|--|--|--|--|
+| **Up** (after insert, or lowering a key) | $\log_d n$ | 1 | $\log_d n$ |
+| **Down** (after removing the top) | $\log_d n$ | $d$ | $d \log_d n$ |
+
+Going up gets cheaper as $d$ grows. Going down gets more expensive. For $d = 4$ the down move costs $4 \cdot \tfrac12 \log_2 n = 2 \log_2 n$ comparisons, the *same* as a binary heap, while the up move is twice as short. So $d = 4$ costs nothing in theory and gains on inserts.
+
+There is a second gain. The four children lie next to each other in memory, usually in one or two [cache lines](/ds/foundations/cache), so looking at all of them is hardly slower than looking at one.
+
+## Where it matters: lowering keys
+
+In [Dijkstra's algorithm](/graphs/shortest-paths-mst), each of $m$ edges may lower a distance, but only $n$ nodes are removed. In dense graphs $m$ is much larger than $n$, so up moves dominate. Choosing $d \approx m / n$ balances the two sides, for a total of $O(m \log_{m/n} n)$.
+
+To lower the key of a node already in the heap, we must know **where** it is. Keep a position for every item and update it at each swap. This is called an *indexed* heap.
+
+```cpp filename="indexed_heap.hpp"
+// Min-heap over items 0..n-1 with keys that can be lowered. D children per node.
+template <int D = 4>
+struct IndexedHeap {
+    vector<int> h, pos;                           // h: items in heap order; pos[item]: index in h, or -1
+    vector<ll> key;
+    IndexedHeap(int n) : pos(n, -1), key(n, LLONG_MAX) {}
+    bool empty() const { return h.empty(); }
+    void place(int i, int item) { h[i] = item; pos[item] = i; }
+
+    void push_or_lower(int item, ll k) {          // insert, or lower the key if k is smaller
+        if (pos[item] == -1) { h.push_back(item); pos[item] = h.size() - 1; }
+        else if (k >= key[item]) return;
+        key[item] = k;
+        int i = pos[item];
+        while (i > 0 && key[h[(i - 1) / D]] > k) { place(i, h[(i - 1) / D]); i = (i - 1) / D; }
+        place(i, item);
+    }
+    int pop() {                                   // removes and returns the item with the smallest key
+        int res = h[0], last = h.back();
+        pos[res] = -1;
+        h.pop_back();
+        if (h.empty()) return res;
+        int i = 0, n = h.size();
+        while (D * i + 1 < n) {
+            int best = D * i + 1;
+            for (int c = best + 1; c < min(n, D * i + D + 1); c++) if (key[h[c]] < key[h[best]]) best = c;
+            if (key[h[best]] >= key[last]) break;
+            place(i, h[best]);
+            i = best;
+        }
+        place(i, last);
+        return res;
+    }
+};
+```
+
+Instead of swapping at each step, the code moves others into the hole and puts the item down once at the end. That halves the number of writes.
+
+```cpp filename="dijkstra_dary.hpp"
+// Shortest distances from s; unreachable nodes get LLONG_MAX. Weights >= 0.
+vector<ll> dijkstra(const vector<vector<pair<int, int>>>& g, int s) {
+    IndexedHeap<4> heap(g.size());
+    heap.push_or_lower(s, 0);
+    vector<char> done(g.size());
+    while (!heap.empty()) {
+        int u = heap.pop();
+        done[u] = 1;
+        for (auto [v, w] : g[u])
+            if (!done[v]) heap.push_or_lower(v, heap.key[u] + w);
+    }
+    return heap.key;
+}
+```
+
+The heap never holds more than $n$ items. The usual version with repeated pushes can hold up to $m$.
+
+## Should you bother?
+
+For typical contest graphs, `priority_queue` with lazy deletion is fine. Reach for this when the graph has several million edges, the time limit is tight, or memory is limited.
+
+If the graph is *very* dense, with $m$ close to $n^2$, skip heaps altogether. The simple $O(n^2)$ version of Dijkstra with a plain array is faster.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "Replace `priority_queue` and compare the running time.", tier: "warmup" },
+  { name: "Shortest Path", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/shortest_path", difficulty: "—", concepts: [], why: "Large input, with path recovery.", tier: "standard" },
+  { name: "Dijkstra?", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/20/C", difficulty: "1900", concepts: ["graphs", "shortest paths"], why: "Classic Dijkstra with path recovery.", tier: "standard" },
+  { name: "Flight Discount", platform: "CSES", link: "https://cses.fi/problemset/task/1195", difficulty: "—", concepts: [], why: "Two layers of states, so more edges per node.", tier: "standard" }
+]} />
+## Where to go next
+
+Binary and d-ary heaps cannot be merged quickly. [Leftist heaps](/ds/heap/leftist-heap) can.
+
+**Further reading:** D. B. Johnson, *Efficient Algorithms for Shortest Paths in Sparse Networks*, 1977

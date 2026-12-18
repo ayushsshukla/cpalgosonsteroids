@@ -1,0 +1,35 @@
+---
+title: "Heap Ecosystem"
+description: "Always know the smallest element. From the everyday priority queue to heaps that merge"
+---
+
+
+# Heap Ecosystem
+
+A heap answers one question quickly: **what is the smallest element right now?** You can add elements at any time and remove the smallest.
+
+It keeps much less order than a sorted [set](/ds/associative/sets), and that is why it is simpler and faster.
+
+## Read in this order
+
+| Page | Why read it |
+|--|--|
+| [Binary Heap](/ds/heap/binary-heap) | The one inside `priority_queue`. Start here, as most people need nothing else |
+| [D-ary Heap](/ds/heap/d-ary-heap) | A small change that speeds up shortest paths |
+| [Leftist & Skew Heap](/ds/heap/leftist-heap) | Two heaps become one in $O(\log n)$, in ten lines |
+| [Pairing Heap](/ds/heap/pairing-heap) | Even simpler, and very fast in practice |
+| [Meldable Heaps in Contests](/ds/heap/meldable-heap) | Where merging heaps is the key to the problem |
+| [Persistent Heap](/ds/heap/persistent-heap) | Keep old versions; the $k$ shortest paths |
+| [Fibonacci Heap](/ds/heap/fibonacci-heap) | Famous in theory, rarely used in practice, and why |
+
+## Costs at a glance
+
+| | insert | read min | remove min | merge two | decrease a key |
+|--|--|--|--|--|--|
+| Binary | $O(\log n)$ | $O(1)$ | $O(\log n)$ | $O(n)$ | $O(\log n)$ |
+| Leftist | $O(\log n)$ | $O(1)$ | $O(\log n)$ | $O(\log n)$ | $O(\log n)$ with parent links |
+| Skew | $O(\log n)$* | $O(1)$ | $O(\log n)$* | $O(\log n)$* | – |
+| Pairing | $O(1)$ | $O(1)$ | $O(\log n)$* | $O(1)$ | below $O(\log n)$* |
+| Fibonacci | $O(1)$ | $O(1)$ | $O(\log n)$* | $O(1)$ | $O(1)$* |
+
+A star means *amortized*: a single operation may be slow, but the average over a long sequence is as stated.

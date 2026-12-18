@@ -1,0 +1,168 @@
+---
+title: "Sets & Ordered Sets"
+description: "A collection that keeps itself sorted. Neighbour queries, multisets, storing intervals, and the mistakes that cost contests"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Sets & Ordered Sets
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
+
+A `set` is a bag of distinct values that keeps itself in sorted order. Insert, erase and search all take $O(\log n)$.
+
+```cpp
+set<int> s;
+s.insert(5);                     // ignored if 5 is already there
+s.erase(5);                      // fine even if 5 is absent
+s.count(5);                      // 0 or 1
+*s.begin();                      // smallest (s must not be empty)
+*s.rbegin();                     // largest
+for (int x : s) { }              // visits values in increasing order
+```
+
+## The reason to use it: neighbours
+
+A hash table can also say whether 5 is present. Only an *ordered* set can tell you what is **nearest** to 5.
+
+- `s.lower_bound(x)` points to the first value $\ge x$
+- `s.upper_bound(x)` points to the first value $\gt x$
+- the element just before either of these is the largest value below
+
+```cpp filename="neighbours.hpp"
+// Distance from x to the closest value in s (s is not empty). O(log n).
+ll closest_distance(const set<ll>& s, ll x) {
+    ll best = LLONG_MAX;
+    auto it = s.lower_bound(x);                   // first value >= x
+    if (it != s.end()) best = *it - x;
+    if (it != s.begin()) best = min(best, x - *prev(it));
+    return best;
+}
+```
+
+The two `if`s matter. `end()` is a position *after* the last element, and reading it is undefined. Stepping back from `begin()` is just as bad.
+
+<Callout type="warning" title="s.lower_bound(x), not lower_bound(s.begin(), s.end(), x)">
+The second form compiles and gives correct results, but it walks through the set one element at a time: $O(n)$ per call. This is one of the most common reasons for a mysterious time limit.
+</Callout>
+
+## Multiset: duplicates allowed
+
+`multiset` keeps every copy. The trap is in `erase`:
+
+```cpp
+multiset<int> m = {3, 3, 3};
+m.erase(3);                      // removes ALL copies of 3
+m.erase(m.find(3));              // removes one copy (3 must be present)
+```
+
+A multiset is a [heap](/ds/heap) that can also delete from the middle. It is a comfortable way to keep the minimum *and* maximum of a moving window.
+
+## Worked example: the median of a changing collection
+
+Keep the numbers in two halves: `low` holds the smaller half and `high` the larger. If the sizes differ by at most one, the median is at the border.
+
+When a number arrives or leaves, put it in the right half, then move one element across if the sizes got out of balance.
+
+```cpp filename="median.hpp"
+// Lower median of a changing multiset: element number ceil(k/2) of k. All operations O(log n).
+struct MedianSet {
+    multiset<int> low, high;                      // low.size() == high.size() or one more
+    void balance() {
+        while (low.size() > high.size() + 1) { high.insert(*low.rbegin()); low.erase(prev(low.end())); }
+        while (low.size() < high.size()) { low.insert(*high.begin()); high.erase(high.begin()); }
+    }
+    void insert(int x) {
+        if (low.empty() || x <= *low.rbegin()) low.insert(x);
+        else high.insert(x);
+        balance();
+    }
+    void erase(int x) {                           // x must be present
+        auto it = low.find(x);
+        if (it != low.end()) low.erase(it);
+        else high.erase(high.find(x));
+        balance();
+    }
+    int median() const { return *low.rbegin(); }
+};
+```
+
+## Worked example: a set of intervals
+
+Keep a collection of non-overlapping intervals. When a new one arrives, merge it with everything it touches.
+
+Sort intervals by their start. Anything that overlaps the new interval sits right next to where it would be inserted. Each absorbed interval disappears for good, so the total work over all insertions is $O(n \log n)$.
+
+```cpp filename="intervals.hpp"
+// Union of closed integer intervals; [1,2] and [3,4] merge into [1,4]. Amortized O(log n).
+struct IntervalSet {
+    map<ll, ll> iv;                               // start -> end
+    ll covered = 0;                               // how many integers are covered
+    void add(ll l, ll r) {
+        auto it = iv.upper_bound(l);
+        if (it != iv.begin() && prev(it)->second >= l - 1) --it;      // touches the one before
+        while (it != iv.end() && it->first <= r + 1) {                // absorb everything it touches
+            l = min(l, it->first);
+            r = max(r, it->second);
+            covered -= it->second - it->first + 1;
+            it = iv.erase(it);
+        }
+        iv[l] = r;
+        covered += r - l + 1;
+    }
+    bool contains(ll x) const {
+        auto it = iv.upper_bound(x);
+        return it != iv.begin() && prev(it)->second >= x;
+    }
+};
+```
+
+## Sorting by your own rule
+
+Give the set a comparison that answers "does $a$ come before $b$?".
+
+```cpp
+auto by_length = [](const string& a, const string& b) {
+    return a.size() != b.size() ? a.size() < b.size() : a < b;
+};
+set<string, decltype(by_length)> s(by_length);
+```
+
+Two elements are considered **equal** when neither comes before the other. If the rule above compared only lengths, the set would keep just one word of each length. Always break ties. And never use `<=`: it claims that an element comes before itself, which breaks the set.
+
+## Changing while looping
+
+Erasing the current element destroys the iterator. `erase` returns the next one, so use that:
+
+```cpp
+for (auto it = s.begin(); it != s.end();)
+    if (*it % 2 == 0) it = s.erase(it);
+    else ++it;
+```
+
+Also remember that elements cannot be edited in place. To change a value, erase the old and insert the new.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Insert everything and print the size.", tier: "warmup" },
+  { name: "Concert Tickets", platform: "CSES", link: "https://cses.fi/problemset/task/1091", difficulty: "—", concepts: [], why: "Multiset: largest price not above a limit.", tier: "warmup" },
+  { name: "Traffic Lights", platform: "CSES", link: "https://cses.fi/problemset/task/1163", difficulty: "—", concepts: [], why: "A set of cut positions and a multiset of gaps.", tier: "standard" },
+  { name: "Room Allocation", platform: "CSES", link: "https://cses.fi/problemset/task/1164", difficulty: "—", concepts: [], why: "Sort arrivals; a set of rooms by free time.", tier: "standard" },
+  { name: "Sliding Window Median", platform: "CSES", link: "https://cses.fi/problemset/task/1076", difficulty: "—", concepts: [], why: "The median structure, with deletions.", tier: "standard" },
+  { name: "Coffee Break", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1041/C", difficulty: "1600", concepts: ["binary search", "data structures"], why: "Repeatedly find the next value that is at least d later.", tier: "standard" },
+  { name: "Glass Carving", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/527/C", difficulty: "1500", concepts: ["binary search", "data structures"], why: "Cutting glass: sets of cuts in each direction.", tier: "standard" },
+  { name: "Physical Education Lessons", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/915/E", difficulty: "2300", concepts: ["data structures", "implementation"], why: "Interval merging and splitting over a huge range.", tier: "advanced" },
+  { name: "Willem, Chtholly and Seniorious", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/896/C", difficulty: "2600", concepts: ["data structures", "probabilities"], why: "Ranges of equal values kept in a set.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Maps & Hash Maps](/ds/associative/maps) attach information to each key.
+
+**Further reading:** [USACO Guide: Introduction to Sets & Maps](https://usaco.guide/bronze/intro-sets) · [cppreference: std::set](https://en.cppreference.com/w/cpp/container/set)

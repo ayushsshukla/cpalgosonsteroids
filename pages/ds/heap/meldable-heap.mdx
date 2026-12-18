@@ -1,0 +1,110 @@
+---
+title: "Meldable Heaps in Contests"
+description: "Recognise problems where heaps must be merged, choose the shortest tool, and work through an example on a tree"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Meldable Heaps in Contests
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Leftist & Skew Heap", href: "/ds/heap/leftist-heap" }, { title: "Small-to-Large", href: "/ds/dsu/dsu-on-trees" }]} />
+
+"Meldable" means that two heaps can be combined into one. You need it when **groups merge and each group must keep answering "who is my smallest (or largest)?"**.
+
+## Three tools for the same job
+
+| Tool | Cost over $n$ elements | Code |
+|--|--|--|
+| Small-to-large: pour the smaller `priority_queue` into the larger | $O(n \log^2 n)$ | none, only `swap` |
+| [Leftist heap](/ds/heap/leftist-heap) | $O(n \log n)$ | 10 lines |
+| `__gnu_pbds::priority_queue` with `join` | $O(n \log n)$ | 1 line, GCC only |
+
+Start with small-to-large. It passes for $n$ up to about $5 \cdot 10^5$. Choose a leftist heap if that is too slow, or if you must add a value to a *whole* group.
+
+## Worked example: keep it under budget
+
+A company is a tree. Every person has a cost. For *each* manager, choose as many people from their subtree as possible with total cost at most $M$.
+
+For a single manager the greedy is easy: take the cheapest people. Equivalently, take everybody, and throw out the most expensive until the total fits.
+
+Now move up the tree. The key observation: **someone thrown out for a manager will never be chosen higher up.** Higher up there are more candidates and the same budget, so the limit on what is worth taking can only get stricter. So each person is thrown out at most once in the entire run.
+
+For every node, keep a max-heap of the people still chosen. Merge the children's heaps, add the node itself, and pop while the total is over budget.
+
+```cpp filename="budget.hpp"
+// parent[v] < v for v >= 1, parent[0] = -1. For every node: how many people in its subtree can be
+// chosen with total cost <= M. O(n log^2 n) with small-to-large merging.
+vector<int> choose_under_budget(const vector<int>& parent, const vector<ll>& cost, ll M) {
+    int n = parent.size();
+    vector<priority_queue<ll>> heap(n);
+    vector<ll> total(n);
+    vector<int> ans(n);
+    for (int v = n - 1; v >= 0; v--) {            // children have larger numbers, so they come first
+        heap[v].push(cost[v]);
+        total[v] += cost[v];
+        while (total[v] > M) { total[v] -= heap[v].top(); heap[v].pop(); }
+        ans[v] = heap[v].size();
+        if (v == 0) break;
+        int p = parent[v];
+        if (heap[v].size() > heap[p].size()) swap(heap[v], heap[p]);
+        while (!heap[v].empty()) { heap[p].push(heap[v].top()); heap[v].pop(); }
+        total[p] += total[v];
+    }
+    return ans;
+}
+```
+
+The general lesson: look for an argument that **removed elements never come back**. It turns an expensive repeated selection into cheap merging.
+
+## Worked example: make a sequence non-decreasing
+
+Change the numbers $a_1, \dots, a_n$ into a non-decreasing sequence and pay $\sum |a_i - b_i|$. What is the minimum?
+
+Cut the sequence into blocks in which all $b_i$ are equal. The best common value of a block is its **median**. If a block has a larger median than the next one, merge the two. Merging needs the median of the union, which a mergeable max-heap holding the lower half of each block provides.
+
+This special case has an even shorter solution with a single heap, known as the [slope trick](/math/optimization/slope-trick):
+
+```cpp filename="isotonic.hpp"
+// Minimum total |a[i] - b[i]| with b non-decreasing. O(n log n).
+ll make_nondecreasing(const vector<int>& a) {
+    priority_queue<int> h;
+    ll cost = 0;
+    for (int x : a) {
+        h.push(x);
+        if (h.top() > x) {                        // some earlier value is too high: meet in between
+            cost += h.top() - x;
+            h.pop();
+            h.push(x);
+        }
+    }
+    return cost;
+}
+```
+
+For a *strictly* increasing result, replace $a_i$ by $a_i - i$ first.
+
+## Where else merging heaps appears
+
+- **Minimum arborescence** (directed spanning tree): each group keeps a heap of incoming edges; "subtract from all" is needed when a cycle contracts.
+- **$k$ shortest paths:** heaps that share structure. See [Persistent Heap](/ds/heap/persistent-heap).
+- **Tree problems with one value per depth or leaf**, where the parent combines its children's lists and modifies only the top few.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Sonya and Problem Wihtout a Legend", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/713/C", difficulty: "2300", concepts: ["dp", "sortings"], why: "Strictly increasing, exactly the example above.", tier: "standard" },
+  { name: "Carrots for Rabbits", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1428/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Warm up the greedy \"improve the best candidate\".", tier: "standard" },
+  { name: "Roads in Yusland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/671/D", difficulty: "2900", concepts: ["data structures", "dp"], why: "Offers travel up a tree and expire.", tier: "standard" },
+  { name: "Forbidden Value", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1455/G", difficulty: "2900", concepts: ["data structures", "dp"], why: "Merge branches of a program; \"add to all\" needed.", tier: "advanced" },
+  { name: "Directed MST", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/directedmst", difficulty: "—", concepts: [], why: "The classic application of mergeable heaps.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Persistent Heap](/ds/heap/persistent-heap) keeps the old heaps alive after a merge.
+
+**Further reading:** [USACO Guide: Small-To-Large Merging](https://usaco.guide/plat/merging)

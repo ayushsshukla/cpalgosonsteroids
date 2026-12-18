@@ -1,0 +1,147 @@
+---
+title: "Fibonacci Heap"
+description: "The heap with the best bounds on paper. How laziness and one clever rule achieve them, and why you will rarely use it"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Fibonacci Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Pairing Heap", href: "/ds/heap/pairing-heap" }, { title: "Amortized Analysis", href: "/ds/foundations/amortized" }]} />
+
+[Dijkstra's algorithm](/graphs/shortest-paths-mst) removes each node once but may lower keys $m$ times. With a binary heap that is $O(m \log n)$. If lowering a key were $O(1)$, the total would fall to $O(m + n \log n)$. The Fibonacci heap was invented in 1984 for exactly this purpose.
+
+**You do not need it for contests.** Read this page for the ideas.
+
+## Idea 1: be lazy
+
+Keep a *list of trees*, each obeying the heap rule, and a pointer to the smallest root.
+
+- **Insert:** add a one-node tree to the list. Done.
+- **Merge:** join the two lists. Done.
+
+No tidying up. The mess is dealt with only when the minimum is removed, since we then have to search for the next one anyway.
+
+## Idea 2: tidy up like adding binary numbers
+
+When the smallest root is removed, its children become roots. Now combine trees until **no two roots have the same number of children**: whenever two have equal degree, link the larger root below the smaller.
+
+It is like carrying in binary addition. Afterwards at most one tree of each degree remains. If degrees are at most $O(\log n)$, there are only $O(\log n)$ roots left to search.
+
+The tidying may take long, but every link removes a root, and each root was paid for by an earlier cheap operation.
+
+## Idea 3: cut, but not too much
+
+To lower a key below its parent's, cut the node off and make it a root. That is $O(1)$.
+
+But if a node could lose many children, large degrees could belong to small trees, and the degree bound would fail. The rule that prevents it: **a node may lose one child. When it loses a second one, it is cut off as well.** A mark records the first loss. Cuts may cascade upwards, but each cascading cut clears a mark, which an earlier operation paid for.
+
+## Where the name comes from
+
+How small can a tree be whose root has $k$ children? Consider the children in the order in which they were attached. When the $i$-th was attached, the root already had at least $i - 1$ children, and links happen only between equal degrees. So the child had degree at least $i - 1$ at that time, and it has lost at most one since. Its degree is now at least $i - 2$.
+
+If $S_k$ is the smallest possible size, this gives
+
+$$S_k \ge 2 + S_0 + S_1 + \cdots + S_{k-2}$$
+
+The [Fibonacci numbers](/math/sequences/fibonacci) satisfy the same relation. So a root of degree $k$ has at least $F_{k+2} \ge \varphi^k$ nodes, and its degree is at most $\log_\varphi n \approx 1.44 \log_2 n$.
+
+## The code
+
+```cpp filename="fibonacci_heap.hpp"
+// Min-heap. push O(1), lower amortized O(1), pop amortized O(log n).
+struct FibonacciHeap {
+    struct Node { ll key; int parent = -1, degree = 0; bool marked = false; list<int> children; list<int>::iterator where; };
+    deque<Node> t;                                // a deque keeps nodes in place as it grows
+    list<int> roots;
+    int best = -1, count = 0;
+
+    int push(ll k) {                              // returns a handle
+        int x = t.size();
+        t.push_back({k});
+        t[x].where = roots.insert(roots.end(), x);
+        if (best == -1 || k < t[best].key) best = x;
+        count++;
+        return x;
+    }
+    ll top() const { return t[best].key; }
+    int pop() {                                   // removes the minimum and returns its handle
+        int x = best;
+        for (int c : t[x].children) t[c].parent = -1;
+        roots.splice(roots.end(), t[x].children);
+        roots.erase(t[x].where);
+        vector<int> by_degree(64, -1);            // tidy up: at most one root per degree
+        for (auto it = roots.begin(); it != roots.end();) {
+            int a = *it++;
+            while (by_degree[t[a].degree] != -1) {
+                int b = by_degree[t[a].degree];
+                by_degree[t[a].degree] = -1;
+                if (t[b].key < t[a].key) swap(a, b);
+                t[a].children.splice(t[a].children.end(), roots, t[b].where);     // b goes below a
+                t[b].parent = a;
+                t[b].marked = false;
+                t[a].degree++;
+            }
+            by_degree[t[a].degree] = a;
+        }
+        best = -1;
+        for (int r : roots) if (best == -1 || t[r].key < t[best].key) best = r;
+        count--;
+        return x;
+    }
+    void cut(int x) {
+        int p = t[x].parent;
+        roots.splice(roots.end(), t[p].children, t[x].where);
+        t[p].degree--;
+        t[x].parent = -1;
+        t[x].marked = false;
+    }
+    void lower(int x, ll k) {                     // k <= current key
+        t[x].key = k;
+        int p = t[x].parent;
+        if (p != -1 && k < t[p].key) {
+            cut(x);
+            while (t[p].parent != -1) {           // second child lost: cut the parent as well
+                if (!t[p].marked) { t[p].marked = true; break; }
+                int up = t[p].parent;
+                cut(p);
+                p = up;
+            }
+        }
+        if (k < t[best].key) best = x;
+    }
+    bool empty() const { return count == 0; }
+};
+```
+
+<Callout type="info" title="A detail in the loop">
+While tidying, a root may be moved out of the list. The iterator has already advanced past `a`, and any `b` taken from the table was visited earlier, so the loop never stands on a moved element.
+</Callout>
+
+## Why nobody uses it
+
+- Each node carries several pointers and flags, and is scattered over memory.
+- The constants hidden in $O(1)$ are large.
+- In most graphs, keys are lowered far less often than $m$ times.
+
+A binary or [4-ary heap](/ds/heap/d-ary-heap) with lazy deletion is faster in nearly every real test. When you need merging or key lowering, a [pairing heap](/ds/heap/pairing-heap) is both simpler and quicker.
+
+Its importance is theoretical. It proves that $O(m + n \log n)$ is possible, and algorithms are often stated "using a Fibonacci heap" for that reason.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "Implement Dijkstra with three heaps and compare real running times.", tier: "standard" },
+  { name: "Road Reparation", platform: "CSES", link: "https://cses.fi/problemset/task/1675", difficulty: "—", concepts: [], why: "Prim's algorithm also lowers keys.", tier: "standard" }
+]} />
+## Where to go next
+
+You have completed the heap section. Continue with [Balanced BSTs](/ds/balanced-bst) for full ordering, or [DSU](/ds/dsu) for merging groups without any order.
+
+**Further reading:** M. Fredman and R. Tarjan, *Fibonacci Heaps and Their Uses in Improved Network Optimization Algorithms*, 1987 · CLRS, chapter 19 (third edition)

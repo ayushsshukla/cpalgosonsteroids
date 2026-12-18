@@ -1,0 +1,149 @@
+---
+title: "Binary Heap"
+description: "How priority_queue works, how to delete arbitrary elements lazily, and the classic greedy patterns"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Binary Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Arrays & Vectors", href: "/ds/basic/arrays" }]} />
+
+## Using the one C++ gives you
+
+```cpp
+priority_queue<int> big;                                  // top() is the LARGEST
+priority_queue<int, vector<int>, greater<int>> small;     // top() is the SMALLEST
+small.push(5);    small.top();    small.pop();
+```
+
+The default is a *max*-heap, which surprises everyone once. Pairs are compared by their first part, then by their second, so `{distance, node}` works directly.
+
+## How it works
+
+Imagine a company in which every boss is at least as important as their direct reports. Nothing is said about two people in different departments. You cannot read off a sorted list, but the most important person is always at the top.
+
+A **binary heap** is such a tree with two children per node, filled level by level with no gaps. Because there are no gaps, no pointers are needed. Store the levels one after another in an array:
+
+- the children of `i` are `2i + 1` and `2i + 2`
+- the parent of `i` is `(i - 1) / 2`
+
+**Insert.** Put the new element at the end. While it beats its parent, swap them.
+
+**Remove the top.** Move the *last* element to the top. While a child beats it, swap it with its better child.
+
+Both follow one path in a tree of height $\log_2 n$.
+
+```cpp filename="binary_heap.hpp"
+// Min-heap in an array. push and pop O(log n), top O(1), building from a list O(n).
+struct BinaryHeap {
+    vector<int> h;
+    BinaryHeap() {}
+    BinaryHeap(vector<int> a) : h(move(a)) {
+        for (int i = (int)h.size() / 2 - 1; i >= 0; i--) down(i);
+    }
+    void up(int i) {
+        while (i > 0 && h[i] < h[(i - 1) / 2]) { swap(h[i], h[(i - 1) / 2]); i = (i - 1) / 2; }
+    }
+    void down(int i) {
+        int n = h.size();
+        while (true) {
+            int best = i, l = 2 * i + 1, r = 2 * i + 2;
+            if (l < n && h[l] < h[best]) best = l;
+            if (r < n && h[r] < h[best]) best = r;
+            if (best == i) return;
+            swap(h[i], h[best]);
+            i = best;
+        }
+    }
+    int top() const { return h[0]; }
+    void push(int x) { h.push_back(x); up(h.size() - 1); }
+    void pop() { h[0] = h.back(); h.pop_back(); if (!h.empty()) down(0); }
+    bool empty() const { return h.empty(); }
+};
+```
+
+<Callout type="info" title="Why building from a list is O(n), not O(n log n)">
+Half of the elements are leaves and do not move. A quarter can sink one level, an eighth two levels, and so on. The total is $n \cdot (\tfrac14 \cdot 1 + \tfrac18 \cdot 2 + \tfrac1{16} \cdot 3 + \cdots) = n$. Most elements are near the bottom, where sinking is cheap.
+</Callout>
+
+## Deleting something that is not on top
+
+`priority_queue` cannot do it directly. The standard trick is **lazy deletion**: do not remove it now. Remember that it is dead, and throw it away when it reaches the top.
+
+```cpp filename="lazy_heap.hpp"
+// Max-heap with deletion of arbitrary present values. Amortized O(log n).
+struct LazyHeap {
+    priority_queue<int> alive, dead;
+    void push(int x) { alive.push(x); }
+    void erase(int x) { dead.push(x); }           // x must be present
+    int top() {
+        while (!dead.empty() && alive.top() == dead.top()) { alive.pop(); dead.pop(); }
+        return alive.top();
+    }
+    int size() const { return alive.size() - dead.size(); }
+};
+```
+
+[Dijkstra's algorithm](/graphs/shortest-paths-mst) uses the same idea. Rather than lowering a distance inside the heap, push a new entry and skip outdated ones when they come out.
+
+## Patterns
+
+**Keep the best $k$.** To keep the $k$ largest numbers of a stream, use a *min*-heap of size $k$. Its top is the weakest member, the one to throw out.
+
+**Regret greedy.** Take everything that looks good now, and undo the worst decision when you run out of room. Example: jobs with a duration and a deadline, do as many as possible.
+
+Sort jobs by deadline. Take each one. If the total time passes the deadline, drop the *longest* job taken so far. The number of jobs does not shrink below what it was, and the time used gets as small as possible.
+
+```cpp filename="max_jobs.hpp"
+// Most jobs {duration, deadline} that can be finished on time, one at a time. O(n log n).
+int max_jobs(vector<pair<int, int>> jobs) {
+    sort(jobs.begin(), jobs.end(), [](auto& a, auto& b) { return a.second < b.second; });
+    priority_queue<int> taken;
+    ll time = 0;
+    for (auto [duration, deadline] : jobs) {
+        taken.push(duration);
+        time += duration;
+        if (time > deadline) { time -= taken.top(); taken.pop(); }
+    }
+    return taken.size();
+}
+```
+
+**Merging sorted lists.** Put the first element of every list into a heap. Take out the smallest and push the next element of that list. This also finds the $k$ smallest sums $a_i + b_j$ without forming all of them.
+
+**Always combine the two smallest.** This greedy is optimal when the cost of a merge is the sum of its parts (Huffman coding).
+
+## Heap or set?
+
+Use a heap when you only need the extreme element. A [set](/ds/associative/sets) does more, including neighbours, arbitrary deletion and both ends, but is several times slower.
+
+## Common mistakes
+
+1. **Max-heap by default.** Either use `greater`, or push negated values.
+2. **A custom comparison is "reversed".** For `priority_queue`, `comp(a, b)` true means $a$ has *lower* priority than $b$.
+3. **Calling `top()` when empty.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Money Buys Less Happiness Now ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1974/G", difficulty: "2000", concepts: ["data structures", "greedy"], why: "Earn and spend: undo the most expensive purchase.", tier: "warmup" },
+  { name: "Stick Divisions", platform: "CSES", link: "https://cses.fi/problemset/task/1161", difficulty: "—", concepts: [], why: "Combine the two smallest.", tier: "warmup" },
+  { name: "Tasks and Deadlines", platform: "CSES", link: "https://cses.fi/problemset/task/1630", difficulty: "—", concepts: [], why: "A greedy that needs only sorting. Compare it with the regret version.", tier: "standard" },
+  { name: "Potions (Hard Version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1526/C2", difficulty: "1600", concepts: ["data structures", "greedy"], why: "Regret greedy on potions, exactly as above.", tier: "standard" },
+  { name: "Buy Low Sell High", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/865/D", difficulty: "2400", concepts: ["constructive algorithms", "data structures"], why: "Buy low, sell high, with regret.", tier: "standard" },
+  { name: "Carrots for Rabbits", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1428/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Cut the carrot where it helps most, again and again.", tier: "standard" },
+  { name: "Olympiad in Programming and Sports", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/730/I", difficulty: "2000", concepts: ["dp", "flows"], why: "Two teams and regret in four directions.", tier: "advanced" },
+  { name: "New Year Snowmen", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/140/C", difficulty: "1800", concepts: ["binary search", "data structures"], why: "Always use the three most common sizes.", tier: "advanced" }
+]} />
+## Where to go next
+
+[D-ary Heap](/ds/heap/d-ary-heap) asks: why exactly two children?
+
+**Further reading:** [cppreference: std::priority_queue](https://en.cppreference.com/w/cpp/container/priority_queue) · CLRS, chapter 6

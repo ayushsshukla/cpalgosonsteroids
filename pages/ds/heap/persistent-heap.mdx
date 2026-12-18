@@ -1,0 +1,127 @@
+---
+title: "Persistent Heap"
+description: "Merge two heaps and keep both originals, and use that to list the k shortest paths"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Persistent Heap
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Leftist & Skew Heap", href: "/ds/heap/leftist-heap" }, { title: "Persistent Segment Tree", href: "/ds/persistence/persistent-segment-tree" }]} />
+
+Merging two [leftist heaps](/ds/heap/leftist-heap) uses them up. A **persistent** heap leaves both originals untouched and returns a third.
+
+## Copy what you touch
+
+A leftist merge only changes nodes on the two right paths, $O(\log n)$ of them. So copy each of those nodes before changing it, and let the copies point to the old subtrees. Everything else is shared between versions.
+
+```cpp filename="persistent_leftist.hpp"
+// Persistent min-heaps. No existing heap is ever changed. merge, push, pop: O(log n) time and new nodes.
+struct PersistentHeaps {
+    struct Node { ll key; int id, l, r, rank; };
+    vector<Node> t{{0, 0, 0, 0, 0}};              // node 0 is the empty heap
+
+    int make(Node x) { t.push_back(x); return t.size() - 1; }
+    int merge(int a, int b) {
+        if (!a || !b) return a + b;
+        if (t[b].key < t[a].key) swap(a, b);
+        Node c = t[a];                            // copy, never modify
+        c.r = merge(c.r, b);
+        if (t[c.l].rank < t[c.r].rank) swap(c.l, c.r);
+        c.rank = t[c.r].rank + 1;
+        return make(c);
+    }
+    int push(int h, ll key, int id) { return merge(h, make({key, id, 0, 0, 1})); }
+    int pop(int h) { return merge(t[h].l, t[h].r); }
+};
+```
+
+This needs the leftist rule. A skew heap is fast only on *average*, and with persistence an adversary can repeat the one slow operation on the same old version forever.
+
+## The k shortest paths
+
+Find the lengths of the $k$ shortest walks from $s$ to $t$ in a directed graph. Nodes may repeat. This is the showpiece of persistent heaps, due to Eppstein.
+
+**Step 1: the cost of a detour.** Let $d(v)$ be the shortest distance from $v$ to $t$. Fix a tree of shortest paths towards $t$. For an edge $u \to v$ of weight $w$ that is *not* in the tree, define
+
+$$\text{detour} = w + d(v) - d(u) \;\ge\; 0$$
+
+It is the extra length you accept by leaving the best route at $u$ through this edge. A walk is fully described by the list of detours it takes, and its length is $d(s)$ plus the sum of them.
+
+**Step 2: what detours are available?** Standing at $u$, you will follow the tree to $t$. So you can take a detour at $u$ or at any later node on the tree path. Let $H(u)$ be the heap of all those detours. It is $H(\text{parent of } u)$ plus the edges that leave $u$: a persistent insertion, sharing everything with the parent.
+
+**Step 3: list walks in order.** Keep a priority queue of walks. Take out the shortest. Suppose its last detour is heap node $x$, with edge $u \to v$. Its successors are:
+
+- *replace* the last detour by one of the two children of $x$ in its heap, which are the next-worse options
+- *append* the best detour of $H(v)$
+
+Every walk is produced exactly once, and never before a shorter one.
+
+```cpp filename="k_shortest.hpp"
+// Lengths of the k shortest walks s -> t (fewer if there are not so many). Edge weights >= 0.
+// O((n + m) log m + k log k).
+vector<ll> k_shortest_walks(int n, const vector<array<int, 3>>& edges, int s, int t, int k) {
+    const ll INF = LLONG_MAX;
+    vector<vector<int>> in(n), out(n);
+    for (int i = 0; i < (int)edges.size(); i++) { out[edges[i][0]].push_back(i); in[edges[i][1]].push_back(i); }
+    vector<ll> d(n, INF);
+    vector<int> tree_edge(n, -1), order;          // order: nodes by increasing distance to t
+    vector<char> done(n);
+    priority_queue<pair<ll, int>, vector<pair<ll, int>>, greater<>> q;
+    d[t] = 0;
+    q.push({0, t});
+    while (!q.empty()) {                          // Dijkstra on reversed edges
+        auto [dv, v] = q.top(); q.pop();
+        if (done[v]) continue;
+        done[v] = 1;
+        order.push_back(v);
+        for (int i : in[v]) {
+            int u = edges[i][0];
+            if (dv + edges[i][2] < d[u]) { d[u] = dv + edges[i][2]; tree_edge[u] = i; q.push({d[u], u}); }
+        }
+    }
+    if (d[s] == INF) return {};
+
+    PersistentHeaps heaps;
+    vector<int> H(n);
+    for (int u : order) {                         // a node's tree parent was finished before it
+        if (u != t) H[u] = H[edges[tree_edge[u]][1]];
+        for (int i : out[u]) {
+            int v = edges[i][1];
+            if (i != tree_edge[u] && d[v] != INF) H[u] = heaps.push(H[u], edges[i][2] + d[v] - d[u], v);
+        }
+    }
+    vector<ll> ans = {d[s]};
+    if (H[s]) q.push({d[s] + heaps.t[H[s]].key, H[s]});
+    while ((int)ans.size() < k && !q.empty()) {
+        auto [len, x] = q.top(); q.pop();
+        ans.push_back(len);
+        auto node = heaps.t[x];
+        for (int c : {node.l, node.r})            // replace the last detour by a worse one
+            if (c) q.push({len - node.key + heaps.t[c].key, c});
+        if (int h = H[node.id]) q.push({len + heaps.t[h].key, h});    // append another detour
+    }
+    return ans;
+}
+```
+
+## The idea in general
+
+"List the $k$ best solutions in order" often works like this. Arrange all solutions in a tree in which every child is no better than its parent, then explore it with a priority queue. Persistent heaps are one way to make each solution have only a few children.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Flight Routes", platform: "CSES", link: "https://cses.fi/problemset/task/1196", difficulty: "—", concepts: [], why: "k shortest walks. A simple k-times Dijkstra also passes.", tier: "standard" },
+  { name: "K-Shortest Walk", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/k_shortest_walk", difficulty: "—", concepts: [], why: "The full algorithm, with large k.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Fibonacci Heap](/ds/heap/fibonacci-heap) closes this section. For more on keeping old versions, see [Persistence](/ds/persistence).
+
+**Further reading:** D. Eppstein, *Finding the k Shortest Paths*, SIAM J. Computing 28(2), 1998

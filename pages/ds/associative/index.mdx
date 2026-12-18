@@ -1,0 +1,31 @@
+---
+title: "Associative Containers"
+description: "Look things up by key instead of by position, and know what each container costs"
+---
+
+
+# Associative Containers
+
+An array answers "what is at position 5?". Often you need a different question: "have I seen the word *apple* before?", or "what is the smallest number above 1000 that I hold?". Containers that look things up **by key** are called associative.
+
+C++ gives you two families:
+
+| | `set`, `map` | `unordered_set`, `unordered_map` |
+|--|--|--|
+| Inside | a balanced search tree | a hash table |
+| Find, insert, erase | $O(\log n)$, always | $O(1)$ on average, $O(n)$ at worst |
+| Keeps keys in order | yes | no |
+| "Next larger key" | yes | no |
+| Can be attacked by test data | no | yes, unless you protect it |
+
+## Read in this order
+
+1. [Sets & Ordered Sets](/ds/associative/sets): a sorted collection that stays sorted.
+2. [Maps & Hash Maps](/ds/associative/maps): attach a value to each key.
+3. [Custom Hash Functions](/ds/associative/custom-hash): stop your hash map from being hacked, and hash pairs.
+4. [Frequency Structures](/ds/associative/frequency-structures): count things, and know the most common one.
+5. [Policy-Based Structures](/ds/associative/policy-based): a set that also answers "what is the $k$-th smallest?".
+
+## A rule of thumb
+
+Start with `set` and `map`. They are predictable, and $2 \cdot 10^5$ operations finish in a fraction of a second. Change only if you are over the time limit. If all keys are known in advance, [coordinate compression](/ds/foundations/coordinate-compression) plus a plain array beats both families.

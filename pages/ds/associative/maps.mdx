@@ -1,0 +1,130 @@
+---
+title: "Maps & Hash Maps"
+description: "From key to value. Ordered and hashed maps, what operator[] really does, and the \"remember what you have seen\" pattern"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Maps & Hash Maps
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+A map stores pairs: a **key** and the **value** that belongs to it. Think of a phone book, where the key is a name and the value a number.
+
+```cpp
+map<string, int> age;
+age["Mia"] = 30;                 // insert or overwrite
+age["Mia"]++;                    // read and change
+age.count("Tom");                // 0 or 1: is the key there?
+age.erase("Mia");
+for (auto& [name, years] : age) { }       // in order of the key
+```
+
+`map` keeps the keys sorted and costs $O(\log n)$ per operation. `unordered_map` has the same interface without the order, and costs $O(1)$ on average.
+
+## What `[]` really does
+
+`m[k]` on a missing key **creates** the key with value 0. That is wonderful for counting:
+
+```cpp
+map<string, int> cnt;
+for (auto& w : words) cnt[w]++;  // starts from 0 automatically
+```
+
+It is dangerous for checking. `if (m[k] == 0)` adds `k` to the map every time, which wastes memory and spoils `m.size()`. To look without touching, use `find`:
+
+```cpp
+auto it = m.find(k);
+if (it != m.end()) use(it->second);
+```
+
+## The pattern: remember what you have seen
+
+**Problem.** Find two positions whose values add up to $T$.
+
+Trying all pairs is $O(n^2)$. Instead walk through the array once. At each value $x$, the partner you need is $T - x$. Ask the map whether you have already passed it.
+
+```cpp filename="two_sum.hpp"
+// Positions i < j with a[i] + a[j] == T, or {-1, -1}. O(n log n).
+pair<int, int> two_sum(const vector<int>& a, ll T) {
+    map<ll, int> seen;                            // value -> a position where it occurred
+    for (int j = 0; j < (int)a.size(); j++) {
+        auto it = seen.find(T - a[j]);
+        if (it != seen.end()) return {it->second, j};
+        seen[a[j]] = j;
+    }
+    return {-1, -1};
+}
+```
+
+Look *before* inserting, so that an element is never paired with itself.
+
+Many problems become this one after rewriting the condition so that everything about $j$ is on one side and everything about $i$ on the other:
+
+| Condition on a pair | What to store |
+|--|--|
+| $a_i + a_j = T$ | $a_i$ |
+| $P_j - P_i = K$ (block sum) | prefix sums $P_i$ |
+| $a_j - a_i = j - i$ | $a_i - i$ |
+| two words are anagrams | the word with its letters sorted |
+
+The last row shows a general idea: give every object a **canonical form**, so that things you consider equal get identical keys.
+
+## Ordered or hashed?
+
+| You need | Choose |
+|--|--|
+| keys in order, next key, smallest key | `map` |
+| keys that are `pair`, `tuple` or `vector` | `map` (works at once; hashing needs [extra code](/ds/associative/custom-hash)) |
+| only exact lookups, millions of them | `unordered_map` with a safe hash |
+| keys are integers up to about $10^7$ | a plain array |
+
+Hashing a string reads the entire string. Comparing two strings in a `map` usually stops at the first difference. So for long strings, `map` may even be faster.
+
+<Callout type="warning" title="unordered_map can be attacked">
+On Codeforces, other participants can craft inputs that make the default hash put all keys in one place, turning each operation into $O(n)$. The [next page](/ds/associative/custom-hash) shows a five-line defence.
+</Callout>
+
+## Maps as ranges
+
+A `map` can describe a function that is constant on long stretches, by storing only the positions where it **changes**. The value at $x$ is found at the last key $\le x$:
+
+```cpp filename="step_function.hpp"
+// A function on all integers, initially 0 everywhere, changed on ranges. Amortized O(log n).
+struct StepFunction {
+    map<ll, int> start{{LLONG_MIN, 0}};           // value holds from this key up to the next key
+    int at(ll x) const { return prev(start.upper_bound(x))->second; }
+    void assign(ll l, ll r, int v) {              // set the value to v on l..r
+        int after = at(r + 1);
+        start.erase(start.lower_bound(l), start.upper_bound(r + 1));
+        start[l] = v;
+        start[r + 1] = after;
+    }
+};
+```
+
+Each `assign` adds at most two keys, and every key is erased at most once. So the cost is logarithmic on average even though one call may erase many keys. This is the basis of the technique known as **Chtholly tree** or "old driver tree".
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Sum of Two Values", platform: "CSES", link: "https://cses.fi/problemset/task/1640", difficulty: "—", concepts: [], why: "The pattern above, exactly.", tier: "warmup" },
+  { name: "Registration System", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/4/C", difficulty: "1300", concepts: ["data structures", "hashing"], why: "Registration system: count names.", tier: "warmup" },
+  { name: "Subarray Sums II", platform: "CSES", link: "https://cses.fi/problemset/task/1661", difficulty: "—", concepts: [], why: "Pairs of prefix sums with a given difference.", tier: "standard" },
+  { name: "Sum of Four Values", platform: "CSES", link: "https://cses.fi/problemset/task/1642", difficulty: "—", concepts: [], why: "Store sums of pairs, in the right order.", tier: "standard" },
+  { name: "Zero Quantity Maximization", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1133/D", difficulty: "1500", concepts: ["hashing", "math"], why: "Reduce fractions to a canonical key.", tier: "standard" },
+  { name: "Coins and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1003/D", difficulty: "1600", concepts: ["greedy"], why: "Greedy over coin values held in a map.", tier: "standard" },
+  { name: "Powers of Two", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/702/B", difficulty: "1500", concepts: ["brute force", "data structures"], why: "Pairs that sum to a power of two.", tier: "standard" },
+  { name: "Willem, Chtholly and Seniorious", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/896/C", difficulty: "2600", concepts: ["data structures", "probabilities"], why: "Assign ranges and keep a map of constant pieces.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Custom Hash Functions](/ds/associative/custom-hash): make `unordered_map` safe, and teach it new key types.
+
+**Further reading:** [USACO Guide: Maps & Hashing](https://usaco.guide/bronze/intro-sets) · [cppreference: std::map](https://en.cppreference.com/w/cpp/container/map)

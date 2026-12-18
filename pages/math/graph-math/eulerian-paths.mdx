@@ -1,0 +1,131 @@
+---
+title: "Counting Eulerian Circuits"
+description: "When does a tour through every edge exist, how to find one, and the surprising formula that counts them all"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Counting Eulerian Circuits
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Matrix-Tree Theorem", href: "/math/linear-algebra/matrix-tree" }, { title: "Connectivity", href: "/graphs/connectivity" }]} />
+
+Draw the figure without lifting your pen, and use each line exactly once. Euler asked in 1736 when this is possible, for the bridges of Königsberg. His answer is easy to check.
+
+## When does one exist?
+
+Each time you pass through a node, you use one edge to enter and one to leave.
+
+| | Circuit (returns to the start) | Path from $s$ to $t$ |
+|--|--|--|
+| Undirected | all degrees are even | exactly $s$ and $t$ have odd degree |
+| Directed | in = out at every node | out − in is $+1$ at $s$, $-1$ at $t$, 0 elsewhere |
+
+In addition, all edges must belong to one connected piece.
+
+## Finding one
+
+**Hierholzer's algorithm.** Walk along unused edges until you are stuck. In a circuit graph, you can only get stuck at the start. If some node on the way still has unused edges, make a detour from there. With a stack, the detours come about by themselves: write down a node only when it has no unused edges left.
+
+```cpp filename="hierholzer.hpp"
+// Directed graph: an Eulerian path or circuit starting at s, as a list of nodes. Empty if there is none. O(n + m).
+vector<int> euler_path(vector<vector<int>> g, int s) {
+    size_t m = 0;
+    for (auto& a : g) m += a.size();
+    vector<int> stack{s}, path;
+    while (!stack.empty()) {
+        int v = stack.back();
+        if (g[v].empty()) { path.push_back(v); stack.pop_back(); }
+        else { int u = g[v].back(); g[v].pop_back(); stack.push_back(u); }
+    }
+    if (path.size() != m + 1) return {};          // not all edges were reached
+    reverse(path.begin(), path.end());
+    return path;                                  // valid if the degree conditions hold
+}
+```
+
+For undirected graphs, mark the edge as used at both ends.
+
+**A classic use: De Bruijn sequences.** Find a short text that contains *every* word of length $n$ over $k$ letters. Use the words of length $n - 1$ as nodes. Every word of length $n$ is an edge from its first $n-1$ letters to its last $n-1$. An Euler circuit yields a circular text of length $k^n$.
+
+## Counting them: the BEST theorem
+
+For a **directed** graph in which every node has in = out, the number of Eulerian circuits is
+
+$$ec(G) = t_w(G) \cdot \prod_{v} (\deg(v) - 1)!$$
+
+where $\deg(v)$ is the out-degree, and $t_w(G)$ is the number of spanning trees whose edges all point **towards** some fixed node $w$. The result is the same for every $w$. (The name comes from de **B**ruijn, van Aardenne-**E**hrenfest, **S**mith and **T**utte.)
+
+**Why?** Follow a circuit that starts and ends at $w$. For every other node, look at the edge through which it is left for the **last** time. These last edges form a tree pointing to $w$: they cannot close a cycle, since that would lead back to a node after its last exit. Conversely, choose such a tree, and fix at each node the order in which the *other* edges are used. This determines the walk, and it never gets stuck too early.
+
+Circuits are counted as cyclic lists of edges: the same circuit with a different starting point counts once. To count circuits that start with a *given* edge, the number is the same. To count those that start at node $w$, multiply by $\deg(w)$.
+
+```cpp filename="best_theorem.hpp"
+// Number of Eulerian circuits (as cyclic sequences of edges) of a directed graph, modulo a prime. cnt[u][v]: number of edges. O(n^3).
+ll count_euler_circuits(const vector<vector<int>>& cnt, ll p) {
+    int n = cnt.size();
+    vector<int> out(n), in(n), id(n, -1), nodes;
+    for (int u = 0; u < n; u++) for (int v = 0; v < n; v++) { out[u] += cnt[u][v]; in[v] += cnt[u][v]; }
+    for (int v = 0; v < n; v++) {
+        if (out[v] != in[v]) return 0;
+        if (out[v]) { id[v] = nodes.size(); nodes.push_back(v); }     // nodes without edges do not matter
+    }
+    int k = (int)nodes.size() - 1;                // the last node is the root w
+    ll res = 1;
+    for (int v : nodes) for (int i = 2; i < out[v]; i++) res = res * i % p;
+    // trees pointing to w: determinant of (out-degrees - adjacency) without row and column of w
+    vector<vector<ll>> a(max(k, 0), vector<ll>(max(k, 0)));
+    for (int i = 0; i < k; i++)
+        for (int j = 0; j < k; j++) a[i][j] = (((i == j ? out[nodes[i]] : 0) - cnt[nodes[i]][nodes[j]]) % p + p) % p;
+    auto power = [&](ll b, ll e) { ll r = 1; for (b %= p; e; e /= 2, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    for (int c = 0; c < k; c++) {
+        int i = c;
+        while (i < k && !a[i][c]) i++;
+        if (i == k) return 0;                     // not connected
+        if (i != c) { swap(a[i], a[c]); res = (p - res) % p; }
+        res = res * a[c][c] % p;
+        ll inv = power(a[c][c], p - 2);
+        for (int r = c + 1; r < k; r++) if (a[r][c]) {
+            ll f = (p - a[r][c]) * inv % p;
+            for (int j = c; j < k; j++) a[r][j] = (a[r][j] + f * a[c][j]) % p;
+        }
+    }
+    return res;
+}
+```
+
+If edges between the same nodes are *indistinguishable* (as in "count strings with given pairs of letters"), divide by the product of $cnt[u][v]!$.
+
+**Paths from $s$ to $t$:** add an edge $t \to s$ and count circuits. Each circuit passes this edge exactly once, so cut it there.
+
+**Undirected graphs:** no formula is known, and counting is hard (#P-complete).
+
+## Example: De Bruijn sequences
+
+The De Bruijn graph has $k^{n-1}$ nodes with out-degree $k$. The theorem gives
+
+$$\frac{(k!)^{k^{n-1}}}{k^n}$$
+
+circular sequences. For $k = 2$, $n = 4$: $2^8 / 2^4 = 16$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Mail Delivery", platform: "CSES", link: "https://cses.fi/problemset/task/1691", difficulty: "—", concepts: [], why: "An undirected circuit.", tier: "warmup" },
+  { name: "Teleporters Path", platform: "CSES", link: "https://cses.fi/problemset/task/1693", difficulty: "—", concepts: [], why: "A directed path.", tier: "warmup" },
+  { name: "De Bruijn Sequence", platform: "CSES", link: "https://cses.fi/problemset/task/1692", difficulty: "—", concepts: [], why: "Words as edges.", tier: "standard" },
+  { name: "Tanya and Password", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/508/D", difficulty: "2500", concepts: ["dfs and similar", "graphs"], why: "Recover a string from its pieces.", tier: "standard" },
+  { name: "Mike and Fish", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/547/D", difficulty: "2600", concepts: ["constructive algorithms", "dfs and similar"], why: "Colour edges evenly, with Euler circuits.", tier: "standard" },
+  { name: "One-Way Reform", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/723/E", difficulty: "2200", concepts: ["constructive algorithms", "dfs and similar"], why: "Direct the edges so that in = out.", tier: "standard" },
+  { name: "Counting Eulerian Circuits", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/counting_eulerian_circuits", difficulty: "—", concepts: [], why: "The BEST theorem.", tier: "advanced" },
+  { name: "Johnny and Megan's Necklace", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1361/C", difficulty: "2500", concepts: ["binary search", "bitmasks"], why: "Choose the best common suffix of bits.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Chromatic Polynomial](/math/graph-math/chromatic-polynomial).
+
+**Further reading:** [cp-algorithms: Finding the Eulerian path](https://cp-algorithms.com/graph/euler_path.html)

@@ -1,220 +1,134 @@
 ---
-title: Convex Hull Trick
-description: O(n log n) → O(n) DP optimization for linear cost functions
+title: "Convex Hull Trick"
+description: "When a DP cost contains a product of something with i and something with j, every j is a line. Keep only the useful ones"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
-# Convex Hull Trick (CHT)
+# Convex Hull Trick
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-hard">Hard</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Basic DP", href: "/reference/templates" },
-  { title: "Convex Functions", href: "/math/optimization" }
-]} />
+<Prerequisites items={[{ title: "Ternary Search", href: "/math/optimization/ternary-search" }, { title: "Deque", href: "/ds/basic/deque" }]} />
 
-## Why This Topic Matters
+**The problem.** A frog jumps over stones of increasing height $h_1 \lt h_2 \lt \dots$. A jump from $j$ to $i$ costs $(h_i - h_j)^2 + C$. What is the cheapest way to the last stone?
 
-CHT reduces the complexity of certain DP transitions from $O(n^2)$ to $O(n \log n)$ or $O(n)$.
+$$dp[i] = \min_{j \lt i} \left( dp[j] + (h_i - h_j)^2 + C \right)$$
 
-**Applicable when**: $dp[i] = \min_{j < i} (dp[j] + b[j] \cdot a[i])$ — i.e., the transition cost is a linear function in $a[i]$ with slope depending on $j$.
+That is $O(n^2)$. For $n = 2 \cdot 10^5$ it is too slow.
 
-**Contest relevance**: Codeforces Div.1 C/D, ICPC. One of the most important DP optimizations.
+## Multiply out
 
----
+$$dp[i] = h_i^2 + C + \min_{j \lt i} \left( \underbrace{-2 h_j}_{\text{slope}} \cdot \underbrace{h_i}_{x} + \underbrace{dp[j] + h_j^2}_{\text{intercept}} \right)$$
 
-## The Problem
+Everything that depends only on $i$ goes in front. What remains is, for fixed $j$, a **line** $y = k_j x + m_j$, evaluated at $x = h_i$.
 
-Consider DP:
+So the question is: given many lines, which one is lowest at $x$?
 
-$$dp[i] = \min_{j < i} (f(j) + g(j) \cdot h(i))$$
+<Callout type="tip" title="When to think of it">
+Multiply out the cost. If each term depends on $i$ alone, on $j$ alone, or is a **product** (something with $i$) × (something with $j$), then the trick applies.
+</Callout>
 
-where $g(j)$ are slopes and $f(j)$ are y-intercepts of lines $L_j(x) = g(j) \cdot x + f(j)$.
+## Which lines are useful?
 
-We want $\min_{j < i} L_j(h(i))$ — the minimum over all lines at point $x = h(i)$.
+Draw some lines and trace the lowest one from left to right. You get a chain that bends downwards. From left to right, the slopes **decrease**. A line that never appears on this chain can be forgotten.
 
-This is the **minimum envelope** of a set of lines.
+Let lines arrive with decreasing slopes, as above ($-2h_j$ decreases). A new line is always the best far to the right, so it goes to the end of the chain. It may make the previous last line useless. This happens if the new line already beats the line *before the last* at the place where the last one would have taken over.
 
----
+Let the lines be $a$, $b$, $c$ with decreasing slopes. $a$ and $b$ cross at $x_{ab} = \dfrac{m_b - m_a}{k_a - k_b}$. Line $b$ is useless if $x_{ac} \le x_{ab}$. Multiplied out, to avoid division:
 
-## Li Chao Tree (Universal Solution)
+$$(m_c - m_a)(k_a - k_b) \le (m_b - m_a)(k_a - k_c)$$
 
-The Li Chao tree handles:
-- Lines added in any order
-- Queries at any $x$ value
-- Both min and max
+## Queries
 
-```cpp
-struct Line {
-    ll m, b;
-    ll eval(ll x) { return m * x + b; }
-};
+**If the $x$-values also increase** (as with $h_i$), then the best line only moves towards the end of the chain. Remove lines from the front while the next one is at least as good. Together with adding at the end, this is a [deque](/ds/basic/deque): $O(1)$ amortized.
 
-struct LiChaoTree {
-    static const ll NEG_INF = LLONG_MIN / 2;
-    struct Node { Line line; int l = -1, r = -1; };
-    vector<Node> nodes;
-    ll lo, hi;
+**If the $x$-values come in any order,** binary search on the chain: $O(\log n)$.
 
-    LiChaoTree(ll lo, ll hi) : lo(lo), hi(hi) {
-        nodes.push_back({{0, NEG_INF}});
+```cpp filename="cht.hpp"
+// Minimum of lines k*x + m. Lines must be added with non-increasing slopes.
+struct HullMin {
+    struct Line { ll k, m; ll at(ll x) const { return k * x + m; } };
+    deque<Line> d;
+    static bool useless(const Line& a, const Line& b, const Line& c) {
+        return (__int128)(c.m - a.m) * (a.k - b.k) <= (__int128)(b.m - a.m) * (a.k - c.k);
     }
-
-    void add(Line line, int v = 0, ll l = -1e18, ll r = 1e18) {
-        if (l == -1e18) { l = lo; r = hi; }
-        ll m = l + (r - l) / 2;
-        bool left_better  = line.eval(l) > nodes[v].line.eval(l);
-        bool mid_better   = line.eval(m) > nodes[v].line.eval(m);
-        if (mid_better) swap(nodes[v].line, line);
-        if (l == r) return;
-        if (left_better != mid_better) {
-            if (nodes[v].l == -1) { nodes[v].l = nodes.size(); nodes.push_back({{0, NEG_INF}}); }
-            add(line, nodes[v].l, l, m);
-        } else {
-            if (nodes[v].r == -1) { nodes[v].r = nodes.size(); nodes.push_back({{0, NEG_INF}}); }
-            add(line, nodes[v].r, m + 1, r);
+    void add(ll k, ll m) {
+        Line c{k, m};
+        if (!d.empty() && d.back().k == k) {      // parallel: keep the lower one
+            if (d.back().m <= m) return;
+            d.pop_back();
         }
+        while (d.size() >= 2 && useless(d[d.size() - 2], d.back(), c)) d.pop_back();
+        d.push_back(c);
     }
-
-    ll query(ll x, int v = 0, ll l = -1e18, ll r = 1e18) {
-        if (l == -1e18) { l = lo; r = hi; }
-        ll res = nodes[v].line.eval(x);
-        ll m = l + (r - l) / 2;
-        if (x <= m && nodes[v].l != -1) res = max(res, query(x, nodes[v].l, l, m));
-        if (x >  m && nodes[v].r != -1) res = max(res, query(x, nodes[v].r, m + 1, r));
-        return res;
+    ll query_increasing(ll x) {                   // x must not decrease between calls. O(1) amortized
+        while (d.size() >= 2 && d[0].at(x) >= d[1].at(x)) d.pop_front();
+        return d[0].at(x);
     }
-};
-```
-
-**Complexity**: $O(\log V)$ per add/query where $V$ = range of $x$ values.
-
----
-
-## Classic CHT (Monotone Slopes)
-
-When slopes are added in **sorted order** (e.g., $g(j)$ is decreasing as $j$ increases), use a simple deque:
-
-```cpp
-struct CHT_Min {
-    struct Line { ll m, b; ll eval(ll x) { return m*x+b; } };
-    deque<Line> hull;
-
-    bool bad(Line l1, Line l2, Line l3) {
-        // l2 is unnecessary if intersection(l1,l3) is to left of intersection(l1,l2)
-        return (__int128)(l3.b - l1.b) * (l1.m - l2.m) <=
-               (__int128)(l2.b - l1.b) * (l1.m - l3.m);
-    }
-
-    void add(ll m, ll b) {  // slopes must be non-increasing (for min)
-        Line l = {m, b};
-        while (hull.size() >= 2 && bad(hull[hull.size()-2], hull.back(), l))
-            hull.pop_back();
-        hull.push_back(l);
-    }
-
-    ll query(ll x) {  // queries must be non-decreasing
-        while (hull.size() >= 2 && hull[0].eval(x) >= hull[1].eval(x))
-            hull.pop_front();
-        return hull[0].eval(x);
+    ll query(ll x) const {                        // any x. O(log n). Do not mix with query_increasing
+        int lo = 0, hi = (int)d.size() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (d[mid].at(x) >= d[mid + 1].at(x)) lo = mid + 1; else hi = mid;
+        }
+        return d[lo].at(x);
     }
 };
 ```
 
-**Complexity**: $O(n)$ total for monotone queries and slopes.
+The frog, completely:
 
----
-
-## When to Apply CHT
-
-**CHT Applicability**: CHT applies to DP of the form:
-
-$$dp[i] = \min_{j < i} (dp[j] + b_j \cdot a_i)$$
-
-Rewrite as: query minimum over lines $L_j(x) = b_j \cdot x + dp[j]$ at $x = a_i$.
-
-- **For $O(n)$**: slopes $b_j$ monotone, queries $a_i$ monotone.
-- **For $O(n \log n)$**: slopes added in any order → Li Chao tree or sorted+binary search.
-
----
-
-## Example: Minimum Cost Problem
-
-Classic "APIO 2010 commando" style:
-
-```cpp
-// dp[i] = min_{j<i} (dp[j] + (a[j+1]+...+a[i])^2 + B)
-// Expand: dp[j] + (prefix[i]-prefix[j])^2 + B
-//        = dp[j] + prefix[i]^2 - 2*prefix[i]*prefix[j] + prefix[j]^2 + B
-//        = (dp[j] + prefix[j]^2) - 2*prefix[j]*prefix[i] + prefix[i]^2 + B
-//
-// Line: slope = -2*prefix[j], intercept = dp[j]+prefix[j]^2
-// Query point x = prefix[i], fixed term: prefix[i]^2 + B
-
-CHT_Min cht;
-for (int i = 0; i < n; i++) {
-    cht.add(-2 * prefix[i], dp[i] + prefix[i] * prefix[i]);
-    // ...
+```cpp filename="frog.hpp"
+// h strictly increasing. Cheapest way from the first stone to the last. O(n).
+ll frog(const vector<ll>& h, ll C) {
+    HullMin hull;
+    ll dp = 0;
+    for (size_t i = 1; i < h.size(); i++) {
+        hull.add(-2 * h[i - 1], dp + h[i - 1] * h[i - 1]);
+        dp = h[i] * h[i] + C + hull.query_increasing(h[i]);
+    }
+    return dp;
 }
 ```
 
----
+## Other cases
 
-## Complexity Analysis
+| Lines arrive | Queries | Tool |
+|--|--|--|
+| slopes decrease | $x$ increases | deque, as above |
+| slopes decrease | any $x$ | chain with binary search |
+| any order | any $x$ | [Li Chao tree](/ds/segment-tree/lichao-tree) or [line container](/ds/geometry-structures/convex-hull-trick-ds) |
 
-<ComplexityTable rows={[
-  { operation: "Li Chao tree (add line)", time: "O(log V)", space: "O(log V) nodes" },
-  { operation: "Li Chao tree (query)", time: "O(log V)", space: "O(1)" },
-  { operation: "Classic CHT (monotone)", time: "O(1) amortized", space: "O(n)" },
-  { operation: "Classic CHT (binary search)", time: "O(log n)", space: "O(n)" },
-  { operation: "Full DP with CHT", time: "O(n log n) or O(n)", space: "O(n)" },
-]} />
+- For a **maximum**, negate: add $(-k, -m)$ and negate the result.
+- If slopes **increase**, replace $x$ by $-x$ and $k$ by $-k$.
 
----
+## Common mistakes
 
-## Problems
+1. **Overflow.** Products of intercepts and slopes can exceed 64 bits, hence the `__int128`.
+2. **Equal slopes.** Treat them separately, or you divide by zero.
+3. **Signs.** Write down slope and intercept on paper first.
+4. **Popping from the front although $x$ is not monotone.**
+
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "The Fair Nut and Rectangles",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/1083/problem/E",
-    difficulty: "2400",
-    concepts: ["CHT", "DP optimization"],
-    why: "Clean CHT application",
-    tier: "standard"
-  },
-  {
-    name: "Cats Transport",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/311/B",
-    difficulty: "2400",
-    concepts: ["CHT", "DP optimization"],
-    tier: "advanced"
-  },
-  {
-    name: "Kalila and Dimna",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/319/C",
-    difficulty: "2100",
-    concepts: ["CHT", "Li Chao tree", "min-cost reachability"],
-    tier: "killer"
-  },
-  { name: "Escape Through Leaf", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/932/F", difficulty: "2700", concepts: ["data structures", "dp", "geometry"], tier: "killer" },
-  { name: "Bear and Bowling 4", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/660/F", difficulty: "2500", concepts: ["binary search", "data structures", "divide and conquer"], tier: "advanced" },
-  { name: "Line Add Get Min", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/line_add_get_min", difficulty: "—", concepts: ["convex hull trick", "judge your template"], tier: "standard" }
+  { name: "Monster Game I", platform: "CSES", link: "https://cses.fi/problemset/task/2084", difficulty: "—", concepts: [], why: "Slopes and queries are monotone.", tier: "warmup" },
+  { name: "Monster Game II", platform: "CSES", link: "https://cses.fi/problemset/task/2085", difficulty: "—", concepts: [], why: "Any order.", tier: "standard" },
+  { name: "Kalila and Dimna in the Logging Industry", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/319/C", difficulty: "2100", concepts: ["dp", "geometry"], why: "Monotone in both. The classic first problem.", tier: "standard" },
+  { name: "Cats Transport", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/311/B", difficulty: "2400", concepts: ["data structures", "dp"], why: "One hull per layer.", tier: "standard" },
+  { name: "The Fair Nut and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Sort first, then a hull.", tier: "standard" },
+  { name: "Product Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/631/E", difficulty: "2600", concepts: ["data structures", "dp"], why: "Binary search on the hull.", tier: "standard" },
+  { name: "Levels and Regions", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/643/C", difficulty: "2400", concepts: ["dp"], why: "Split levels into groups, with expected times.", tier: "advanced" },
+  { name: "Bear and Bowling 4", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/660/F", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Queries against a prefix.", tier: "advanced" },
+  { name: "Computer Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1067/D", difficulty: "3100", concepts: ["dp", "greedy"], why: "Expected value, with repeated squaring on top.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Divide & Conquer DP](/math/optimization/divide-conquer-dp), for costs that are not products.
 
-## References
-
-1. cp-algorithms — [Convex Hull Trick](https://cp-algorithms.com/geometry/convex-hull-trick.html)
-2. Codeforces Blog — *Li Chao Tree* by Kuroni
-3. USACO Guide — [Convex Hull Trick](https://usaco.guide/plat/convex-hull-trick)
+**Further reading:** [cp-algorithms: Convex hull trick and Li Chao tree](https://cp-algorithms.com/geometry/convex_hull_trick.html) · [USACO Guide: Convex Hull Trick](https://usaco.guide/plat/convex-hull-trick)

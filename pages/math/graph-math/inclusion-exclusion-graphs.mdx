@@ -1,0 +1,163 @@
+---
+title: "Inclusion–Exclusion on Graphs"
+description: "Count connected graphs, graphs without cycles and strongly connected ones, by subtracting what you do not want"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Inclusion–Exclusion on Graphs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Inclusion\u2013Exclusion", href: "/math/combinatorics/inclusion-exclusion" }, { title: "Submask Enumeration", href: "/math/bitmask/submask-enumeration" }]} />
+
+Counting *all* graphs on $n$ labelled nodes is trivial: each of the $\binom n2$ possible edges is there or not, so $2^{\binom n2}$. But how many of them are **connected**?
+
+There is one method for a whole family of such questions: **count everything, then subtract the bad ones, sorted by one special part.**
+
+## Connected graphs
+
+Take a graph that may not be connected. Look at the component of node 1. Let it have $i$ nodes. Choose the other $i - 1$ nodes, make this part connected, and let the remaining $n - i$ nodes do anything:
+
+$$2^{\binom n2} = \sum_{i=1}^{n} \binom{n-1}{i-1}\, c_i\, 2^{\binom{n-i}{2}}$$
+
+The last term ($i = n$) is the number we want:
+
+$$c_n = 2^{\binom n2} - \sum_{i=1}^{n-1} \binom{n-1}{i-1}\, c_i\, 2^{\binom{n-i}{2}}$$
+
+The values are 1, 1, 4, 38, 728, …
+
+<Callout type="tip" title="Why node 1?">
+Splitting by "some component" would count a graph once for each of its components. Fixing the component that contains a **particular** node makes the split unique. Use the same trick for partitions, permutations, and the [submask DP](/math/bitmask/submask-enumeration).
+</Callout>
+
+In the language of [generating functions](/math/combinatorics/generating-functions): if $G(x)$ is the exponential generating function of all structures, then that of the connected ones is $\ln G(x)$. This computes all $c_1, \dots, c_n$ in $O(n \log n)$.
+
+## Connected subgraphs of a given graph
+
+For a fixed graph with $n \le 16$ nodes: how many subsets of edges connect all nodes? The same idea, with sets of nodes. Let $e(S)$ be the number of edges inside $S$, and let $S$ contain the lowest node $v$:
+
+$$conn(S) = 2^{e(S)} - \sum_{v \in T \subsetneq S} conn(T) \cdot 2^{e(S \setminus T)}$$
+
+This costs $O(3^n)$. With [subset convolution](/math/polynomials/subset-convolution) it takes $O(n^2 2^n)$.
+
+If each edge exists with its own probability, replace $2^{e(S)}$ by 1, and multiply by the probability that no edge runs between $T$ and $S \setminus T$. This gives the probability that a random network is connected.
+
+```cpp filename="connected_counts.hpp"
+// c[m]: number of connected labelled graphs on m nodes, m = 0..n (c[0] = 0). O(n^2).
+vector<ll> connected_graphs(int n, ll p) {
+    vector<ll> all(n + 1, 1 % p), c(n + 1), pow2(n + 1, 1 % p);
+    for (int i = 1; i <= n; i++) pow2[i] = pow2[i - 1] * 2 % p;
+    for (int i = 1; i <= n; i++) all[i] = all[i - 1] * pow2[i - 1] % p;
+    vector<ll> row{1 % p};                        // binomials C(m-1, *)
+    for (int m = 1; m <= n; m++) {
+        c[m] = all[m];
+        for (int i = 1; i < m; i++) c[m] = (c[m] + (p - row[i - 1]) * c[i] % p * all[m - i]) % p;
+        vector<ll> nr(m + 1, 1 % p);
+        for (int i = 1; i < m; i++) nr[i] = (row[i - 1] + row[i]) % p;
+        row = nr;
+    }
+    return c;
+}
+
+// conn[S]: edge subsets that connect exactly the node set S. adj as bitmasks. O(3^n).
+vector<ll> connected_edge_sets(const vector<int>& adj, ll p) {
+    int n = adj.size();
+    vector<ll> all(1 << n, 1 % p), conn(1 << n);
+    for (int s = 1; s < 1 << n; s++) {
+        int v = countr_zero((unsigned)s), rest = s & (s - 1);
+        all[s] = all[rest];
+        for (int d = popcount((unsigned)(adj[v] & rest)); d--;) all[s] = all[s] * 2 % p;
+    }
+    for (int s = 1; s < 1 << n; s++) {
+        int low = s & -s, rest = s ^ low;
+        conn[s] = all[s];
+        for (int t = rest; t; t = (t - 1) & rest) // t: the nodes outside the component of the lowest node
+            conn[s] = (conn[s] + (p - conn[s ^ t]) * all[t]) % p;
+    }
+    return conn;
+}
+```
+
+## Directed graphs without cycles
+
+An acyclic graph has at least one node without incoming edges, a **source**. But it may have several, so there is no unique one to take away. Here real inclusion–exclusion is needed.
+
+Choose a non-empty set $S$ of $k$ nodes that are *certainly* sources. From $S$ to the remaining $n - k$ nodes, edges are free: $2^{k(n-k)}$ ways. The remaining nodes form any acyclic graph. A graph with $s$ sources is found once for each non-empty subset of them. With alternating signs, $\sum_{k \ge 1} (-1)^{k+1} \binom sk = 1$, so each graph counts exactly once:
+
+$$d_n = \sum_{k=1}^{n} (-1)^{k+1} \binom nk\, 2^{k(n-k)}\, d_{n-k}$$
+
+The values are 1, 1, 3, 25, 543, …
+
+**For a given graph,** count its acyclic sets of edges, or the ways to *direct* all edges without creating a cycle. Replace $\binom nk$ by a sum over all independent sets $S$:
+
+$$orient(V) = \sum_{\emptyset \ne S \text{ independent}} (-1)^{|S|+1}\; orient(V \setminus S)$$
+
+```cpp filename="acyclic_counts.hpp"
+// d[m]: acyclic directed graphs on m labelled nodes. O(n^2).
+vector<ll> acyclic_digraphs(int n, ll p) {
+    vector<vector<ll>> C(n + 1, vector<ll>(n + 1));
+    for (int i = 0; i <= n; i++) { C[i][0] = 1 % p; for (int j = 1; j <= i; j++) C[i][j] = (C[i - 1][j - 1] + C[i - 1][j]) % p; }
+    vector<ll> pow2(n * n / 4 + 2, 1 % p), d(n + 1);
+    for (size_t i = 1; i < pow2.size(); i++) pow2[i] = pow2[i - 1] * 2 % p;
+    d[0] = 1 % p;
+    for (int m = 1; m <= n; m++)
+        for (int k = 1; k <= m; k++) {
+            ll t = C[m][k] * pow2[k * (m - k)] % p * d[m - k] % p;
+            d[m] = (d[m] + (k % 2 ? t : p - t)) % p;
+        }
+    return d;
+}
+
+// Ways to direct every edge of an undirected graph without a cycle. O(3^n).
+ll acyclic_orientations(const vector<int>& adj, ll p) {
+    int n = adj.size();
+    vector<char> ind(1 << n, 1);
+    vector<ll> f(1 << n);
+    f[0] = 1 % p;
+    for (int s = 1; s < 1 << n; s++) {
+        int v = countr_zero((unsigned)s), rest = s & (s - 1);
+        ind[s] = ind[rest] && !(adj[v] & rest);
+        for (int t = s; t; t = (t - 1) & s)
+            if (ind[t]) f[s] = (f[s] + (popcount((unsigned)t) % 2 ? f[s ^ t] : p - f[s ^ t])) % p;
+    }
+    return f[(1 << n) - 1];
+}
+```
+
+The result equals $|P(-1)|$ of the [chromatic polynomial](/math/graph-math/chromatic-polynomial).
+
+## Strongly connected graphs
+
+Shrink each strongly connected component to a node. The result is acyclic, so some components are sources. Apply the same signed sum, where a *set of source components* takes the place of the set of source nodes. This is a standard exercise in two nested recurrences, with $O(n^2)$ for all labelled graphs and $O(3^n)$ for a given one.
+
+## The general pattern
+
+| To count | Single out | Signs needed? |
+|--|--|--|
+| connected | the component of node 1 | no |
+| all components satisfy X | the component of node 1 | no |
+| acyclic | a set of sources | yes |
+| no isolated node | the set of isolated nodes | yes |
+| bipartite | a 2-colouring; divide by $2^{\text{components}}$ | no |
+
+If there is a **unique** special part, subtract directly. If there may be several, use alternating signs.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Tournament Graph Distribution", platform: "CSES", link: "https://cses.fi/problemset/task/3232", difficulty: "—", concepts: [], why: "Count by the first strongly connected component.", tier: "warmup" },
+  { name: "Functional Graph Distribution", platform: "CSES", link: "https://cses.fi/problemset/task/2415", difficulty: "—", concepts: [], why: "Components of functional graphs.", tier: "standard" },
+  { name: "Dead Ends", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/53/E", difficulty: "2500", concepts: ["bitmasks", "dp"], why: "Trees in a graph with k leaves.", tier: "standard" },
+  { name: "Graph Coloring (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1792/F1", difficulty: "2700", concepts: ["combinatorics", "dp"], why: "Two colours, and connectivity in exactly one.", tier: "standard" },
+  { name: "Sports Betting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1556/F", difficulty: "2500", concepts: ["bitmasks", "combinatorics"], why: "Probability that a set is the top component.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have finished this section. [Generating Functions](/math/combinatorics/generating-functions) turn these recurrences into formulas.
+
+**Further reading:** [cp-algorithms: Counting labeled graphs](https://cp-algorithms.com/combinatorics/counting_labeled_graphs.html)

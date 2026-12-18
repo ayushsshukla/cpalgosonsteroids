@@ -1,0 +1,152 @@
+---
+title: "Guessing Recurrences"
+description: "Brute force the first terms, then let a program find the rule. An honest guide to a very effective trick"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Guessing Recurrences
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Characteristic Polynomials", href: "/math/sequences/characteristic-polynomial" }, { title: "Berlekamp\u2013Massey", href: "/math/linear-algebra/berlekamp-massey" }]} />
+
+In a contest you need an answer, not a proof. A slow but correct program for small $n$ is often easy to write. If the answers follow a simple rule, a program can **find the rule** from these first terms.
+
+## Step 1: would a linear recurrence make sense?
+
+Yes, if the answer comes from a process with a **fixed number of states**, one step per unit of $n$:
+
+- tilings of a $k \times n$ board, for a fixed $k$
+- strings of length $n$ that avoid certain words
+- walks of length $n$ in a fixed graph
+- any DP $dp[n][s]$ in which $s$ takes $S$ values and the transitions do not depend on $n$
+
+Then the answer satisfies a linear recurrence of order **at most $S$**. This is a theorem (Cayley–Hamilton), not a guess. So no proof is missing.
+
+Other cases:
+
+| Answer looks like | Kind |
+|--|--|
+| a polynomial in $n$ of degree $d$ | [interpolation](/math/polynomials/lagrange-interpolation) from $d + 1$ values |
+| depends on $n \bmod m$ as well | look at each remainder by itself |
+| involves $n!$ or $\binom{2n}{n}$ | recurrence with polynomial factors, below |
+
+## Step 2: compute enough terms
+
+For a recurrence of order $k$, [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) needs $2k$ terms. **Compute more than that**, and check that the rule also predicts the extra ones.
+
+<Callout type="warning" title="A rule always comes out">
+Berlekamp–Massey finds *some* recurrence for any list. If you give it 40 terms and it returns order 20, it has found nothing: 20 factors can fit any 40 numbers. Trust it only if the order is clearly smaller than half the number of terms.
+</Callout>
+
+## Step 3: evaluate
+
+Feed the recurrence and the first terms to a [fast method for the n-th term](/math/sequences/characteristic-polynomial).
+
+```cpp filename="guess_linear.hpp"
+// Shortest c with a[n] = c[0] a[n-1] + c[1] a[n-2] + ... modulo a prime p. O(n * order).
+vector<ll> find_recurrence(const vector<ll>& a, ll p) {
+    auto power = [&](ll b, ll e) { ll r = 1; for (b %= p; e; e /= 2, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    vector<ll> c, old;                            // current rule, and the rule before its last change of length
+    ll old_error = 1;
+    int old_at = -1;
+    for (int i = 0; i < (int)a.size(); i++) {
+        ll err = a[i] % p;
+        for (int j = 0; j < (int)c.size(); j++) err = (err + (p - c[j]) * a[i - 1 - j]) % p;
+        if (!err) continue;                       // the rule predicts a[i] correctly
+        if (old_at < 0) { c.assign(i + 1, 0); old_at = i; old_error = err; continue; }
+        ll f = err * power(old_error, p - 2) % p; // correct with a shifted copy of the old rule
+        vector<ll> fix(i - old_at - 1, 0);
+        fix.push_back(f);
+        for (ll x : old) fix.push_back((p - f) * x % p);
+        vector<ll> before = c;
+        if (fix.size() < c.size()) fix.resize(c.size());
+        for (int j = 0; j < (int)c.size(); j++) fix[j] = (fix[j] + c[j]) % p;
+        if (i - (int)before.size() > old_at - (int)old.size()) { old = before; old_at = i; old_error = err; }
+        c = fix;
+    }
+    return c;
+}
+```
+
+## Polynomial factors
+
+For sequences such as factorial sums, look for
+
+$$\sum_{j=0}^{r} q_j(n)\, a_{n-j} = 0, \qquad q_j \text{ polynomials of degree at most } d$$
+
+There are $(r+1)(d+1)$ unknown coefficients. Each $n$ gives one linear equation. Take more equations than unknowns, and solve with [Gaussian elimination](/math/linear-algebra/gaussian-elimination). If there is a solution other than zero, even though there are *more* equations than unknowns, you have found a rule.
+
+```cpp filename="guess_polynomial.hpp"
+// Coefficients q[j][e] with sum over j, e of q[j][e] * n^e * a[n-j] = 0 for all given n. Empty if none. p prime.
+vector<vector<ll>> find_p_recurrence(const vector<ll>& a, int r, int d, ll p) {
+    auto power = [&](ll b, ll e) { ll x = 1; for (b %= p; e; e /= 2, b = b * b % p) if (e & 1) x = x * b % p; return x; };
+    int vars = (r + 1) * (d + 1);
+    vector<vector<ll>> m;
+    for (int n = r; n < (int)a.size(); n++) {
+        vector<ll> row;
+        for (int j = 0; j <= r; j++) {
+            ll t = a[n - j] % p;
+            for (int e = 0; e <= d; e++) { row.push_back(t); t = t * (n % p) % p; }
+        }
+        m.push_back(row);
+    }
+    if ((int)m.size() < vars + 3) return {};      // too few terms to trust the result
+    vector<int> lead(vars, -1);
+    int rank = 0;
+    for (int c = 0; c < vars; c++) {
+        int i = rank;
+        while (i < (int)m.size() && !m[i][c]) i++;
+        if (i == (int)m.size()) {                 // a free variable: set it to 1 and read off the others
+            vector<vector<ll>> q(r + 1, vector<ll>(d + 1));
+            q[c / (d + 1)][c % (d + 1)] = 1;
+            for (int k = 0; k < c; k++) if (lead[k] >= 0) q[k / (d + 1)][k % (d + 1)] = (p - m[lead[k]][c]) % p;
+            return q;
+        }
+        swap(m[i], m[rank]);
+        ll inv = power(m[rank][c], p - 2);
+        for (ll& x : m[rank]) x = x * inv % p;
+        for (int k = 0; k < (int)m.size(); k++) if (k != rank && m[k][c]) {
+            ll f = p - m[k][c];
+            for (int x = c; x < vars; x++) m[k][x] = (m[k][x] + f * m[rank][x]) % p;
+        }
+        lead[c] = rank++;
+    }
+    return {};
+}
+```
+
+## Other things to try
+
+1. **Differences.** Write the list, below it the differences of neighbours, and so on. If a row becomes constant, the sequence is a polynomial.
+2. **Ratios.** If $a_{n+1}/a_n$ tends to a constant, growth is exponential. If it grows evenly, a factorial is involved.
+3. **Factorise.** Only small primes mean factorials or binomials. A large prime factor means a real sum.
+4. **The [OEIS](https://oeis.org/).** Look up the first 8 terms after the contest, or during it if the rules allow.
+5. **Write it in binary.** Patterns with powers of two are invisible in decimal.
+
+## When guessing fails
+
+- **The brute force is wrong.** Check $n = 1, 2, 3$ by hand.
+- **The terms are too few.** Make the brute force faster, for example with memoization.
+- **The modulus.** Work modulo a large prime. Modulo composite numbers, Berlekamp–Massey needs a special version.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Find Linear Recurrence", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/find_linear_recurrence", difficulty: "—", concepts: [], why: "The first function.", tier: "warmup" },
+  { name: "Counting Tilings", platform: "CSES", link: "https://cses.fi/problemset/task/2181", difficulty: "—", concepts: [], why: "Fix the width and find the recurrence for the length.", tier: "standard" },
+  { name: "Magic Gems", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1117/D", difficulty: "2100", concepts: ["dp", "math"], why: "Find the order yourself.", tier: "standard" },
+  { name: "Yet Another Number Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/392/C", difficulty: "—", concepts: ["combinatorics", "math"], why: "Let the program find the rule.", tier: "standard" },
+  { name: "Mr. Kitayuta's Gift", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/506/E", difficulty: "3000", concepts: ["combinatorics", "dp"], why: "Derive the order, then evaluate.", tier: "advanced" },
+  { name: "Perpetual Subtraction", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/923/E", difficulty: "3100", concepts: ["fft", "math"], why: "A process in which a closed formula exists.", tier: "advanced" }
+]} />
+## Where to go next
+
+The section is complete. Continue with [Generating Functions](/math/combinatorics/generating-functions).
+
+**Further reading:** [Codeforces blog: Linear Recurrence and Berlekamp-Massey Algorithm](https://codeforces.com/blog/entry/61306) · [OEIS](https://oeis.org/)

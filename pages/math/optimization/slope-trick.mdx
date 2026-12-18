@@ -1,0 +1,140 @@
+---
+title: "Slope Trick"
+description: "Store a whole convex function as two heaps of corner points, and watch a DP with huge values shrink to a few lines"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Slope Trick
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Ternary Search", href: "/math/optimization/ternary-search" }, { title: "Binary Heap", href: "/ds/heap/binary-heap" }]} />
+
+**The problem.** Change the numbers $a_1, \dots, a_n$ so that they become non-decreasing. Changing $a_i$ to $b_i$ costs $|a_i - b_i|$. What is the lowest total?
+
+Let $f_i(x)$ be the smallest cost for the first $i$ numbers if the last one becomes **at most** $x$. Values go up to $10^9$, so we cannot store $f_i$ as a table. But look at its shape.
+
+## The shape of the functions
+
+Two steps lead from $f_{i-1}$ to $f_i$:
+
+1. **Add $|x - a_i|$.**
+2. **Take the minimum over everything to the left:** $f_i(x) = \min_{y \le x}(\dots)$.
+
+$|x - a|$ is convex and consists of straight pieces. Sums of such functions are the same kind. So $f_i$ is always **convex and piecewise linear, with integer slopes**.
+
+Such a function is described completely by
+
+- its smallest value, and
+- the **corner points** at which the slope goes up by one (listed twice if it goes up by two).
+
+## Two heaps
+
+Split the corners at the bottom of the valley:
+
+- `L` holds the corners to the left of the minimum. Its largest element is the left end of the flat bottom.
+- `R` holds the corners to the right. Its smallest element is the right end of the bottom.
+
+Now each operation is just a few heap steps.
+
+**Add $(x - a)^+ = \max(0, x - a)$:** the slope rises by 1 to the right of $a$. So $a$ is a new corner, and it belongs to `R`. But if $a$ lies to the left of the bottom, the largest corner of `L` moves over to `R`: push $a$ into `L`, then pop the top of `L` and push it into `R`. The minimum rises by $\max(0, \text{top}(L) - a)$.
+
+**Add $(a - x)^+$:** the mirror image.
+
+**Add $|x - a|$:** both of the above.
+
+**Minimum over everything to the left:** the right side becomes flat. Simply delete `R`.
+
+**Minimum over a window, $\min_{x - q \le y \le x - p} f(y)$:** the left part moves by $p$, the right part by $q$. Add these to a counter for each heap.
+
+```cpp filename="slope_trick.hpp"
+// A convex piecewise linear function with slopes changing by 1 at each corner. All updates O(log n).
+struct SlopeTrick {
+    static constexpr ll INF = 4e18 / 4;
+    ll min_value = 0, addL = 0, addR = 0;
+    priority_queue<ll> L;
+    priority_queue<ll, vector<ll>, greater<>> R;
+    ll left() const { return L.empty() ? -INF : L.top() + addL; }     // the minimum is reached on [left, right]
+    ll right() const { return R.empty() ? INF : R.top() + addR; }
+    void add_right_ramp(ll a) {                   // f(x) += max(0, x - a)
+        min_value += max(0LL, left() - a);
+        L.push(a - addL);
+        ll t = left();
+        L.pop();
+        R.push(t - addR);
+    }
+    void add_left_ramp(ll a) {                    // f(x) += max(0, a - x)
+        min_value += max(0LL, a - right());
+        R.push(a - addR);
+        ll t = right();
+        R.pop();
+        L.push(t - addL);
+    }
+    void add_abs(ll a) { add_left_ramp(a); add_right_ramp(a); }
+    void min_prefix() { R = {}; addR = 0; }       // f(x) = min over y <= x
+    void min_suffix() { L = {}; addL = 0; }       // f(x) = min over y >= x
+    void slide(ll p, ll q) { addL += p; addR += q; }                  // f(x) = min over y in [x - q, x - p], p <= q
+    ll eval(ll x) const {                         // O(n log n), for testing
+        ll res = min_value;
+        for (auto l = L; !l.empty(); l.pop()) res += max(0LL, l.top() + addL - x);
+        for (auto r = R; !r.empty(); r.pop()) res += max(0LL, x - r.top() - addR);
+        return res;
+    }
+};
+
+// Cheapest way to make a non-decreasing. O(n log n).
+ll make_sorted(const vector<ll>& a) {
+    SlopeTrick f;
+    for (ll x : a) { f.add_abs(x); f.min_prefix(); }
+    return f.min_value;
+}
+```
+
+If you write out `make_sorted` and simplify it, five lines with a single heap remain. They look like magic if you do not know where they come from:
+
+```cpp
+priority_queue<ll> q;
+for (ll x : a) {
+    q.push(x);
+    if (q.top() > x) { cost += q.top() - x; q.pop(); q.push(x); }
+}
+```
+
+## Strictly increasing
+
+Replace $a_i$ by $a_i - i$. Then "strictly increasing integers" becomes "non-decreasing".
+
+## Recognising it
+
+1. The DP has a state (position, value) with huge values.
+2. Costs are $|x - a|$, or ramps, or other convex functions.
+3. A transition is a minimum over a range of values.
+
+Also ask: is $dp[i]$, as a function of the second coordinate, convex? Print it for small cases.
+
+**On trees,** add the functions of all children. Merge their heaps [small into large](/ds/dsu/dsu-on-trees), or with a [meldable heap](/ds/heap/meldable-heap).
+
+## Common mistakes
+
+1. **Forgetting `min_value`.** The heaps describe the shape only.
+2. **Mixing up the two sides.** `min_prefix` deletes the **right** side.
+3. **Not subtracting the shift** `addL` or `addR` when pushing.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Sonya and Problem Wihtout a Legend", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/713/C", difficulty: "2300", concepts: ["dp", "sortings"], why: "Strictly increasing, minimal change.", tier: "warmup" },
+  { name: "Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/13/C", difficulty: "2200", concepts: ["dp", "sortings"], why: "The same with small n. Solve it in O(n log n).", tier: "standard" },
+  { name: "Buy Low Sell High", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/865/D", difficulty: "2400", concepts: ["constructive algorithms", "data structures"], why: "Buy low, sell high. One heap.", tier: "standard" },
+  { name: "A New Beginning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1534/G", difficulty: "3300", concepts: ["data structures", "dp"], why: "A window of allowed moves grows with time.", tier: "standard" },
+  { name: "Watching Fireworks is Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/372/C", difficulty: "2100", concepts: ["data structures", "dp"], why: "Fireworks with absolute values and windows.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Min-Plus Convolution](/math/optimization/min-plus-convolution) adds convex functions in a different sense.
+
+**Further reading:** [Codeforces blog: Slope trick explained](https://codeforces.com/blog/entry/77298) · [USACO Guide: Slope Trick](https://usaco.guide/adv/slope-trick)

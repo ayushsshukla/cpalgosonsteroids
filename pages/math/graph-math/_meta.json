@@ -1,11 +1,14 @@
 {
   "index": "Overview",
-  "matrix-tree": "Matrix-Tree Theorem",
+  "walk-counting": "Walk Counting",
   "cayley-formula": "Cayley's Formula & Prüfer Code",
-  "eulerian-paths": "Counting Eulerian Paths",
-  "inclusion-exclusion-graphs": "Inclusion-Exclusion on Graphs",
-  "walk-counting": "Walk Counting via Matrix Exponentiation",
-  "chromatic-polynomial": "Chromatic Polynomial (Basics)",
+  "laplacian": "The Laplacian Matrix",
+  "matrix-tree": {
+    "title": "Matrix-Tree Theorem →",
+    "href": "/math/linear-algebra/matrix-tree"
+  },
   "random-walks-graphs": "Random Walks on Graphs",
-  "laplacian": "Laplacian Matrix"
+  "eulerian-paths": "Counting Eulerian Circuits",
+  "chromatic-polynomial": "Chromatic Polynomial",
+  "inclusion-exclusion-graphs": "Inclusion–Exclusion on Graphs"
 }

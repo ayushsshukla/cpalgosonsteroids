@@ -1,0 +1,139 @@
+---
+title: "Divide & Conquer DP"
+description: "If the best split point only moves to the right, compute the middle first and cut the search range in two"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Divide & Conquer DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Prefix Sums", href: "/ds/basic/prefix-difference" }, { title: "DP Foundations", href: "/dp/foundations" }]} />
+
+**The problem.** Split an array into $k$ consecutive groups. A group from $j+1$ to $i$ costs $C(j, i)$. Find the smallest total.
+
+$$dp_g[i] = \min_{j \le i} \left( dp_{g-1}[j] + C(j, i) \right)$$
+
+There are $k \cdot n$ states with $n$ choices each: $O(k n^2)$.
+
+## Watch the split points
+
+Let $opt(i)$ be the best $j$ for $i$. For many cost functions:
+
+$$opt(1) \le opt(2) \le opt(3) \le \dots$$
+
+This is plausible: if the array gets longer on the right, there is no reason for the last group to start *further left*.
+
+## Use the middle
+
+Compute $dp$ for the **middle** $i$ first, trying every $j$. Let its best split be $p$. Then:
+
+- all $i$ to the left have their best split at $\le p$
+- all $i$ to the right have it at $\ge p$
+
+Continue in both halves with smaller search ranges.
+
+On every level of the recursion, the search ranges overlap only at their borders. So a level costs $O(n)$, and there are $\log_2 n$ levels: $O(n \log n)$ per group count.
+
+```cpp filename="dc_dp.hpp"
+// One layer: cur[i] = min over j <= i of prev[j] + cost(j, i), for i in 0..n. Needs monotone opt. O(n log n) cost calls.
+template <class Cost>
+vector<ll> dc_layer(const vector<ll>& prev, Cost cost) {
+    int n = (int)prev.size() - 1;
+    vector<ll> cur(n + 1, LLONG_MAX / 4);
+    auto solve = [&](auto&& self, int lo, int hi, int from, int to) -> void {
+        if (lo > hi) return;
+        int mid = (lo + hi) / 2, best = from;
+        for (int j = from; j <= min(mid, to); j++) {
+            ll v = prev[j] + cost(j, mid);
+            if (v < cur[mid]) { cur[mid] = v; best = j; }
+        }
+        self(self, lo, mid - 1, from, best);
+        self(self, mid + 1, hi, best, to);
+    };
+    solve(solve, 0, n, 0, n);
+    return cur;
+}
+
+// Split a into exactly k non-empty groups, where a group costs (sum)^2. Values >= 0. O(k n log n).
+ll split_squares(const vector<ll>& a, int k) {
+    int n = a.size();
+    vector<ll> p(n + 1), dp(n + 1, LLONG_MAX / 4);
+    for (int i = 0; i < n; i++) p[i + 1] = p[i] + a[i];
+    dp[0] = 0;
+    auto cost = [&](int j, int i) { return j == i ? LLONG_MAX / 4 : (p[i] - p[j]) * (p[i] - p[j]); };
+    while (k--) dp = dc_layer(dp, cost);
+    return dp[n];
+}
+```
+
+## When does opt move only to the right?
+
+A sufficient condition is the **quadrangle inequality**. For $a \le b \le c \le d$:
+
+$$C(a, c) + C(b, d) \le C(a, d) + C(b, c)$$
+
+In words: two ranges that overlap crosswise cost at most as much as one inside the other. In other words, long ranges are extra expensive.
+
+Typical costs that satisfy it:
+
+- $(\text{sum})^2$, for non-negative values
+- the number of pairs of equal elements in the range
+- the number of inversions in the range
+- $(\text{length}) \cdot (\text{maximum})$ does **not** in general
+
+More about this on the page about [Monge arrays](/math/optimization/monge-arrays). If you are unsure, test it on random small inputs.
+
+## If the cost is hard to compute
+
+"Number of equal pairs in $j+1..i$" has no formula with prefix sums. Keep a window with two pointers and counters, as in [Mo's algorithm](/ds/sqrt/mos-algorithm), and move it to the range you need. Within this recursion, the pointers move only $O(n \log n)$ steps per layer in total.
+
+```cpp filename="moving_cost.hpp"
+// Cost = number of equal pairs in a[l..r), by moving a window. Use one object for all layers.
+struct EqualPairs {
+    const vector<int>& a;                         // values 0..max
+    vector<int> cnt;
+    int l = 0, r = 0;
+    ll pairs = 0;
+    EqualPairs(const vector<int>& a) : a(a), cnt(*max_element(a.begin(), a.end()) + 1) {}
+    ll operator()(int nl, int nr) {
+        while (l > nl) pairs += cnt[a[--l]]++;
+        while (r < nr) pairs += cnt[a[r++]]++;
+        while (l < nl) pairs -= --cnt[a[l++]];
+        while (r > nr) pairs -= --cnt[a[--r]];
+        return pairs;
+    }
+};
+```
+
+(Pass it as `ref(object)`, so that all layers share the window.)
+
+## It only works between layers
+
+The method needs all values of $dp_{g-1}$ before it computes $dp_g$. If $dp[i]$ depends on **the same** array, as in $dp[i] = \min_j (dp[j] + C(j, i))$, the middle cannot be computed first. Then use a monotone queue with binary search, or the [convex hull trick](/math/optimization/convex-hull-trick).
+
+## Common mistakes
+
+1. **Using it without checking that opt is monotone.**
+2. **A search range without `min(mid, to)`:** $j$ must not exceed $i$.
+3. **Infinity plus cost overflows.** Use `LLONG_MAX / 4`.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subarray Squares", platform: "CSES", link: "https://cses.fi/problemset/task/2086", difficulty: "—", concepts: [], why: "The second function.", tier: "warmup" },
+  { name: "Houses and Schools", platform: "CSES", link: "https://cses.fi/problemset/task/2087", difficulty: "—", concepts: [], why: "Costs with the median.", tier: "standard" },
+  { name: "Ciel and Gondolas", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/321/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "People in boats. The standard problem.", tier: "standard" },
+  { name: "Yet Another Minimization Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/868/F", difficulty: "2500", concepts: ["divide and conquer", "dp"], why: "The moving window.", tier: "standard" },
+  { name: "Partition Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1527/E", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Cost: distance between equal elements.", tier: "advanced" },
+  { name: "The Bakery", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/833/B", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Count distinct values. Also solvable with a segment tree.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Knuth Optimization](/math/optimization/knuth-optimization) for intervals.
+
+**Further reading:** [cp-algorithms: Divide and Conquer DP](https://cp-algorithms.com/dynamic_programming/divide-and-conquer-dp.html) · [USACO Guide: Divide & Conquer DP](https://usaco.guide/plat/DC-DP)

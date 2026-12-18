@@ -1,75 +1,31 @@
 ---
-title: Sequences & Recurrences
-description: AP/GP, power sums, Fibonacci, linear recurrences, characteristic polynomials, and sequence analysis
+title: "Sequences & Recurrences"
+description: "From simple progressions to finding the billionth term of any recurrence, even one you have to guess"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
 # Sequences & Recurrences
 
-<TopicGrid>
-  <TopicCard
-    title="Arithmetic & Geometric Progressions"
-    href="/math/sequences/arithmetic-geometric"
-    description="AP, GP, harmonic series, AGM inequality, sum formulas, telescoping, and closed forms."
-    difficulty="easy"
-    time="2h"
-    tags={["AP", "GP", "harmonic", "AGM", "telescoping"]}
-  />
-  <TopicCard
-    title="Prefix Sums of Powers"
-    href="/math/sequences/prefix-sums-powers"
-    description="Faulhaber's formula, Bernoulli numbers, hockey stick identity, sum of k-th powers in O(k)."
-    difficulty="hard"
-    time="3h"
-    tags={["Faulhaber", "Bernoulli", "power sums", "hockey stick"]}
-  />
-  <TopicCard
-    title="Fibonacci & Golden Ratio"
-    href="/math/sequences/fibonacci"
-    description="Fibonacci identities, Binet formula, Pisano period, fast doubling, Zeckendorf representation."
-    difficulty="medium"
-    time="3h"
-    tags={["Fibonacci", "Binet", "Pisano", "fast doubling", "Zeckendorf"]}
-  />
-  <TopicCard
-    title="Linear Recurrences (Advanced)"
-    href="/math/sequences/linear-recurrences-adv"
-    description="Non-constant coefficients, q-analogues, partial fraction decomposition of generating functions."
-    difficulty="expert"
-    time="4h"
-    tags={["non-constant recurrence", "partial fractions", "q-analogue", "d-finite"]}
-  />
-  <TopicCard
-    title="Characteristic Polynomials"
-    href="/math/sequences/characteristic-polynomial"
-    description="Minimal polynomial, annihilating polynomial, simultaneous recurrences, Cayley-Hamilton in sequences."
-    difficulty="expert"
-    time="4h"
-    tags={["characteristic polynomial", "minimal polynomial", "annihilating", "Cayley-Hamilton"]}
-  />
-  <TopicCard
-    title="Berlekamp-Massey for Sequences"
-    href="/math/sequences/berlekamp-massey-seq"
-    description="Using BM to discover hidden recurrences in DP sequences — workflow and examples."
-    difficulty="hard"
-    time="2h"
-    tags={["Berlekamp-Massey", "recurrence discovery", "LFSR", "sequence"]}
-  />
-  <TopicCard
-    title="Recurrence Guessing from Samples"
-    href="/math/sequences/recurrence-guess"
-    description="Finite differences, OEIS lookup, fitting polynomial recurrences, and detecting linear recurrences."
-    difficulty="medium"
-    time="2h"
-    tags={["finite differences", "OEIS", "guessing", "polynomial sequence"]}
-  />
-  <TopicCard
-    title="Catalan & Stirling Recurrences"
-    href="/math/sequences/catalan-recurrence"
-    description="Deep dive into Catalan, Stirling 1st/2nd kind, Bell, and Motzkin recurrences with combinatorial proofs."
-    difficulty="hard"
-    time="3h"
-    tags={["Catalan", "Stirling", "Bell", "Motzkin", "recurrence"]}
-  />
-</TopicGrid>
+A **sequence** is a list of numbers $a_0, a_1, a_2, \dots$. A **recurrence** tells how to get the next term from earlier ones. Counting problems very often lead to a recurrence, and then the question is: how do I get the $n$-th term when $n$ is $10^{18}$?
+
+## Reading order
+
+| | Page | You learn |
+|--|--|--|
+| 1 | [Arithmetic & Geometric Progressions](/math/sequences/arithmetic-geometric) | sums in one formula |
+| 2 | [Prefix Sums of Powers](/math/sequences/prefix-sums-powers) | $1^k + 2^k + \dots + n^k$ |
+| 3 | [Fibonacci & Golden Ratio](/math/sequences/fibonacci) | doubling formulas, periods, hidden Fibonacci numbers |
+| 4 | [Linear Recurrences in Practice](/math/sequences/linear-recurrences-adv) | turn a problem into a matrix, extra terms, sums |
+| 5 | [Characteristic Polynomials](/math/sequences/characteristic-polynomial) | closed formulas, and $n$-th terms in $O(k^2 \log n)$ |
+| 6 | [Catalan & Stirling Recurrences](/math/sequences/catalan-recurrence) | recurrences that are *not* linear |
+| 7 | [Guessing Recurrences](/math/sequences/recurrence-guess) | compute small cases, let a program find the rule |
+
+## Which method for the n-th term?
+
+| $n$ | Order $k$ of the recurrence | Method |
+|--|--|--|
+| up to $10^7$ | any small $k$ | a simple loop |
+| up to $10^{18}$ | up to about 100 | [matrix power](/math/linear-algebra/matrix-exponentiation), $O(k^3 \log n)$ |
+| up to $10^{18}$ | up to some 1000 | [characteristic polynomial](/math/sequences/characteristic-polynomial), $O(k^2 \log n)$ |
+| up to $10^{18}$ | up to $10^5$ | the same with [NTT](/math/polynomials/ntt), $O(k \log k \log n)$ |
+| unknown recurrence | – | [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) on the first $2k$ terms |

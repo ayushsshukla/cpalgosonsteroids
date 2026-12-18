@@ -1,0 +1,131 @@
+---
+title: "Characteristic Polynomials"
+description: "Solve a recurrence by its polynomial. Closed formulas with roots, and the n-th term in O(k^2 log n)"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Characteristic Polynomials
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Linear Recurrences", href: "/math/sequences/linear-recurrences-adv" }, { title: "Polynomials", href: "/math/polynomials/polynomial-basics" }]} />
+
+Take the recurrence $a_n = c_1 a_{n-1} + \dots + c_k a_{n-k}$. Its **characteristic polynomial** is
+
+$$P(x) = x^k - c_1 x^{k-1} - c_2 x^{k-2} - \dots - c_k$$
+
+It is the recurrence itself, with $a_{n-i}$ written as $x^{k-i}$. This small change of notation lets us use everything we know about polynomials.
+
+## Where does it come from?
+
+Try a solution of the form $a_n = r^n$. Put it into the recurrence and divide by $r^{n-k}$. What remains is $P(r) = 0$. So **each root $r$ of $P$ gives a solution $r^n$**.
+
+Sums and multiples of solutions are solutions again. With $k$ different roots:
+
+$$a_n = A_1 r_1^n + A_2 r_2^n + \dots + A_k r_k^n$$
+
+The numbers $A_i$ follow from the first $k$ terms, by solving a [linear system](/math/linear-algebra/gaussian-elimination).
+
+**Example.** $a_n = 5a_{n-1} - 6a_{n-2}$ with $a_0 = 0$, $a_1 = 1$. Here $P(x) = x^2 - 5x + 6 = (x - 2)(x - 3)$. So $a_n = A \cdot 2^n + B \cdot 3^n$. From $A + B = 0$ and $2A + 3B = 1$ we get $a_n = 3^n - 2^n$.
+
+**Multiple roots.** If $r$ occurs twice, then $n \cdot r^n$ is a solution too. If it occurs $m$ times, so are $n^2 r^n, \dots, n^{m-1} r^n$. For example, $a_n = 2a_{n-1} - a_{n-2}$ has the double root 1, so the solutions are $A + Bn$: arithmetic progressions.
+
+## Reading off the growth
+
+The largest root decides how fast the sequence grows. For Fibonacci it is $\varphi \approx 1.618$. That also explains running times: a recursive algorithm with $T(n) = T(n-1) + T(n-3)$ takes $O(1.4656^n)$, where 1.4656 is the root of $x^3 = x^2 + 1$.
+
+## The n-th term without matrices
+
+Closed formulas are no use in modular arithmetic if the roots do not exist there. But $P$ still helps.
+
+**Key idea.** Think of $x^n$ as a placeholder for $a_n$. The recurrence says that $x^k$ may be replaced by $c_1 x^{k-1} + \dots + c_k$. This is the same as calculating **modulo $P(x)$**. So reduce $x^n$ modulo $P$:
+
+$$x^n \equiv b_0 + b_1 x + \dots + b_{k-1} x^{k-1} \pmod{P(x)}$$
+
+Then replace the placeholders by the known terms:
+
+$$a_n = b_0 a_0 + b_1 a_1 + \dots + b_{k-1} a_{k-1}$$
+
+Compute $x^n \bmod P$ by repeated squaring. A multiplication and a reduction cost $O(k^2)$ each. In total $O(k^2 \log n)$, compared with $O(k^3 \log n)$ for matrices.
+
+This method is known as **Kitamasa**. More about it is on its [own page](/math/linear-algebra/kitamasa).
+
+```cpp filename="nth_term.hpp"
+// a[n] for a[n] = c[0] a[n-1] + ... + c[k-1] a[n-k], given a[0..k-1]. Modulus p. O(k^2 log n).
+ll nth_term(const vector<ll>& a, const vector<ll>& c, ll n, ll p) {
+    int k = c.size();
+    if (n < k) return a[n] % p;
+    auto times = [&](const vector<ll>& f, const vector<ll>& g) {      // f * g mod P
+        vector<ll> h(2 * k - 1);
+        for (int i = 0; i < k; i++) if (f[i]) for (int j = 0; j < k; j++) h[i + j] = (h[i + j] + f[i] * g[j]) % p;
+        for (int i = 2 * k - 2; i >= k; i--)      // x^i = c[0] x^(i-1) + ... + c[k-1] x^(i-k)
+            if (h[i]) for (int j = 0; j < k; j++) h[i - 1 - j] = (h[i - 1 - j] + h[i] * c[j]) % p;
+        h.resize(k);
+        return h;
+    };
+    vector<ll> res(k), x(k);
+    res[0] = 1;
+    if (k == 1) x[0] = c[0] % p; else x[1] = 1;
+    for (ll e = n; e; e /= 2) { if (e & 1) res = times(res, x); x = times(x, x); }
+    ll ans = 0;
+    for (int i = 0; i < k; i++) ans = (ans + res[i] * (a[i] % p)) % p;
+    return ans;
+}
+```
+
+## The generating function view
+
+Let $A(x) = \sum a_n x^n$ and $Q(x) = 1 - c_1 x - \dots - c_k x^k$ ($P$ with reversed coefficients). Then $A(x) \cdot Q(x)$ has no terms from $x^k$ on, as the recurrence makes them vanish. So
+
+$$A(x) = \frac{N(x)}{Q(x)} \qquad \text{with } \deg N \lt k$$
+
+**Every linear recurrence is a fraction of two polynomials,** and vice versa. This leads to the fastest method (Bostan–Mori). To find the coefficient of $x^n$ in $N/Q$, multiply top and bottom by $Q(-x)$. The new denominator $Q(x)Q(-x)$ contains only even powers. So only the terms of $N(x) Q(-x)$ with the same parity as $n$ matter, and $n$ is halved.
+
+```cpp filename="bostan_mori.hpp"
+// Coefficient of x^n in N(x) / Q(x), Q[0] = 1. O(k^2 log n) here, O(k log k log n) with NTT.
+ll coefficient(vector<ll> N, vector<ll> Q, ll n, ll p) {
+    auto mul = [&](const vector<ll>& f, const vector<ll>& g) {
+        vector<ll> h(f.size() + g.size() - 1);
+        for (size_t i = 0; i < f.size(); i++) for (size_t j = 0; j < g.size(); j++) h[i + j] = (h[i + j] + f[i] * g[j]) % p;
+        return h;
+    };
+    for (; n; n /= 2) {
+        vector<ll> R = Q;
+        for (size_t i = 1; i < R.size(); i += 2) R[i] = (p - R[i]) % p;                          // Q(-x)
+        auto U = mul(N, R), V = mul(Q, R);
+        N.clear(); Q.clear();
+        for (size_t i = n & 1; i < U.size(); i += 2) N.push_back(U[i]);
+        for (size_t i = 0; i < V.size(); i += 2) Q.push_back(V[i]);
+        if (N.empty()) return 0;
+    }
+    return N[0] % p;                              // Q[0] stays 1
+}
+```
+
+## Adding and multiplying sequences
+
+If $a_n$ has order $k$ and $b_n$ has order $m$, then
+
+- $a_n + b_n$ is a linear recurrence of order at most $k + m$ (multiply the polynomials $P$)
+- $a_n \cdot b_n$ is one of order at most $k \cdot m$ (its roots are all products of roots)
+- $\sum_{i \le n} a_i$ has order $k + 1$ (multiply $P$ by $x - 1$)
+
+You need not compute the new polynomial. It is enough to know the order, compute enough terms, and let [Berlekamp–Massey](/math/linear-algebra/berlekamp-massey) find it.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Fibonacci Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1722", difficulty: "—", concepts: [], why: "k = 2.", tier: "warmup" },
+  { name: "Kth term of Linearly Recurrent Sequence", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence", difficulty: "—", concepts: [], why: "Bostan\u2013Mori with NTT.", tier: "standard" },
+  { name: "Lunar New Year and a Recursive Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1106/F", difficulty: "2400", concepts: ["math", "matrices"], why: "The exponents satisfy a recurrence of order 100.", tier: "standard" },
+  { name: "Flowers and Chocolate", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/865/G", difficulty: "3300", concepts: ["combinatorics", "math"], why: "Many different steps, as powers of x modulo P.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Catalan & Stirling Recurrences](/math/sequences/catalan-recurrence), or [Guessing Recurrences](/math/sequences/recurrence-guess).
+
+**Further reading:** [Codeforces blog: Linear Recurrence and Berlekamp-Massey Algorithm](https://codeforces.com/blog/entry/61306) · A. Bostan and R. Mori, *A Simple and Fast Algorithm for Computing the N-th Term of a Linearly Recurrent Sequence*, 2021

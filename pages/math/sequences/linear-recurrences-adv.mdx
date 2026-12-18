@@ -1,0 +1,134 @@
+---
+title: "Linear Recurrences in Practice"
+description: "Extra terms, sums, powers of n and several sequences at once. How to pack everything into one matrix"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Linear Recurrences in Practice
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Matrix Exponentiation", href: "/math/linear-algebra/matrix-exponentiation" }, { title: "Fibonacci", href: "/math/sequences/fibonacci" }]} />
+
+You know how to compute $F_n$ with a [matrix power](/math/linear-algebra/matrix-exponentiation). Real problems come with complications. This page shows how to put each of them into the matrix.
+
+## The recipe
+
+1. Write down everything you must remember to compute the next step. That is the **state vector**.
+2. Write each entry of the *next* vector as a sum of entries of the *current* one. The factors form a row of the matrix.
+
+If every entry of the next state is a linear combination of the current ones, you are done.
+
+## The basic case
+
+$a_n = c_1 a_{n-1} + c_2 a_{n-2} + c_3 a_{n-3}$:
+
+$$\begin{pmatrix} a_{n} \\ a_{n-1} \\ a_{n-2} \end{pmatrix} = \begin{pmatrix} c_1 & c_2 & c_3 \\ 1 & 0 & 0 \\ 0 & 1 & 0 \end{pmatrix} \begin{pmatrix} a_{n-1} \\ a_{n-2} \\ a_{n-3} \end{pmatrix}$$
+
+The first row is the rule. The other rows shift.
+
+## Extra terms
+
+**A constant:** $a_n = 2a_{n-1} + 5$. Add an entry that is always 1.
+
+$$\begin{pmatrix} a_n \\ 1 \end{pmatrix} = \begin{pmatrix} 2 & 5 \\ 0 & 1 \end{pmatrix} \begin{pmatrix} a_{n-1} \\ 1 \end{pmatrix}$$
+
+**A term with $n$:** $a_n = a_{n-1} + 3n$. Keep $(a_{n-1}, n, 1)$. The next value of $n$ is $n + 1$.
+
+**A term with $n^2$:** keep $(a_{n-1}, n^2, n, 1)$, since $(n+1)^2 = n^2 + 2n + 1$. In general, the rows contain [binomial coefficients](/math/combinatorics/binomial-coefficients).
+
+**A power:** $a_n = a_{n-1} + 7^n$. Keep $7^n$, which is multiplied by 7 in every step.
+
+## Prefix sums
+
+To get $S_n = a_0 + \dots + a_n$ as well, add $S$ to the state: $S_n = S_{n-1} + a_n$, and replace $a_n$ by its rule.
+
+## Products of terms
+
+$F_n^2$ is not linear in $F_{n-1}^2$ and $F_{n-2}^2$. But multiply out:
+
+$$F_n^2 = F_{n-1}^2 + 2F_{n-1}F_{n-2} + F_{n-2}^2$$
+
+So keep $(F_n^2,\; F_n F_{n-1},\; F_{n-1}^2)$. Whenever a product turns up, add it to the state.
+
+## Even and odd steps
+
+If the rule differs for even and odd $n$, make matrices $A$ and $B$ for each kind. Then raise $BA$ to the power $n/2$. This works for any period $p$: multiply $p$ matrices once.
+
+## Paths and automata
+
+"How many strings of length $n$ avoid the word ABA?" Build the [automaton](/ds/trie/aho-corasick) that recognises the word. The number of strings in each state after $n$ letters is a linear recurrence. The matrix is the transition table of the automaton. The same holds for [walks in graphs](/math/graph-math/walk-counting).
+
+## Many queries
+
+With $q$ queries on the same matrix of size $k$, do not compute a power for every query. Compute $M, M^2, M^4, M^8, \dots$ once in $O(k^3 \log n)$. Then for each query multiply only a **vector** with $\log_2 n$ matrices: $O(k^2 \log n)$.
+
+```cpp filename="matrix_recurrence.hpp"
+// Answers many "state after n steps" queries. Build O(k^3 * 60), query O(k^2 log n).
+struct StepMachine {
+    static constexpr ll MOD = 1'000'000'007;
+    using Mat = vector<vector<ll>>;
+    int k;
+    vector<Mat> pw;                               // pw[b] = M^(2^b)
+    StepMachine(const Mat& m) : k(m.size()), pw{m} {
+        while (pw.size() < 60) {
+            const Mat& a = pw.back();
+            Mat c(k, vector<ll>(k));
+            for (int i = 0; i < k; i++) for (int l = 0; l < k; l++) if (a[i][l])
+                for (int j = 0; j < k; j++) c[i][j] = (c[i][j] + a[i][l] * a[l][j]) % MOD;
+            pw.push_back(c);
+        }
+    }
+    vector<ll> run(vector<ll> v, ll n) const {    // M^n * v
+        for (int b = 0; n >> b; b++) {
+            if (!(n >> b & 1)) continue;
+            vector<ll> w(k);
+            for (int i = 0; i < k; i++) for (int j = 0; j < k; j++) w[i] = (w[i] + pw[b][i][j] * v[j]) % MOD;
+            v = w;
+        }
+        return v;
+    }
+};
+
+// Example: S(n) = sum of i^2 * 3^i for i = 0..n, with the state (S, n^2*3^n, n*3^n, 3^n).
+ll sum_squares_times_powers(ll n) {
+    StepMachine m({{1, 3, 6, 3},                  // S + (n+1)^2 * 3^(n+1)
+                   {0, 3, 6, 3},                  // (n+1)^2 * 3^(n+1) = 3 * (n^2 + 2n + 1) * 3^n
+                   {0, 0, 3, 3},
+                   {0, 0, 0, 3}});
+    return m.run({0, 0, 0, 1}, n)[0];
+}
+```
+
+## Going backwards
+
+If $c_k \ne 0$, a recurrence can also be solved for its oldest term. So the sequence continues to negative indices. In a problem such as "given $a_n, \dots, a_{n+k-1}$, find $a_0$", use the inverse matrix, or run the reversed recurrence.
+
+## What does not fit
+
+- **Products of *different* unknown terms,** such as $a_n = a_{n-1} \cdot a_{n-2}$. Here the *exponents* follow a linear recurrence, modulo $p - 1$ by [Fermat](/math/number-theory/euler-phi).
+- **Factors that depend on $n$,** such as $a_n = n \cdot a_{n-1}$. The matrix changes in each step. See [other recurrences](/math/sequences/catalan-recurrence).
+- **Minimum or maximum** in place of sums. Matrices still work, over another [semiring](/math/algebra/semirings).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Throwing Dice", platform: "CSES", link: "https://cses.fi/problemset/task/1096", difficulty: "—", concepts: [], why: "Order 6.", tier: "warmup" },
+  { name: "Plant", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/185/A", difficulty: "1300", concepts: ["math"], why: "Two kinds of triangles.", tier: "standard" },
+  { name: "Jzzhu and Sequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/450/B", difficulty: "1300", concepts: ["implementation", "math"], why: "A period of 6.", tier: "standard" },
+  { name: "Yet Another Number Sequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/392/C", difficulty: "—", concepts: ["combinatorics", "math"], why: "Powers of i times Fibonacci numbers.", tier: "standard" },
+  { name: "Iterated Linear Function", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/678/D", difficulty: "1700", concepts: ["math", "number theory"], why: "A linear function, applied n times.", tier: "standard" },
+  { name: "Product Oriented Recurrence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1182/E", difficulty: "2300", concepts: ["dp", "math"], why: "Work with the exponents.", tier: "standard" },
+  { name: "Wet Shark and Blocks", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/621/E", difficulty: "2000", concepts: ["dp", "matrices"], why: "Combine blocks by doubling.", tier: "standard" },
+  { name: "Addition Robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1252/K", difficulty: "2100", concepts: ["data structures", "math"], why: "Two matrices in a segment tree.", tier: "advanced" },
+  { name: "Magic Gems", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1117/D", difficulty: "2100", concepts: ["dp", "math"], why: "Order m, small.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Characteristic Polynomials](/math/sequences/characteristic-polynomial) remove a factor of $k$.
+
+**Further reading:** [USACO Guide: Matrix Exponentiation](https://usaco.guide/plat/matrix-expo) · [cp-algorithms: Binary Exponentiation](https://cp-algorithms.com/algebra/binary-exp.html)

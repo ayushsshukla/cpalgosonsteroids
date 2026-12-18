@@ -1,0 +1,141 @@
+---
+title: "Random Walks on Graphs"
+description: "Expected time to reach a node, the chance of reaching A before B, and where a walker ends up in the long run"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Random Walks on Graphs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Expected Value", href: "/math/probability/expected-value" }, { title: "Gaussian Elimination", href: "/math/linear-algebra/gaussian-elimination" }]} />
+
+A walker stands on a node and moves in each step to a random neighbour. How long does it take, on average, to reach node $t$?
+
+## One equation per node
+
+Let $h(v)$ be the expected number of steps from $v$ to $t$. Then $h(t) = 0$. From any other node, the walker makes one step, and then goes on from the neighbour:
+
+$$h(v) = 1 + \frac{1}{\deg(v)} \sum_{u \sim v} h(u)$$
+
+These are $n$ linear equations with $n$ unknowns. [Gaussian elimination](/math/linear-algebra/gaussian-elimination) solves them in $O(n^3)$.
+
+## Reaching A before B
+
+Let $p(v)$ be the probability of reaching $A$ before $B$. Then $p(A) = 1$, $p(B) = 0$, and at all other nodes $p$ is the **average of its neighbours**.
+
+This is exactly how *voltages* behave in an electrical network of equal resistors, with $A$ at 1 volt and $B$ at 0. So everything you know about [electrical networks](/math/graph-math/laplacian) applies.
+
+**On a line** with nodes $0, \dots, n$ and a start at $k$: the probability of reaching $n$ before 0 is $k/n$, because a function that equals the average of its neighbours on a line must be a straight line. The expected time until either end is reached is $k(n - k)$.
+
+## Trees: no elimination needed
+
+On a tree, work with differences. Let $d(v)$ be the expected time from $v$ to its **parent** $p$. With probability $1/\deg(v)$ it takes one step. Otherwise the walker goes to a child, has to come back, and starts again:
+
+$$d(v) = \deg(v) + \sum_{c \text{ child}} d(c) = \sum_{w \in \text{subtree}(v)} \deg(w) = 2 \cdot \text{size}(v) - 1$$
+
+So the time from $v$ up to its parent is simply twice the size of the subtree minus one. Similarly, the time from the parent down to $v$ is $2(n - \text{size}(v)) - 1$. Add these up along the path from $s$ to $t$.
+
+```cpp filename="hitting_tree.hpp"
+// Expected steps of a random walk from s to t on a tree. O(n).
+ll tree_hitting_time(const vector<vector<int>>& g, int s, int t) {
+    int n = g.size();
+    vector<int> par(n, -1), order{t}, size(n, 1); // root the tree at t, so every step of the path goes up
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    for (int i = n - 1; i > 0; i--) size[par[order[i]]] += size[order[i]];
+    ll total = 0;
+    for (int v = s; v != t; v = par[v]) total += 2LL * size[v] - 1;
+    return total;
+}
+```
+
+## The long run
+
+After many steps, how often is the walker at $v$? In a connected undirected graph:
+
+$$\pi(v) = \frac{\deg(v)}{2m}$$
+
+The walker uses every edge equally often, in both directions. So a node with twice the degree is visited twice as often. As a consequence, the expected time to **return** to $v$ is $2m / \deg(v)$.
+
+If the graph is bipartite, the walker is on alternating sides, so the probability at a *fixed* time keeps jumping. The long-run share is still the same.
+
+For directed graphs there is no such simple formula. Solve the equations $\pi = \pi P$. See [Markov chains](/math/probability/markov-chains). Google's PageRank is a walk of this kind, with occasional jumps to a random page.
+
+## There and back
+
+The expected time from $u$ to $v$ **and back** is
+
+$$C(u, v) = 2m \cdot R(u, v)$$
+
+where $R$ is the [effective resistance](/math/graph-math/laplacian). Since $R(u, v)$ is at most the distance between the two, a walk from $u$ to $v$ and back takes at most $2mn$ steps on average. So all nodes are visited after at most about $2mn$ expected steps. This gives a way to test connectivity with almost no memory.
+
+## General solver
+
+For arbitrary transition probabilities, with several target nodes, modulo a prime:
+
+```cpp filename="hitting_general.hpp"
+// E[v]: expected steps from v until a target is reached. P[v][u]: transition probabilities mod p, each row sums to 1.
+// Every node must be able to reach a target. O(n^3).
+vector<ll> hitting_times(const vector<vector<ll>>& P, const vector<char>& target, ll p) {
+    int n = P.size();
+    auto power = [&](ll b, ll e) { ll r = 1; for (b %= p; e; e /= 2, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    vector<vector<ll>> a(n, vector<ll>(n + 1));
+    for (int v = 0; v < n; v++) {
+        a[v][v] = 1;
+        if (target[v]) continue;                  // E[v] = 0
+        for (int u = 0; u < n; u++) a[v][u] = (a[v][u] + p - P[v][u] % p) % p;
+        a[v][n] = 1;
+    }
+    for (int c = 0; c < n; c++) {
+        int i = c;
+        while (!a[i][c]) i++;
+        swap(a[i], a[c]);
+        ll inv = power(a[c][c], p - 2);
+        for (ll& x : a[c]) x = x * inv % p;
+        for (int k = 0; k < n; k++) if (k != c && a[k][c]) {
+            ll f = p - a[k][c];
+            for (int j = c; j <= n; j++) a[k][j] = (a[k][j] + f * a[c][j]) % p;
+        }
+    }
+    vector<ll> E(n);
+    for (int v = 0; v < n; v++) E[v] = a[v][n];
+    return E;
+}
+```
+
+## Making it faster
+
+| Structure of the graph | Method | Cost |
+|--|--|--|
+| no cycles, except loops | DP in reverse topological order | $O(m)$ |
+| tree | formula above | $O(n)$ |
+| narrow grid, $w \times h$ | elimination in a band | $O(w^3 h)$ |
+| layers, going back only to the start | write each $E$ as $a \cdot E_0 + b$ | $O(m)$ |
+| visit every node ($n \le 18$) | [bitmask](/math/bitmask/submask-enumeration) of visited nodes | $O(2^n n^3)$ |
+
+## Common mistakes
+
+1. **Leaving the target.** The equation for $t$ is $h(t) = 0$, not the general one.
+2. **Unreachable targets.** The expected time is infinite and the system has no solution.
+3. **Real numbers** with large $n$: choose the largest pivot.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Museum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/113/D", difficulty: "2700", concepts: ["math", "matrices"], why: "Two walkers: states are pairs.", tier: "standard" },
+  { name: "Circles of Waiting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/963/E", difficulty: "3100", concepts: ["math"], why: "A grid with a band matrix.", tier: "standard" },
+  { name: "Broken robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/24/D", difficulty: "2400", concepts: ["dp", "math"], why: "Going down only: row by row.", tier: "standard" },
+  { name: "Painting The Wall", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/398/B", difficulty: "—", concepts: ["dp", "probabilities"], why: "A DP over counts.", tier: "standard" },
+  { name: "Random Walk", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1823/F", difficulty: "2600", concepts: ["dp", "graphs"], why: "Expected visits on a tree.", tier: "advanced" },
+  { name: "School Clubs", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1479/E", difficulty: "3500", concepts: ["dp", "fft"], why: "Assign a potential to each state to avoid the equations.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Counting Eulerian Circuits](/math/graph-math/eulerian-paths).
+
+**Further reading:** P. Doyle and J. Snell, *Random Walks and Electric Networks* ([arXiv](https://arxiv.org/abs/math/0001057)) · [cp-algorithms: Gauss method](https://cp-algorithms.com/linear_algebra/linear-system-gauss.html)

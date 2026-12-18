@@ -1,0 +1,108 @@
+---
+title: "Walk Counting"
+description: "The k-th power of the adjacency matrix counts walks of length k. Shortest walks and reachability work the same way"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Walk Counting
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Matrix Exponentiation", href: "/math/linear-algebra/matrix-exponentiation" }]} />
+
+**The problem.** A graph has $n \le 100$ nodes. How many walks with exactly $k \le 10^{18}$ edges lead from $s$ to $t$? Nodes and edges may be repeated.
+
+## Two steps at a time
+
+How many walks of length 2 go from $i$ to $j$? Choose the node $m$ in the middle:
+
+$$\sum_m A[i][m] \cdot A[m][j]$$
+
+That is the definition of the matrix product $A \cdot A$. In the same way, walks of length $a + b$ split at the node reached after $a$ steps:
+
+$$A^{a+b}[i][j] = \sum_m A^a[i][m] \cdot A^b[m][j]$$
+
+So **$A^k[i][j]$ is the number of walks of length $k$ from $i$ to $j$**. With repeated squaring this takes $O(n^3 \log k)$.
+
+## Variations
+
+**At most $k$ edges.** Add an extra node: $t \to t'$, and $t' \to t'$. A walk of length $k + 1$ to $t'$ reaches $t$ at any time up to $k$, then waits.
+
+**Edges of different lengths 1 to $L$.** Split an edge of length $\ell$ by $\ell - 1$ new nodes. To save nodes, use *one* chain per original node: $v_1 \to v_2 \to \dots \to v_L$. This makes $nL$ nodes in total.
+
+**Closed walks.** $A^k[i][i]$, and for all start nodes together the sum over the diagonal (the *trace*). For $k = 3$ in an undirected graph, each triangle is counted 6 times.
+
+**Do not go straight back.** "No edge is used twice in a row" needs states (last edge used). That gives a matrix of size $2m$. Better, for walks without immediate returns, let $N_k$ be their matrix and $D$ the diagonal matrix of degrees:
+
+$$N_1 = A, \quad N_2 = A^2 - D, \quad N_k = N_{k-1} A - N_{k-2} (D - I)$$
+
+**Single source.** If only $s$ matters and $k$ is small, do not compute a matrix power. Use the DP $f_{i+1} = f_i A$ with $O(m)$ per step.
+
+## Other things than counting
+
+Replace (plus, times) by other operations. The proof used only that they can be distributed over each other.
+
+| Operations | $A^k[i][j]$ is |
+|--|--|
+| $+$ and $\times$ | number of walks of length $k$ |
+| $\min$ and $+$ | shortest walk with exactly $k$ edges |
+| $\max$ and $\min$ | widest walk with exactly $k$ edges |
+| or, and | is there a walk with exactly $k$ edges? |
+
+```cpp filename="walks.hpp"
+// Matrix power over any semiring: zero is neutral for plus, one for times. O(n^3 log k).
+template <class T, class Plus, class Times>
+vector<vector<T>> matrix_power(vector<vector<T>> a, ll k, T zero, T one, Plus plus, Times times) {
+    int n = a.size();
+    auto mul = [&](const vector<vector<T>>& x, const vector<vector<T>>& y) {
+        vector<vector<T>> z(n, vector<T>(n, zero));
+        for (int i = 0; i < n; i++) for (int m = 0; m < n; m++) for (int j = 0; j < n; j++)
+            z[i][j] = plus(z[i][j], times(x[i][m], y[m][j]));
+        return z;
+    };
+    vector<vector<T>> r(n, vector<T>(n, zero));
+    for (int i = 0; i < n; i++) r[i][i] = one;
+    for (; k; k /= 2) { if (k & 1) r = mul(r, a); if (k > 1) a = mul(a, a); }
+    return r;
+}
+
+ll count_walks(const vector<vector<ll>>& adj, int s, int t, ll k, ll p) {
+    return matrix_power<ll>(adj, k, 0, 1 % p, [p](ll x, ll y) { return (x + y) % p; }, [p](ll x, ll y) { return x * y % p; })[s][t];
+}
+// INF (4e18 / 4) marks a missing edge.
+ll shortest_walk(const vector<vector<ll>>& w, int s, int t, ll k) {
+    const ll INF = 1e18;
+    return matrix_power<ll>(w, k, INF, 0, [](ll x, ll y) { return min(x, y); }, [INF](ll x, ll y) { return min(INF, x + y); })[s][t];
+}
+```
+
+For the yes/no version, store rows as [bitsets](/ds/bitwise/bitset-optimizations): $O(n^3 \log k / 64)$.
+
+## Simple paths are different
+
+A *path* that visits no node twice cannot be counted like this. The matrix has no memory of where you have been. Counting simple paths is hard in general. For $n \le 20$, use a [bitmask DP](/math/bitmask/submask-enumeration).
+
+## Many queries
+
+For many queries $(s, t, k)$, compute $A, A^2, A^4, \dots$ once and multiply only a vector for each query: $O(n^2 \log k)$. See [Linear Recurrences in Practice](/math/sequences/linear-recurrences-adv).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Graph Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/1723", difficulty: "—", concepts: [], why: "Number of walks.", tier: "warmup" },
+  { name: "Graph Paths II", platform: "CSES", link: "https://cses.fi/problemset/task/1724", difficulty: "—", concepts: [], why: "Shortest walks.", tier: "warmup" },
+  { name: "Fixed Length Walk Queries", platform: "CSES", link: "https://cses.fi/problemset/task/3357", difficulty: "—", concepts: [], why: "Parity decides in undirected graphs.", tier: "standard" },
+  { name: "Okabe and El Psy Kongroo", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/821/E", difficulty: "2100", concepts: ["dp", "matrices"], why: "A corridor whose height changes.", tier: "standard" },
+  { name: "Flights for Regular Customers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/576/D", difficulty: "2700", concepts: ["dp", "matrices"], why: "Edges unlock over time: bitsets.", tier: "standard" },
+  { name: "Magic Gems", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1117/D", difficulty: "2100", concepts: ["dp", "math"], why: "A recurrence as a graph.", tier: "standard" },
+  { name: "Smile House", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/147/B", difficulty: "2500", concepts: ["binary search", "graphs"], why: "The shortest cycle with positive weight, by doubling.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Cayley's Formula & Prüfer Code](/math/graph-math/cayley-formula).
+
+**Further reading:** [cp-algorithms: Number of paths of fixed length](https://cp-algorithms.com/graph/fixed_length_paths.html)

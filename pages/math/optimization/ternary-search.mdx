@@ -1,0 +1,95 @@
+---
+title: "Ternary Search"
+description: "Find the lowest point of a valley. Why it works, when flat parts break it, and how to do it on integers"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Ternary Search
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Binary Search", href: "/ds/basic/arrays" }]} />
+
+You stand in a valley in thick fog and look for its lowest point. You can only measure your height at places you choose.
+
+Measure at two places, $a \lt b$. If $a$ is higher than $b$, then the lowest point cannot be to the left of $a$, because there it is still going down. If $b$ is higher, then it is not to the right of $b$. Either way, a part of the valley drops out.
+
+## What is needed
+
+The function must go **strictly down, then strictly up** (this is called *unimodal*). Every convex function has this shape, except for a possibly flat bottom, which does no harm.
+
+Flat parts *elsewhere* are fatal. If both measurements are equal on a plateau, you do not know on which side the valley lies.
+
+## On integers: use binary search
+
+You do not need two points far apart. Compare **neighbours**: if $f(m) \gt f(m+1)$, it still goes down, so the minimum is at $m + 1$ or later. Otherwise it is at $m$ or earlier. That is an ordinary binary search on the slope.
+
+```cpp filename="ternary.hpp"
+// Position of the minimum of a unimodal f on integers [lo, hi]. About 2 log2(hi - lo) calls.
+template <class F>
+ll argmin_int(ll lo, ll hi, F f) {
+    while (lo < hi) {
+        ll mid = lo + (hi - lo) / 2;
+        if (f(mid) > f(mid + 1)) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+}
+
+// Position of the minimum of a unimodal f on real numbers.
+template <class F>
+double argmin_real(double lo, double hi, F f, int rounds = 100) {
+    for (int i = 0; i < rounds; i++) {
+        double a = lo + (hi - lo) / 3, b = hi - (hi - lo) / 3;
+        if (f(a) > f(b)) lo = a; else hi = b;
+    }
+    return (lo + hi) / 2;
+}
+```
+
+For a **maximum**, search for the minimum of $-f$.
+
+On real numbers, use a fixed number of rounds in place of `while (hi - lo > eps)`. With large values, that difference may never drop below `eps`, and the loop runs forever. Each round multiplies the length by $2/3$. So 100 rounds give a factor of $10^{-17}$.
+
+<Callout type="info" title="How exact is the result?">
+Near its minimum, a smooth function is very flat. So the *position* can be found to only about 8 digits with `double`. The *value* at the minimum is much more exact. If you need the position, search for the zero of the derivative with binary search.
+</Callout>
+
+## How do I know that f has one valley?
+
+These rules cover most cases:
+
+- $|x - a|$, $(x - a)^2$, the distance to a point, and every linear function are convex.
+- A **sum** of convex functions is convex.
+- The **maximum** of convex functions is convex.
+- The *minimum* of convex functions is in general **not** convex.
+- If $g(x, y)$ is convex in both together, then $\min_y g(x, y)$ is convex in $x$. So nested ternary searches work.
+
+**Example.** Points move with constant speed along a line. At what time is the distance between the leftmost and rightmost smallest? Each position is linear in $t$. So the maximum is convex, minus the minimum is convex too, and so is their sum.
+
+## Common mistakes
+
+1. **Plateaus.** "Number of elements at most $x$" is a step function. Do not use ternary search on it.
+2. **Several valleys.** Sample some values first.
+3. **`int` overflow** in `lo + hi`.
+4. **Ternary search where a formula exists.** $\sum |x - a_i|$ is smallest at the median.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Stick Lengths", platform: "CSES", link: "https://cses.fi/problemset/task/1074", difficulty: "—", concepts: [], why: "The best point is the median.", tier: "warmup" },
+  { name: "Restorer Distance", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1355/E", difficulty: "2100", concepts: ["binary search", "greedy"], why: "Cost as a function of the final height.", tier: "standard" },
+  { name: "Maximize!", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/939/E", difficulty: "1800", concepts: ["binary search", "greedy"], why: "The best prefix length moves only to the right.", tier: "standard" },
+  { name: "The Meeting Place Cannot Be Changed", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/780/B", difficulty: "1600", concepts: ["binary search"], why: "Smallest meeting time on a line.", tier: "standard" },
+  { name: "Weakness and Poorness", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/578/C", difficulty: "2000", concepts: ["ternary search"], why: "The largest absolute block sum after subtracting x.", tier: "standard" },
+  { name: "Watching Fireworks is Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/372/C", difficulty: "2100", concepts: ["data structures", "dp"], why: "Compare with a sliding window.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Convex Hull Trick](/math/optimization/convex-hull-trick).
+
+**Further reading:** [cp-algorithms: Ternary Search](https://cp-algorithms.com/num_methods/ternary_search.html)

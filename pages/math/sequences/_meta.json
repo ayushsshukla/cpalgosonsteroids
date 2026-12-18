@@ -3,9 +3,12 @@
   "arithmetic-geometric": "Arithmetic & Geometric Progressions",
   "prefix-sums-powers": "Prefix Sums of Powers",
   "fibonacci": "Fibonacci & Golden Ratio",
-  "linear-recurrences-adv": "Linear Recurrences (Advanced)",
+  "linear-recurrences-adv": "Linear Recurrences in Practice",
   "characteristic-polynomial": "Characteristic Polynomials",
-  "berlekamp-massey-seq": "Berlekamp-Massey for Sequences",
-  "recurrence-guess": "Recurrence Guessing from Samples",
-  "catalan-recurrence": "Catalan & Stirling Recurrences"
+  "catalan-recurrence": "Catalan & Stirling Recurrences",
+  "recurrence-guess": "Guessing Recurrences",
+  "berlekamp-massey-seq": {
+    "title": "Berlekamp–Massey →",
+    "href": "/math/linear-algebra/berlekamp-massey"
+  }
 }

@@ -1,0 +1,168 @@
+---
+title: "Monge Arrays & SMAWK"
+description: "One inequality explains divide and conquer DP, Knuth, and the aliens trick. How to check it quickly"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Monge Arrays & SMAWK
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Divide & Conquer DP", href: "/math/optimization/divide-conquer-dp" }, { title: "Knuth Optimization", href: "/math/optimization/knuth-optimization" }]} />
+
+In 1781, Gaspard Monge thought about moving earth from several places to several others. He noted: **paths of transport should not cross**. If they do, swapping the destinations makes things cheaper or leaves them equal.
+
+This simple fact is behind most speed-ups in this section.
+
+## The inequality
+
+A matrix $A$ is **Monge** if for all rows $i \lt i'$ and columns $j \lt j'$:
+
+$$A[i][j] + A[i'][j'] \;\le\; A[i][j'] + A[i'][j]$$
+
+"Parallel" (main diagonal) is at most as expensive as "crosswise".
+
+## A quick test
+
+It is enough to check **neighbouring** rows and columns, as all others follow by adding up:
+
+$$A[i][j] + A[i+1][j+1] \le A[i][j+1] + A[i+1][j]$$
+
+That takes $O(nm)$ rather than $O(n^2 m^2)$. On a small random example, this tells you within seconds whether a technique applies.
+
+```cpp filename="monge_check.hpp"
+// True if the cost function is Monge for 0 <= i < n, 0 <= j < m (only where both indices are valid: ok(i, j)).
+template <class Cost, class Ok>
+bool is_monge(int n, int m, Cost cost, Ok ok) {
+    for (int i = 0; i + 1 < n; i++)
+        for (int j = 0; j + 1 < m; j++)
+            if (ok(i, j) && ok(i + 1, j + 1) && ok(i, j + 1) && ok(i + 1, j))
+                if (cost(i, j) + cost(i + 1, j + 1) > cost(i, j + 1) + cost(i + 1, j)) return false;
+    return true;
+}
+```
+
+For interval costs $C(l, r)$ with $l \le r$, this is the **quadrangle inequality**: crossing intervals are at most as expensive as nested ones.
+
+## Building blocks
+
+You rarely need to prove it from scratch. These are Monge:
+
+- $A[i][j] = r_i + c_j$: always, with equality
+- $A[i][j] = g(i - j)$ with $g$ **convex**, such as $(x_i - y_j)^2$ or $|x_i - y_j|$ for sorted $x$ and $y$
+- $-x_i y_j$ with $x$ and $y$ increasing
+- $C(l, r) = \sum_{l \le i \le j \le r} w_{ij}$ with $w_{ij} \ge 0$: the total weight of **pairs inside** the interval
+- sums and non-negative multiples of Monge matrices
+
+The second to last point covers many contest problems: "unfamiliarity" between people in one boat, equal pairs, inversions.
+
+## What follows from it
+
+**Row minima move to the right.** Let $opt(i)$ be the leftmost column with the smallest entry in row $i$. Then $opt(1) \le opt(2) \le \dots$. The reason: if row $i$ prefers column $j'$ over an earlier $j$, then by the inequality so does each later row.
+
+| Technique | Uses |
+|--|--|
+| [Divide and conquer DP](/math/optimization/divide-conquer-dp) | row minima are monotone |
+| [Knuth optimization](/math/optimization/knuth-optimization) | Monge and monotone cost |
+| [Aliens trick](/math/optimization/aliens-trick) for $k$ groups | with a Monge cost, the optimum is convex in $k$ |
+| [Min-plus convolution](/math/optimization/min-plus-convolution) with a convex sequence | $b_{k-i}$ is Monge |
+| [Convex hull trick](/math/optimization/convex-hull-trick) | $-x_i y_j$ is Monge |
+
+<Callout type="info" title="Totally monotone">
+For monotone row minima, a weaker property is enough: in every $2 \times 2$ part, if the upper row prefers the right column, so does the lower row. This is called *totally monotone*.
+</Callout>
+
+## All row minima in linear time: SMAWK
+
+Divide and conquer finds all row minima of an $n \times m$ matrix with $O((n + m) \log n)$ looks at entries. The algorithm by **S**hor, **M**oran, **A**ggarwal, **W**ilber and **K**lawe (1987) needs only $O(n + m)$. It repeats two steps:
+
+1. **Reduce:** throw out columns that cannot contain any row minimum, until at most as many columns are left as rows. A stack does this in linear time, by comparing the last column on the stack with the next.
+2. **Interpolate:** solve the problem for every second row recursively. Then fill in the rows between. Their minima lie between those of their neighbours, so a single pass is enough.
+
+```cpp filename="smawk.hpp"
+// Column of the minimum for each row of a totally monotone n x m matrix. O(n + m) calls of f(i, j).
+template <class F>
+vector<int> smawk(int n, int m, F f) {
+    vector<int> ans(n), rows(n), cols(m);
+    iota(rows.begin(), rows.end(), 0);
+    iota(cols.begin(), cols.end(), 0);
+    auto solve = [&](auto&& self, const vector<int>& rs, const vector<int>& cs) -> void {
+        if (rs.empty()) return;
+        vector<int> c;                            // reduce
+        for (int x : cs) {
+            while (!c.empty() && f(rs[c.size() - 1], c.back()) > f(rs[c.size() - 1], x)) c.pop_back();
+            if (c.size() < rs.size()) c.push_back(x);
+        }
+        vector<int> odd;
+        for (size_t i = 1; i < rs.size(); i += 2) odd.push_back(rs[i]);
+        self(self, odd, c);
+        size_t j = 0;                             // fill in the even rows
+        for (size_t i = 0; i < rs.size(); i += 2) {
+            int last = i + 1 < rs.size() ? ans[rs[i + 1]] : c.back();
+            int best = c[j];
+            while (c[j] != last) {
+                j++;
+                if (f(rs[i], c[j]) < f(rs[i], best)) best = c[j];
+            }
+            ans[rs[i]] = best;
+        }
+    };
+    solve(solve, rows, cols);
+    return ans;
+}
+```
+
+In contests, the simpler divide and conquer method is nearly always fast enough. SMAWK pays off if each call of $f$ is expensive.
+
+## When dp[i] depends on itself
+
+For $dp[i] = \min_{j \lt i} (dp[j] + C(j, i))$ with a Monge cost, row minima are still monotone, but later rows depend on earlier answers. Keep a deque of candidates $j$ with the interval of $i$ for which each is best. A new candidate takes over a *suffix*, whose start is found with binary search. This costs $O(n \log n)$.
+
+```cpp filename="monge_online.hpp"
+// dp[0] = 0, dp[i] = min over j < i of dp[j] + cost(j, i), cost Monge. O(n log n).
+template <class Cost>
+vector<ll> monge_dp(int n, Cost cost) {
+    vector<ll> dp(n + 1);
+    struct Cand { int j, from; };                 // j is the best choice for all i >= from, until the next candidate
+    deque<Cand> q{{0, 1}};
+    auto value = [&](int j, int i) { return dp[j] + cost(j, i); };
+    for (int i = 1; i <= n; i++) {
+        while (q.size() > 1 && q[1].from <= i) q.pop_front();
+        dp[i] = value(q[0].j, i);
+        if (i == n) break;
+        while (!q.empty() && q.back().from > i && value(i, q.back().from) <= value(q.back().j, q.back().from)) q.pop_back();
+        if (q.empty()) { q.push_back({i, i + 1}); continue; }
+        int lo = max(i, q.back().from), hi = n + 1;                   // first position where i beats the last candidate
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (value(i, mid) <= value(q.back().j, mid)) hi = mid; else lo = mid;
+        }
+        if (hi <= n) q.push_back({i, hi});
+    }
+    return dp;
+}
+```
+
+## The opposite inequality
+
+If the inequality points the other way (*inverse Monge*), then for minima the choices move to the **left**. Reverse the order of the columns to get back to the normal case. But watch out for interval costs: the triangle of invalid entries is then on the wrong side, and the simple methods do not work directly.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subarray Squares", platform: "CSES", link: "https://cses.fi/problemset/task/2086", difficulty: "—", concepts: [], why: "Check the inequality, then choose a method.", tier: "warmup" },
+  { name: "Ciel and Gondolas", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/321/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Pairs inside an interval: Monge by the building blocks.", tier: "standard" },
+  { name: "Yet Another Minimization Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/868/F", difficulty: "2500", concepts: ["divide and conquer", "dp"], why: "Equal pairs.", tier: "standard" },
+  { name: "Partition Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1527/E", difficulty: "2500", concepts: ["binary search", "data structures"], why: "Also convex in k: try the aliens trick.", tier: "standard" },
+  { name: "Artistic Partition", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1603/D", difficulty: "3000", concepts: ["divide and conquer", "dp"], why: "Pairs weighted by their gcd.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have finished the section. [DP Speedups](/dp/speedups) puts these tools side by side in practice.
+
+**Further reading:** R. Burkard, B. Klinz, R. Rudolf, *Perspectives of Monge Properties in Optimization*, 1996 · A. Aggarwal and others, *Geometric Applications of a Matrix-Searching Algorithm*, 1987

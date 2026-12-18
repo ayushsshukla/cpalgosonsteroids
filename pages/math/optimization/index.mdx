@@ -1,0 +1,36 @@
+---
+title: "Optimization Techniques"
+description: "Make a slow DP fast by noticing a shape: lines, convexity, or split points that only move one way"
+---
+
+import { Callout } from '../../../components/Callout'
+
+# Optimization Techniques
+
+Most of these techniques answer one question: **my DP is correct but too slow. What now?**
+
+The DP usually looks like $dp[i] = \min_j (\text{something with } i \text{ and } j)$, and trying every $j$ takes too long. If the "something" has a regular shape, most $j$ can be skipped.
+
+## Which technique?
+
+| What you notice | Technique | Typical change |
+|--|--|--|
+| the cost contains a product $a_i \cdot b_j$ | [Convex Hull Trick](/math/optimization/convex-hull-trick), [Li Chao Tree](/ds/segment-tree/lichao-tree) | $n^2 \to n \log n$ |
+| the best split point moves right when $i$ does | [Divide & Conquer DP](/math/optimization/divide-conquer-dp) | $k n^2 \to k n \log n$ |
+| intervals: $dp[l][r]$ from $dp[l][m] + dp[m+1][r]$ | [Knuth Optimization](/math/optimization/knuth-optimization) | $n^3 \to n^2$ |
+| "use exactly $k$ …", and each further one helps less | [Aliens Trick](/math/optimization/aliens-trick) | removes the factor $k$ |
+| the DP is a convex function, changed by $\lvert x - a \rvert$ | [Slope Trick](/math/optimization/slope-trick) | removes the value dimension |
+| a function goes down, then up | [Ternary Search](/math/optimization/ternary-search) | $n \to \log n$ |
+| combining two arrays by min of sums | [Min-Plus Convolution](/math/optimization/min-plus-convolution) | $n^2 \to n$, if convex |
+
+## Reading order
+
+1. [Ternary Search](/math/optimization/ternary-search): what convexity looks like.
+2. [Convex Hull Trick](/math/optimization/convex-hull-trick) and [Divide & Conquer DP](/math/optimization/divide-conquer-dp): the two most common.
+3. [Knuth Optimization](/math/optimization/knuth-optimization) and [Aliens Trick](/math/optimization/aliens-trick).
+4. [Slope Trick](/math/optimization/slope-trick) and [Min-Plus Convolution](/math/optimization/min-plus-convolution).
+5. [Monge Arrays](/math/optimization/monge-arrays): the theory that explains why most of this works.
+
+<Callout type="tip" title="Test before you prove">
+Proving a condition can be hard, but checking it is easy. Write the slow DP, run it on random small inputs, and test whether the split points are monotone or the answers convex in $k$. If it holds a thousand times, trust it.
+</Callout>

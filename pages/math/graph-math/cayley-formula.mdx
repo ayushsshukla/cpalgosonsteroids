@@ -1,0 +1,122 @@
+---
+title: "Cayley's Formula & Prüfer Code"
+description: "There are n^(n-2) labelled trees, because each tree is a word of n-2 letters. With degrees, forests and connecting components"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Cayley's Formula & Prüfer Code
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Combinatorics Basics", href: "/math/combinatorics" }]} />
+
+**The problem.** How many different trees are there on the nodes $1, \dots, n$? For $n = 3$ there are 3, one for each choice of the middle node. For $n = 4$ there are 16, for $n = 5$ there are 125.
+
+$$T(n) = n^{n-2}$$
+
+Such a simple answer calls for a simple reason.
+
+## Writing a tree as a word
+
+**Encode.** Repeat $n - 2$ times: take the leaf with the **smallest number**, write down its *neighbour*, and delete the leaf.
+
+**Example.** Edges 1–4, 2–4, 3–5, 4–5:
+
+| Smallest leaf | Write | Left |
+|--|--|--|
+| 1 | 4 | 2–4, 3–5, 4–5 |
+| 2 | 4 | 3–5, 4–5 |
+| 3 | 5 | 4–5 |
+
+The word is (4, 4, 5). This is the **Prüfer code**.
+
+**What the word tells us.** A node with degree $d$ occurs exactly $d - 1$ times: once for each neighbour that is deleted before it. So leaves do not occur at all.
+
+**Decode.** We can find all degrees from the word. The first deleted leaf was the smallest node that does not occur in the word. Connect it to the first letter, reduce the degrees, and go on. In the end, two nodes are left; connect them.
+
+So trees and words of length $n - 2$ over $n$ letters correspond to each other one to one. There are $n^{n-2}$ such words.
+
+```cpp filename="prufer.hpp"
+// Nodes 0..n-1, n >= 2. Both directions in O(n).
+vector<int> prufer_code(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> parent(n, -1), deg(n), order{n - 1}, code;
+    for (int i = 0; i < (int)order.size(); i++)   // root the tree at n-1, which is never deleted
+        for (int u : g[order[i]]) if (u != parent[order[i]]) { parent[u] = order[i]; order.push_back(u); }
+    for (int v = 0; v < n; v++) deg[v] = g[v].size();
+    int ptr = 0;
+    while (deg[ptr] != 1) ptr++;
+    int leaf = ptr;
+    while ((int)code.size() < n - 2) {
+        int p = parent[leaf];
+        code.push_back(p);
+        if (--deg[p] == 1 && p < ptr) leaf = p;   // the new leaf is the smallest one
+        else { do ptr++; while (deg[ptr] != 1); leaf = ptr; }
+    }
+    return code;
+}
+vector<pair<int, int>> tree_from_code(const vector<int>& code) {
+    int n = code.size() + 2;
+    vector<int> deg(n, 1);
+    for (int x : code) deg[x]++;
+    int ptr = 0;
+    while (deg[ptr] != 1) ptr++;
+    int leaf = ptr;
+    vector<pair<int, int>> edges;
+    for (int x : code) {
+        edges.push_back({leaf, x});
+        if (--deg[x] == 1 && x < ptr) leaf = x;
+        else { do ptr++; while (deg[ptr] != 1); leaf = ptr; }
+    }
+    edges.push_back({leaf, n - 1});
+    return edges;
+}
+```
+
+## What follows
+
+**Given degrees $d_1, \dots, d_n$** (with sum $2n - 2$). Node $i$ occurs $d_i - 1$ times in the word. So count the arrangements:
+
+$$\frac{(n-2)!}{(d_1 - 1)! \, (d_2 - 1)! \cdots (d_n - 1)!}$$
+
+**Rooted trees:** $n \cdot n^{n-2} = n^{n-1}$.
+
+**Rooted forests** on $n$ nodes: $(n+1)^{n-1}$. Add a node 0 and connect it to all roots. That gives a tree on $n + 1$ nodes.
+
+**Forests with $k$ trees, where nodes $1, \dots, k$ are in different trees:** $k \cdot n^{n-k-1}$.
+
+**Connecting components.** A graph has $k$ components of sizes $s_1, \dots, s_k$. In how many ways can $k - 1$ edges be added to make it connected?
+
+$$n^{k-2} \cdot s_1 s_2 \cdots s_k$$
+
+Treat each component as one big node. A component that has degree $d$ in the tree can choose its end node $s^d$ times. Summing over all trees gives this formula. It is the version that appears most in contests.
+
+**Bipartite.** Spanning trees of the complete bipartite graph $K_{a,b}$: $a^{b-1}\, b^{a-1}$.
+
+## Generating a random tree
+
+Choose $n - 2$ random numbers and decode them. The result is a *uniformly* random labelled tree. This is far better for testing than "connect $i$ to a random smaller node", which gives only shallow trees.
+
+## Common mistakes
+
+1. **$n = 1$.** The formula $n^{n-2}$ gives $1^{-1} = 1$. Treat it separately.
+2. **$k = 1$ in the component formula:** the answer is 1. A direct computation has $n^{-1} \cdot n$.
+3. **Unlabelled trees** are counted by completely different numbers: 1, 1, 1, 2, 3, 6, 11.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Pr\u00fcfer Code", platform: "CSES", link: "https://cses.fi/problemset/task/1134", difficulty: "—", concepts: [], why: "Decode.", tier: "warmup" },
+  { name: "Clues", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/156/D", difficulty: "2500", concepts: ["combinatorics", "graphs"], why: "Connecting components.", tier: "standard" },
+  { name: "Sasha and Interesting Fact from Graph Theory", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1109/D", difficulty: "2400", concepts: ["brute force", "combinatorics"], why: "Count trees with a given distance, using forests with fixed roots.", tier: "standard" },
+  { name: "Stranger Trees", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/917/D", difficulty: "2600", concepts: ["dp", "math"], why: "Trees that share exactly k edges with a given one.", tier: "standard" }
+]} />
+## Where to go next
+
+[The Laplacian](/math/graph-math/laplacian) counts spanning trees of *any* graph.
+
+**Further reading:** [cp-algorithms: Prüfer code](https://cp-algorithms.com/graph/pruefer_code.html)

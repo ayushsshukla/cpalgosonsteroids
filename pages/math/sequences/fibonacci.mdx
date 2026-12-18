@@ -1,0 +1,111 @@
+---
+title: "Fibonacci & Golden Ratio"
+description: "The n-th Fibonacci number in O(log n) with two formulas, its useful identities, and where it hides in algorithms"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Fibonacci & Golden Ratio
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Fast Exponentiation", href: "/math/foundations/fast-exponentiation" }]} />
+
+$$F_0 = 0,\quad F_1 = 1,\quad F_n = F_{n-1} + F_{n-2} \qquad 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, \dots$$
+
+**Where they come from in counting.** In how many ways can you climb $n$ stairs with steps of 1 or 2? The last step was 1 or 2, so $w(n) = w(n-1) + w(n-2)$. With $w(0) = w(1) = 1$ this gives $w(n) = F_{n+1}$. The same numbers count bit strings without two neighbouring ones, and tilings of a $2 \times n$ board with dominoes.
+
+## The n-th one quickly
+
+For $n$ up to $10^7$, use a loop. For $n = 10^{18}$, use **doubling**:
+
+$$F_{2n} = F_n \,(2F_{n+1} - F_n) \qquad\qquad F_{2n+1} = F_n^2 + F_{n+1}^2$$
+
+So from the pair $(F_n, F_{n+1})$ you get the pair for $2n$, and one more addition gives $2n + 1$.
+
+```cpp filename="fib.hpp"
+// {F(n), F(n+1)} modulo m. O(log n). m below 2^31.
+pair<ll, ll> fib(ll n, ll m) {
+    if (n == 0) return {0, 1 % m};
+    auto [a, b] = fib(n / 2, m);
+    ll c = a * ((2 * b - a + m) % m) % m;         // F(2k)
+    ll d = (a * a + b * b) % m;                   // F(2k+1)
+    if (n % 2 == 0) return {c, d};
+    return {d, (c + d) % m};
+}
+```
+
+The formulas follow from splitting a walk of $m + n$ stairs in the middle: either someone stands on stair $m$, or a step of 2 jumps over it:
+
+$$F_{m+n+1} = F_{m+1} F_{n+1} + F_m F_n$$
+
+This can also be seen as a [matrix power](/math/linear-algebra/matrix-exponentiation), since $\begin{pmatrix}1&1\\1&0\end{pmatrix}^n = \begin{pmatrix}F_{n+1}&F_n\\F_n&F_{n-1}\end{pmatrix}$.
+
+## Useful identities
+
+| Identity | Example |
+|--|--|
+| $F_1 + F_2 + \dots + F_n = F_{n+2} - 1$ | $1+1+2+3 = 8 - 1$ |
+| $F_1^2 + \dots + F_n^2 = F_n F_{n+1}$ | $1+1+4+9 = 3 \cdot 5$ |
+| $F_{n-1} F_{n+1} - F_n^2 = (-1)^n$ | $3 \cdot 8 - 25 = -1$ |
+| $\gcd(F_m, F_n) = F_{\gcd(m, n)}$ | $\gcd(F_6, F_9) = \gcd(8, 34) = 2 = F_3$ |
+| $F_m$ divides $F_n$ if $m$ divides $n$ | $F_4 = 3$ divides $F_8 = 21$ |
+
+**Range updates with Fibonacci numbers.** "Add $F_1, F_2, F_3, \dots$ to positions $l, l+1, \dots$" works with a [lazy segment tree](/ds/segment-tree/lazy-propagation). A note is the pair of the first two terms. Two notes simply add up, because the sum of two sequences of this kind is again one. The sum over a block follows from the first identity.
+
+## The golden ratio
+
+$$F_n = \frac{\varphi^n - \psi^n}{\sqrt 5}, \qquad \varphi = \frac{1 + \sqrt 5}{2} \approx 1.618, \quad \psi = \frac{1 - \sqrt 5}{2} \approx -0.618$$
+
+Since $|\psi| \lt 1$, the number $F_n$ is simply $\varphi^n / \sqrt 5$, rounded. What to remember is the growth: $F_n \approx 0.447 \cdot 1.618^n$. So $F_{90}$ is about $2.9 \cdot 10^{18}$, and only about 90 Fibonacci numbers fit into 64 bits.
+
+Modulo a prime, $\sqrt 5$ exists only for some primes, such as $10^9 + 9$. For $10^9 + 7$ it does not.
+
+## Periods
+
+Modulo $m$, there are only $m^2$ different pairs of neighbours. So the sequence must repeat. Its period $\pi(m)$ is called the **Pisano period**. It is never more than $6m$. For example, $\pi(10) = 60$: the last digit repeats every 60 terms.
+
+This helps with towers such as $F_{F_n} \bmod m$: compute the inner number modulo $\pi(m)$.
+
+## Every number as a sum of Fibonacci numbers
+
+Each positive integer can be written in exactly one way as a sum of Fibonacci numbers with **no two neighbouring** indices (Zeckendorf). Always subtract the largest one that fits.
+
+```cpp filename="zeckendorf.hpp"
+// Indices i >= 2 of the Fibonacci numbers in the representation, largest first.
+vector<int> zeckendorf(ll n) {
+    vector<ll> f{0, 1, 1};
+    while (f.back() <= n) f.push_back(f[f.size() - 1] + f[f.size() - 2]);
+    vector<int> out;
+    for (int i = (int)f.size() - 1; i >= 2 && n > 0; i--)
+        if (f[i] <= n) { n -= f[i]; out.push_back(i); }
+    return out;
+}
+```
+
+## Fibonacci in algorithms
+
+- **Euclid's algorithm** needs the most steps for neighbouring Fibonacci numbers. That is why it takes $O(\log n)$ steps.
+- **[AVL trees](/ds/balanced-bst/avl)** with the fewest nodes have Fibonacci-like sizes, and so have the trees in [Fibonacci heaps](/ds/heap/fibonacci-heap).
+- **Triangles.** If no three of some integers form a triangle, they grow at least like Fibonacci numbers. So among more than about 45 integers up to $10^9$ there is always a triangle.
+- **Games.** [Wythoff's game](/math/game-theory/wythoff) is decided by the golden ratio, and the game "take at most twice as many" by Zeckendorf's representation.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Fibonacci Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1722", difficulty: "—", concepts: [], why: "Doubling.", tier: "warmup" },
+  { name: "DZY Loves Fibonacci Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/446/C", difficulty: "2400", concepts: ["data structures", "math"], why: "Add Fibonacci numbers to ranges.", tier: "standard" },
+  { name: "Fibonacci Sums", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/126/D", difficulty: "2300", concepts: ["dp", "math"], why: "Count representations as sums of different Fibonacci numbers.", tier: "standard" },
+  { name: "Anniversary", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/226/C", difficulty: "2400", concepts: ["data structures", "implementation"], why: "gcd identity, over a range.", tier: "standard" },
+  { name: "Mahmoud and a Triangle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/766/B", difficulty: "1000", concepts: ["constructive algorithms", "geometry"], why: "Is there a triangle? Sort and look at neighbours.", tier: "standard" },
+  { name: "Beautiful Fibonacci Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1264/F", difficulty: "3500", concepts: ["constructive algorithms", "number theory"], why: "A strange property modulo 10^k.", tier: "advanced" },
+  { name: "Fibonacci Number", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/193/E", difficulty: "2900", concepts: ["brute force", "math"], why: "Find a Fibonacci number by its last 13 digits.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Linear Recurrences in Practice](/math/sequences/linear-recurrences-adv).
+
+**Further reading:** [cp-algorithms: Fibonacci Numbers](https://cp-algorithms.com/algebra/fibonacci-numbers.html)

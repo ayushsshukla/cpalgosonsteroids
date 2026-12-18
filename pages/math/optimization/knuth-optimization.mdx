@@ -1,0 +1,98 @@
+---
+title: "Knuth Optimization"
+description: "Interval DP in O(n^2) instead of O(n^3), by searching only between two split points you already know"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Knuth Optimization
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Divide & Conquer DP", href: "/math/optimization/divide-conquer-dp" }]} />
+
+**The problem.** A stick of length $L$ is to be cut at given places. Each cut costs the current length of the piece. In what order should you cut?
+
+Let $dp[l][r]$ be the cheapest way to cut the piece between marks $l$ and $r$ completely. The first cut $m$ splits it into two:
+
+$$dp[l][r] = (x_r - x_l) + \min_{l \lt m \lt r} \left( dp[l][m] + dp[m][r] \right)$$
+
+There are $O(n^2)$ pieces with up to $n$ cuts each: $O(n^3)$.
+
+## The best cut moves with the borders
+
+Let $opt[l][r]$ be the best first cut. If the right border moves to the right, so does the best cut, or it stays. The same holds for the left border. So
+
+$$opt[l][r-1] \;\le\; opt[l][r] \;\le\; opt[l+1][r]$$
+
+Both outer values belong to shorter pieces, and are known already. So only the cuts between them need to be tried.
+
+<Callout type="proof" title="Why the total is O(n²)">
+Take all pieces of the same length $d$. Their search ranges are $opt[l][l+d-1]$ to $opt[l+1][l+d]$. The end of one range is the start of the next. So all the ranges together have length $O(n)$. There are $n$ lengths, which gives $O(n^2)$.
+</Callout>
+
+```cpp filename="knuth.hpp"
+// Marks x[0] < ... < x[n-1]. Cheapest order to cut at all inner marks; a cut costs the length of its piece. O(n^2).
+ll cut_stick(const vector<ll>& x) {
+    int n = x.size();
+    vector<vector<ll>> dp(n, vector<ll>(n));
+    vector<vector<int>> opt(n, vector<int>(n));
+    for (int l = 0; l + 1 < n; l++) opt[l][l + 1] = l;                // no cut needed; a safe start for the bounds
+    for (int d = 2; d < n; d++)
+        for (int l = 0; l + d < n; l++) {
+            int r = l + d;
+            dp[l][r] = LLONG_MAX;
+            for (int m = max(l + 1, opt[l][r - 1]); m <= min(r - 1, opt[l + 1][r]); m++) {
+                ll v = dp[l][m] + dp[m][r] + x[r] - x[l];
+                if (v < dp[l][r]) { dp[l][r] = v; opt[l][r] = m; }
+            }
+        }
+    return dp[0][n - 1];
+}
+```
+
+The loop goes over **lengths** first, so that both bounds are ready.
+
+## When is it allowed?
+
+Write the recurrence as $dp[l][r] = C(l, r) + \min_m (\dots)$. Two conditions on $C$ are sufficient, for all $a \le b \le c \le d$:
+
+- **Quadrangle inequality:** $C(a, c) + C(b, d) \le C(a, d) + C(b, c)$
+- **Monotone:** $C(b, c) \le C(a, d)$. A larger interval costs at least as much.
+
+For the stick, $C(l, r) = x_r - x_l$ satisfies the first with equality, and the second as well. Sums of non-negative weights $w_l + \dots + w_r$ do too. This is the original case: Knuth's optimal binary search trees from 1971.
+
+## Also for splitting into groups
+
+The same bounds work for $dp_g[i] = \min_j (dp_{g-1}[j] + C(j, i))$, with
+
+$$opt_{g-1}[i] \le opt_g[i] \le opt_g[i+1]$$
+
+Then the total for all $k$ groups is $O(n^2)$ or $O(nk + n^2)$. Compare it with [divide and conquer](/math/optimization/divide-conquer-dp) at $O(kn \log n)$: Knuth wins if $k$ is close to $n$.
+
+## Merging piles: a special case
+
+"Merge neighbouring piles, where a merge costs the new size" is the same problem. For this one there is even an $O(n \log n)$ method (Garsia–Wachs). If any two piles may be merged, not only neighbours, then it is Huffman coding: always merge the two smallest, with a [heap](/ds/heap/binary-heap).
+
+## Common mistakes
+
+1. **The wrong loop order.** Lengths on the outside.
+2. **Wrong limits for short pieces.** For $d = 2$, the only cut is $l + 1$.
+3. **Memory.** For $n = 5000$, two tables take $25 \cdot 10^6 \times 12$ bytes = 300 MB. Use 32-bit numbers if possible.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Stick Divisions", platform: "CSES", link: "https://cses.fi/problemset/task/1161", difficulty: "—", concepts: [], why: "Not this: any order, a heap. Know the difference.", tier: "warmup" },
+  { name: "Knuth Division", platform: "CSES", link: "https://cses.fi/problemset/task/2088", difficulty: "—", concepts: [], why: "Exactly this page.", tier: "standard" },
+  { name: "Ciel and Gondolas", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/321/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "The version for groups.", tier: "standard" }
+]} />
+## Where to go next
+
+[Aliens Trick](/math/optimization/aliens-trick).
+
+**Further reading:** [cp-algorithms: Knuth's Optimization](https://cp-algorithms.com/dynamic_programming/knuth-optimization.html) · F. Yao, *Efficient Dynamic Programming Using Quadrangle Inequalities*, 1980

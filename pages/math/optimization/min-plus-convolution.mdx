@@ -1,0 +1,101 @@
+---
+title: "Min-Plus Convolution"
+description: "Distribute k units between two parties as cheaply as possible. Linear if both are convex, and what to do otherwise"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Min-Plus Convolution
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Ternary Search", href: "/math/optimization/ternary-search" }, { title: "Monge Arrays", href: "/math/optimization/monge-arrays" }]} />
+
+**The problem.** Two factories make the same product. Making $i$ pieces costs $a_i$ in the first and $b_i$ in the second. What is the lowest cost of $k$ pieces in total, for every $k$?
+
+$$c_k = \min_{i + j = k} (a_i + b_j)$$
+
+It looks like the product of two polynomials, with plus replaced by minimum and times replaced by plus. Hence the name.
+
+In general no method is known that is much faster than $O(n^2)$. But often the sequences have a shape.
+
+## Both convex: merge
+
+A sequence is convex if its steps $a_{i+1} - a_i$ never decrease. Every further piece is at least as expensive as the one before.
+
+Then be greedy. Always take the next piece from the factory where it is cheaper. So the steps of $c$ are the steps of $a$ and $b$, **merged in sorted order**.
+
+```cpp filename="minplus_convex.hpp"
+// Both sequences convex. O(n + m).
+vector<ll> min_plus_convex(const vector<ll>& a, const vector<ll>& b) {
+    vector<ll> c{a[0] + b[0]};
+    size_t i = 0, j = 0;
+    while (i + 1 < a.size() || j + 1 < b.size()) {
+        bool first = j + 1 == b.size() || (i + 1 < a.size() && a[i + 1] - a[i] < b[j + 1] - b[j]);
+        ll step = first ? a[i + 1] - a[i] : b[j + 1] - b[j];
+        (first ? i : j)++;
+        c.push_back(c.back() + step);
+    }
+    return c;
+}
+```
+
+In geometry, this is the [Minkowski sum](/math/geometry/minkowski-sum) of two convex chains.
+
+## Only one convex: monotone choices
+
+Let $b$ be convex and $a$ arbitrary. For each $k$, let $opt(k)$ be the best $i$. Then $opt(k)$ never decreases. (The reason: if $i \lt i'$, then the difference $b_{k-i} - b_{k-i'}$ grows with $k$. So once $i'$ is better, it stays better.)
+
+So the idea from [divide and conquer DP](/math/optimization/divide-conquer-dp) applies: $O(n \log n)$.
+
+```cpp filename="minplus_one_convex.hpp"
+// a arbitrary, b convex. O((n + m) log(n + m)).
+vector<ll> min_plus(const vector<ll>& a, const vector<ll>& b) {
+    int n = a.size(), m = b.size();
+    vector<ll> c(n + m - 1, LLONG_MAX);
+    auto solve = [&](auto&& self, int lo, int hi, int from, int to) -> void {
+        if (lo > hi) return;
+        int k = (lo + hi) / 2, best = from;
+        for (int i = max(from, k - m + 1); i <= min({to, k, n - 1}); i++)
+            if (a[i] + b[k - i] < c[k]) { c[k] = a[i] + b[k - i]; best = i; }
+        self(self, lo, k - 1, from, best);
+        self(self, k + 1, hi, best, to);
+    };
+    solve(solve, 0, n + m - 2, 0, n - 1);
+    return c;
+}
+```
+
+<Callout type="info" title="Where is the search range valid?">
+The limits $i \le k$ and $k - i \lt m$ cut off a part of each row. It can be shown that the optimum is still monotone, as if the missing entries were infinite with a growing slope. The test against brute force confirms it.
+</Callout>
+
+## Where it appears
+
+**Knapsack with few different weights.** Sort the items of each weight $w$ by value, best first. The total value of the best $t$ of them is concave in $t$. For each remainder modulo $w$, adding this group is a max-plus convolution of an arbitrary sequence with a concave one. This solves a knapsack of capacity $C$ with $D$ different weights in $O(D \cdot C \log C)$, independent of the number of items.
+
+**Trees.** "Choose exactly $k$ nodes in the subtree": merging two children is a min-plus convolution. If the sequences are arbitrary, the simple double loop costs only $O(n^2)$ in total over the entire tree, when limited to the subtree sizes. If they are convex, use merging or the [slope trick](/math/optimization/slope-trick).
+
+**Divide and conquer.** "Choose $k$ blocks from an array, for all $k$ at once." Each half stores convex sequences for each combination of open ends, which are merged in linear time: $O(n \log n)$ for all $k$.
+
+## Small values
+
+If all entries are integers from $0$ to $M$ and $M$ is small, then a polynomial product works. Encode $a_i$ as $x^{a_i} y^i$ and look for the smallest exponent of $x$. This costs $O(nM \log(nM))$ with [FFT](/math/polynomials/fft).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Min Plus Convolution (Convex and Convex)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/min_plus_convolution_convex_convex", difficulty: "—", concepts: [], why: "The first function.", tier: "warmup" },
+  { name: "Min Plus Convolution (Convex and Arbitrary)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/min_plus_convolution_convex_arbitrary", difficulty: "—", concepts: [], why: "The second.", tier: "standard" },
+  { name: "Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1442/D", difficulty: "2800", concepts: ["data structures", "divide and conquer"], why: "Choose k in total from sorted lists.", tier: "standard" },
+  { name: "Guard Duty (medium)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/958/E2", difficulty: "2200", concepts: ["binary search", "dp"], why: "Combine it with divide and conquer.", tier: "standard" }
+]} />
+## Where to go next
+
+[Monge Arrays](/math/optimization/monge-arrays) explain the monotone choices.
+
+**Further reading:** [OI Wiki: Min-plus convolution and related topics](https://oi-wiki.org/dp/opt/slope-trick/)

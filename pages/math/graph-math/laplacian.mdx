@@ -1,0 +1,117 @@
+---
+title: "The Laplacian Matrix"
+description: "Degrees on the diagonal, minus one for each edge. One matrix that knows components, spanning trees, resistances and cuts"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# The Laplacian Matrix
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Gaussian Elimination", href: "/math/linear-algebra/gaussian-elimination" }, { title: "Matrix-Tree Theorem", href: "/math/linear-algebra/matrix-tree" }]} />
+
+For an undirected graph, the **Laplacian** is
+
+$$L = D - A$$
+
+where $D$ has the degrees on its diagonal and $A$ is the adjacency matrix. For the path 1–2–3:
+
+$$L = \begin{pmatrix} 1 & -1 & 0 \\ -1 & 2 & -1 \\ 0 & -1 & 1 \end{pmatrix}$$
+
+Every row adds up to zero. With edge weights, use the sum of the weights as the degree, and minus the weight for an edge.
+
+## What it means
+
+Give every node a number $x_v$: a temperature, for instance. Then
+
+$$(Lx)_v = \sum_{u \sim v} (x_v - x_u)$$
+
+is how much warmer $v$ is than its neighbours, in total. That is the rate at which heat flows out of it. And
+
+$$x^T L x = \sum_{uv \in E} (x_u - x_v)^2$$
+
+measures how much $x$ changes along the edges. It is never negative.
+
+From this second formula, much follows at once. $x^T L x = 0$ only if $x$ is constant on each component. So:
+
+> The number of connected components is $n - \text{rank}(L)$.
+
+## Spanning trees
+
+Delete any one row and the matching column. The determinant of the rest is the **number of spanning trees**. This is Kirchhoff's theorem, explained on its [own page](/math/linear-algebra/matrix-tree). In terms of the eigenvalues $0 = \lambda_1 \le \lambda_2 \le \dots \le \lambda_n$:
+
+$$\tau = \frac{\lambda_2 \lambda_3 \cdots \lambda_n}{n}$$
+
+This is useful for regular graphs whose eigenvalues are known:
+
+| Graph | Eigenvalues of $L$ | Spanning trees |
+|--|--|--|
+| complete graph $K_n$ | $0$, and $n$ ($n-1$ times) | $n^{n-2}$ |
+| $K_{a,b}$ | $0$, $a$ ($b-1$ times), $b$ ($a-1$ times), $a+b$ | $a^{b-1} b^{a-1}$ |
+| cycle $C_n$ | $2 - 2\cos(2\pi k/n)$ | $n$ |
+| hypercube with $n = 2^d$ | $2i$, $\binom{d}{i}$ times | $\frac{1}{n}\prod (2i)^{\binom di}$ |
+
+**Complement graphs.** The eigenvalues of the complement are $n - \lambda_i$ for $i \ge 2$. So you can count the spanning trees of a huge graph that is *almost* complete: only the few missing edges matter.
+
+## Electrical networks
+
+Think of each edge as a resistor of 1 ohm. Put a battery on two nodes. The voltages $x$ satisfy $Lx = b$, where $b$ is $+1$ at the source, $-1$ at the sink, and 0 elsewhere.
+
+The **effective resistance** between $u$ and $v$ has a beautiful meaning:
+
+$$R(u, v) = \frac{\text{spanning trees that use a new edge } uv}{\text{all spanning trees}} = \frac{\tau(G / uv)}{\tau(G)}$$
+
+If $uv$ is already an edge of the graph, $R(u, v)$ is the probability that a random spanning tree contains it. So the sum of $R$ over all edges is $n - 1$.
+
+```cpp filename="laplacian.hpp"
+// Voltages when 1 ampere flows from s to t through 1-ohm edges; the difference x[s] - x[t] is the resistance. O(n^3).
+vector<double> voltages(const vector<vector<int>>& adj, int s, int t) {                // connected graph, adj[u][v]: number of edges
+    int n = adj.size();
+    vector<vector<double>> a(n, vector<double>(n + 1));
+    for (int u = 0; u < n; u++)
+        for (int v = 0; v < n; v++) if (u != v) { a[u][u] += adj[u][v]; a[u][v] -= adj[u][v]; }
+    a[s][n] += 1;
+    a[t][n] -= 1;
+    fill(a[t].begin(), a[t].end(), 0.0);          // fix x[t] = 0: otherwise any constant could be added
+    a[t][t] = 1;
+    for (int c = 0; c < n; c++) {
+        int p = c;
+        for (int i = c; i < n; i++) if (abs(a[i][c]) > abs(a[p][c])) p = i;
+        swap(a[c], a[p]);
+        for (int i = 0; i < n; i++) if (i != c) {
+            double f = a[i][c] / a[c][c];
+            for (int j = c; j <= n; j++) a[i][j] -= f * a[c][j];
+        }
+    }
+    vector<double> x(n);
+    for (int i = 0; i < n; i++) x[i] = a[i][n] / a[i][i];
+    return x;
+}
+double resistance(const vector<vector<int>>& adj, int s, int t) { auto x = voltages(adj, s, t); return x[s] - x[t]; }
+```
+
+## The second eigenvalue
+
+$\lambda_2$ is positive exactly if the graph is connected. And its *size* says how **well** it is connected. If $\lambda_2$ is small, the graph can be cut into two large parts by removing few edges. The signs of the matching eigenvector even suggest where to cut. This is known as *spectral partitioning*. It is used for image segmentation and for grouping users in social networks.
+
+## In contests
+
+You will need the Laplacian for counting spanning trees, and for random walks (next page). The eigenvalue view is useful for formulas about special graphs.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Stranger Trees", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/917/D", difficulty: "2600", concepts: ["dp", "math"], why: "Solvable with a determinant of polynomials.", tier: "standard" },
+  { name: "Wizards and Bets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/167/E", difficulty: "2900", concepts: ["dfs and similar", "graphs"], why: "Determinants and signs of paths: the Lindstr\u00f6m\u2013Gessel\u2013Viennot lemma.", tier: "standard" },
+  { name: "Counting Spanning Trees (Undirected)", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/counting_spanning_tree_undirected", difficulty: "—", concepts: [], why: "The determinant.", tier: "standard" },
+  { name: "Mirror Box", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/578/F", difficulty: "3200", concepts: ["matrices", "trees"], why: "Two spanning trees, on a grid and its dual.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Random Walks on Graphs](/math/graph-math/random-walks-graphs).
+
+**Further reading:** D. Spielman, *Spectral and Algebraic Graph Theory* ([free book](http://cs-www.cs.yale.edu/homes/spielman/sagt/)) · [cp-algorithms: Kirchhoff's theorem](https://cp-algorithms.com/graph/kirchhoff-theorem.html)

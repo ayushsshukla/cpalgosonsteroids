@@ -1,13 +1,15 @@
 {
   "index": "Overview",
+  "ternary-search": "Ternary Search",
   "convex-hull-trick": "Convex Hull Trick",
-  "lichao-tree-math": "Li Chao Tree",
+  "lichao-tree-math": {
+    "title": "Li Chao Tree →",
+    "href": "/ds/segment-tree/lichao-tree"
+  },
   "divide-conquer-dp": "Divide & Conquer DP",
   "knuth-optimization": "Knuth Optimization",
-  "aliens-trick": "Aliens Trick (Lambda Optimization)",
-  "ternary-search": "Ternary Search",
+  "aliens-trick": "Aliens Trick (Lagrangian Relaxation)",
   "slope-trick": "Slope Trick",
-  "monge-arrays": "Monge Arrays & SMAWK",
-  "lagrangian-relaxation": "Lagrangian Relaxation",
-  "min-plus-convolution": "Min-Plus Convolution"
+  "min-plus-convolution": "Min-Plus Convolution",
+  "monge-arrays": "Monge Arrays & SMAWK"
 }

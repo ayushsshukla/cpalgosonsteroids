@@ -1,0 +1,113 @@
+---
+title: "Aliens Trick"
+description: "\"Use exactly k\" is hard, \"pay a fee for each use\" is easy. Find the fee at which people choose k on their own"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Aliens Trick
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Ternary Search", href: "/math/optimization/ternary-search" }, { title: "Divide & Conquer DP", href: "/math/optimization/divide-conquer-dp" }]} />
+
+**The problem.** Choose exactly $k$ non-overlapping blocks in an array, so that their total sum is as large as possible.
+
+A DP needs the state (position, number of blocks used): $O(nk)$. With $n = k = 10^5$ that is too much. Without the condition "exactly $k$", a single pass would do.
+
+## Charge a fee
+
+Suppose each block costs a **fee** $\lambda$. There is no limit on the number of blocks. Maximise (sum − fees).
+
+- With fee 0, you take as many blocks as are useful.
+- With a huge fee, you take none.
+- In between, the number of blocks decreases as the fee rises.
+
+So use binary search to find the fee at which the best solution uses exactly $k$ blocks. That solution is also the best one with $k$ blocks: among solutions with $k$ blocks, all pay the same fee $k\lambda$. Finally add $k \lambda$ back.
+
+Each step of the binary search is the easy problem without a limit: $O(n \log V)$ in total.
+
+## The condition: each further one helps less
+
+Let $f(k)$ be the best value with exactly $k$ blocks. The trick works if $f$ is **concave** (for a maximum): the gains $f(k) - f(k-1)$ never increase.
+
+Picture the points $(k, f(k))$. Choosing a fee $\lambda$ means putting a line of slope $\lambda$ onto the curve from above and seeing where it touches. If the curve is concave, every point can be touched. If there were a dent, the points in it could not be reached by any line.
+
+For a minimum, $f$ must be convex.
+
+## Ties: the part that goes wrong
+
+The curve may contain a *straight* piece, for example $f(3), f(4), f(5)$ with equal gains $\lambda$. Then with the fee $\lambda$, the choices 3, 4 and 5 are all equally good. The DP returns one of them, maybe 3 or 5, when you want 4.
+
+The solution: **always take the smallest number of blocks among equally good solutions.** Let $c(\lambda)$ be this number. Find the *smallest* $\lambda$ with $c(\lambda) \le k$. Then $k$ lies on the straight piece that belongs to this $\lambda$, and
+
+$$f(k) = \text{value}(\lambda) + \lambda \cdot k$$
+
+Multiply by $k$, **not** by $c(\lambda)$.
+
+If all inputs are integers, then so are all gains, and integer fees are enough.
+
+```cpp filename="aliens.hpp"
+// Largest total of exactly k non-empty, non-overlapping blocks (1 <= k <= n). O(n log V).
+ll best_k_blocks(const vector<ll>& a, int k) {
+    using S = pair<ll, int>;                      // {value, -blocks}: larger is better, then fewer blocks
+    auto solve = [&](ll fee) {
+        S out{0, 0}, in{LLONG_MIN / 2, 0};        // not inside a block / inside a block
+        for (ll x : a) {
+            S start{out.first - fee, out.second - 1};                 // open a new block at x
+            S next{in.first - fee, in.second - 1};                    // close one, open a new one directly after it
+            in = max({in, start, next});
+            in.first += x;
+            out = max(out, in);
+        }
+        return out;
+    };
+    ll big = 1;
+    for (ll x : a) big += abs(x);
+    ll lo = -big, hi = big;                       // smallest fee with at most k blocks
+    while (lo < hi) {
+        ll mid = lo + (hi - lo) / 2;
+        if (-solve(mid).second <= k) hi = mid; else lo = mid + 1;
+    }
+    return solve(lo).first + lo * k;
+}
+```
+
+The fee may be negative: then each block earns a bonus. This is needed if $k$ is larger than the number of blocks you would like to take.
+
+## How to see that f is concave
+
+- **Test it.** Write the $O(nk)$ DP and check the gains on random inputs.
+- **Flows.** If the problem is a minimum cost flow in which $k$ is the amount of flow, the cost is always convex in $k$.
+- **Splitting an array into $k$ groups** whose cost satisfies the [quadrangle inequality](/math/optimization/monge-arrays): always convex in $k$.
+- **Spanning trees** with exactly $k$ special edges: convex.
+
+## Why "Aliens"?
+
+The trick became famous through the problem *Aliens* at the IOI 2016. In mathematics it is old, and known as **Lagrangian relaxation**: a hard condition is replaced by a price. For several conditions at once, or if the curve is *not* convex, the price still gives a *bound* on the answer. Branch-and-bound programs use this. In contests you will need the exact version with one price.
+
+## Common mistakes
+
+1. **Multiplying by the count you found** rather than by $k$.
+2. **No rule for ties.**
+3. **Fee limits too small.** The fee must be able to exceed any possible gain.
+4. **$f$ is not concave.** For instance with "blocks must have even length", check again.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Guard Duty (medium)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/958/E2", difficulty: "2200", concepts: ["binary search", "dp"], why: "Choose k gaps that are not adjacent.", tier: "warmup" },
+  { name: "Gosha is hunting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/739/E", difficulty: "3000", concepts: ["brute force", "data structures"], why: "Two kinds of balls. Each kind can get its own price.", tier: "standard" },
+  { name: "New Year and Handle Change", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1279/F", difficulty: "2800", concepts: ["binary search", "dp"], why: "Choose m blocks of length k.", tier: "standard" },
+  { name: "MST Company", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/125/E", difficulty: "2400", concepts: ["binary search", "graphs"], why: "A spanning tree with exactly k edges at the capital.", tier: "standard" },
+  { name: "Ciel and Gondolas", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/321/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Combine it with monotone split points for O(n log n log V).", tier: "advanced" },
+  { name: "Teleporters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1661/F", difficulty: "2600", concepts: ["binary search", "greedy"], why: "Binary search on the smallest gain still worth taking.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Slope Trick](/math/optimization/slope-trick).
+
+**Further reading:** [USACO Guide: Lagrangian Relaxation](https://usaco.guide/adv/lagrange) · IOI 2016, *Aliens*

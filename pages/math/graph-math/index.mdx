@@ -1,0 +1,24 @@
+---
+title: "Graphs & Matrices"
+description: "Write a graph as a matrix, and counting walks, spanning trees or Euler tours becomes algebra"
+---
+
+
+# Graphs & Matrices
+
+A graph can be written as a table. Row $i$, column $j$ holds the number of edges from $i$ to $j$: the **adjacency matrix** $A$. That seems like mere bookkeeping. But ordinary matrix operations on this table answer questions about the graph.
+
+| Question | Answer |
+|--|--|
+| how many walks of length $k$ from $i$ to $j$? | entry of $A^k$: [Walk Counting](/math/graph-math/walk-counting) |
+| how many spanning trees? | a determinant: [Matrix-Tree Theorem](/math/linear-algebra/matrix-tree) |
+| how many labelled trees on $n$ nodes? | $n^{n-2}$: [Cayley's Formula](/math/graph-math/cayley-formula) |
+| how many Euler tours in a directed graph? | trees times factorials: [Counting Eulerian Circuits](/math/graph-math/eulerian-paths) |
+| how many colourings with $k$ colours? | a polynomial in $k$: [Chromatic Polynomial](/math/graph-math/chromatic-polynomial) |
+| how many connected graphs? how many without cycles? | [Inclusion–Exclusion on Graphs](/math/graph-math/inclusion-exclusion-graphs) |
+| how long does a random walk take? | linear equations: [Random Walks](/math/graph-math/random-walks-graphs) |
+| what do eigenvalues say? | [The Laplacian](/math/graph-math/laplacian) |
+
+## Reading order
+
+Start with walk counting and Cayley's formula. Then read about the Laplacian and spanning trees, followed by the others in any order.

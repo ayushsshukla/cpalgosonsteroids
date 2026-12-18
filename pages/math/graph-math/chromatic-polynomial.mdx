@@ -1,0 +1,133 @@
+---
+title: "Chromatic Polynomial"
+description: "The number of ways to colour a graph with k colours is a polynomial in k. How to compute it, and fast colouring by subsets"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Chromatic Polynomial
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Inclusion\u2013Exclusion", href: "/math/combinatorics/inclusion-exclusion" }, { title: "Submask Enumeration", href: "/math/bitmask/submask-enumeration" }]} />
+
+Colour the nodes of a graph so that neighbours get different colours. Let $P(k)$ be the number of ways with $k$ available colours.
+
+| Graph | $P(k)$ | Reason |
+|--|--|--|
+| $n$ nodes, no edges | $k^n$ | all free |
+| tree with $n$ nodes | $k (k-1)^{n-1}$ | from the root down: avoid only the parent's colour |
+| complete graph $K_n$ | $k(k-1)\cdots(k-n+1)$ | all different |
+| cycle $C_n$ | $(k-1)^n + (-1)^n (k-1)$ | see below |
+
+It is always a **polynomial** in $k$, of degree $n$.
+
+## Delete or contract
+
+Pick an edge $uv$. Colourings of the graph *without* this edge come in two kinds: $u$ and $v$ have different colours (allowed in $G$), or equal colours (then merge $u$ and $v$ into one node). So
+
+$$P(G) = P(G - uv) - P(G / uv)$$
+
+Both graphs on the right have fewer edges. That proves that $P$ is a polynomial, and gives the formula for cycles: $C_n$ minus an edge is a path, and contracted it is $C_{n-1}$.
+
+As an algorithm this takes exponential time, about $1.618^{n+m}$.
+
+## A trick with sorting
+
+For **chordal** graphs, and others that can be built up node by node such that the earlier neighbours of each new node are all connected to each other: if a new node has $d$ earlier neighbours, there are $k - d$ colours for it. Multiply. Interval graphs (for example, "lessons that overlap in time need different rooms") belong to these: sort by start time.
+
+## All graphs up to 20 nodes
+
+Split the colouring by *colour classes*. Each class is an **independent set**: a set of nodes without any edge inside. Let $c_j$ be the number of ways to split the nodes into exactly $j$ non-empty independent sets. Give them different colours:
+
+$$P(k) = \sum_j c_j \cdot k(k-1)\cdots(k-j+1)$$
+
+**Can it be coloured with $k$ colours at all?** Here is an elegant way (Björklund, Husfeldt and Koivisto). Let $i(S)$ be the number of independent sets inside $S$, the empty one included. Then $i(S)^k$ counts lists of $k$ independent sets within $S$. By inclusion–exclusion, the number of lists whose union is **everything** is
+
+$$\sum_{S \subseteq V} (-1)^{n - |S|} \; i(S)^k$$
+
+If this is positive, $k$ colours are enough. Overlaps between the sets are harmless: just drop a node from all but one of them.
+
+$i(S)$ has an easy recurrence. Take a node $v \in S$. Either $v$ is not used, or it is, and then its neighbours are not:
+
+$$i(S) = i(S \setminus v) + i(S \setminus v \setminus N(v))$$
+
+```cpp filename="chromatic.hpp"
+// Smallest number of colours. adj[v]: neighbours as a bitmask. O(2^n n). The sum is taken modulo a prime:
+// a wrong zero is extremely unlikely, as the true value would have to be a multiple of it.
+int chromatic_number(const vector<int>& adj) {
+    const ll p = 1'000'000'007;
+    int n = adj.size(), full = (1 << n) - 1;
+    if (!n) return 0;
+    vector<ll> ind(1 << n), pw(1 << n);
+    ind[0] = 1;
+    for (int s = 1; s <= full; s++) {
+        int v = countr_zero((unsigned)s), rest = s & (s - 1);
+        ind[s] = (ind[rest] + ind[rest & ~adj[v]]) % p;
+    }
+    for (int s = 0; s <= full; s++) pw[s] = (n - popcount((unsigned)s)) % 2 ? p - 1 : 1;
+    for (int k = 1;; k++) {
+        ll sum = 0;
+        for (int s = 0; s <= full; s++) { pw[s] = pw[s] * ind[s] % p; sum += pw[s]; }
+        if (sum % p) return k;
+    }
+}
+
+// Number of proper colourings with k colours, through partitions into independent sets. O(3^n).
+ll count_colourings(const vector<int>& adj, ll k, ll p) {
+    int n = adj.size();
+    vector<char> ok(1 << n, 1);
+    for (int s = 1; s < 1 << n; s++) {
+        int v = countr_zero((unsigned)s), rest = s & (s - 1);
+        ok[s] = ok[rest] && !(adj[v] & rest);
+    }
+    // ways[j][S]: split S into j independent sets; the set with the lowest node is chosen first
+    vector<ll> cur(1 << n), next;
+    cur[0] = 1;
+    ll total = n == 0, falling = 1;
+    for (int j = 1; j <= n; j++) {
+        next.assign(1 << n, 0);
+        for (int s = 1; s < 1 << n; s++) {
+            int low = s & -s, rest = s ^ low;
+            for (int t = rest;; t = (t - 1) & rest) {
+                if (ok[t | low]) next[s] = (next[s] + cur[rest ^ t]) % p;
+                if (!t) break;
+            }
+        }
+        cur = next;
+        falling = falling * (((k - j + 1) % p + p) % p) % p;
+        total = (total + cur[(1 << n) - 1] * falling) % p;
+    }
+    return total;
+}
+```
+
+## Reading other things from it
+
+- The smallest $k$ with $P(k) \gt 0$ is the **chromatic number**.
+- The second coefficient is minus the number of edges.
+- $|P(-1)|$ is the number of **acyclic orientations**: ways to direct the edges without creating a cycle (Stanley, 1973). It satisfies the same delete–contract rule, with a plus.
+
+To find $P$ for a huge $k$, compute $P(0), \dots, P(n)$ and [interpolate](/math/polynomials/lagrange-interpolation).
+
+## How hard is colouring?
+
+Two colours: BFS, [bipartite](/ds/dsu/bipartite-dsu) test. Three colours: no efficient algorithm is known. Planar graphs need at most 4. With maximum degree $\Delta$, going through the nodes in any order and taking the first free colour needs at most $\Delta + 1$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Chromatic Number", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/chromatic_number", difficulty: "—", concepts: [], why: "The first function.", tier: "warmup" },
+  { name: "Counting Grids", platform: "CSES", link: "https://cses.fi/problemset/task/2210", difficulty: "—", concepts: [], why: "Colourings up to rotation.", tier: "standard" },
+  { name: "Grid Coloring II", platform: "CSES", link: "https://cses.fi/problemset/task/3312", difficulty: "—", concepts: [], why: "Local choices.", tier: "standard" },
+  { name: "Graph And Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1221/G", difficulty: "2900", concepts: ["bitmasks", "brute force"], why: "Inclusion\u2013exclusion and meet in the middle.", tier: "standard" },
+  { name: "Graph Coloring (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1792/F1", difficulty: "2700", concepts: ["combinatorics", "dp"], why: "Colourings of a complete graph with a connectivity condition.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Inclusion–Exclusion on Graphs](/math/graph-math/inclusion-exclusion-graphs).
+
+**Further reading:** A. Björklund, T. Husfeldt, M. Koivisto, *Set Partitioning via Inclusion–Exclusion*, 2009 · R. Stanley, *Acyclic Orientations of Graphs*, 1973

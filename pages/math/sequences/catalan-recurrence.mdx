@@ -1,0 +1,144 @@
+---
+title: "Catalan & Stirling Recurrences"
+description: "Recurrences that look back at all earlier terms, or have a second index. How to set them up and evaluate them fast"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Catalan & Stirling Recurrences
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Catalan Numbers", href: "/math/combinatorics/catalan" }, { title: "Linear Recurrences", href: "/math/sequences/linear-recurrences-adv" }]} />
+
+Linear recurrences with fixed factors can be handled by matrices. Two other kinds appear just as often in counting.
+
+## Kind 1: split at the first event
+
+**Catalan numbers** count, among other things, correct bracket strings with $n$ pairs. Look at the first `(` and its partner `)`:
+
+$$( \underbrace{\dots}_{i \text{ pairs}} ) \underbrace{\dots}_{n-1-i \text{ pairs}}$$
+
+Both gaps hold arbitrary correct strings. So
+
+$$C_0 = 1, \qquad C_n = \sum_{i=0}^{n-1} C_i \, C_{n-1-i}$$
+
+Here the whole history is needed, and terms are *multiplied*. Nothing here is linear.
+
+**The technique** is general: find the first moment at which something special happens, and split there. The parts before and after must be independent.
+
+| Objects | Split at | Recurrence |
+|--|--|--|
+| binary trees | the root | $C_n = \sum C_i C_{n-1-i}$ |
+| triangulations of a polygon | the triangle at a fixed side | the same |
+| Motzkin paths (up, down, level) | the first step | $M_n = M_{n-1} + \sum M_i M_{n-2-i}$ |
+| up-down permutations | the position of the largest element | $2A_{n+1} = \sum \binom{n}{i} A_i A_{n-i}$ |
+
+**Computing them.** Directly: $O(n^2)$. Faster: the sum is a [polynomial product](/math/polynomials/ntt). With the generating function $C(x)$, the recurrence says $C = 1 + x C^2$, a quadratic equation:
+
+$$C(x) = \frac{1 - \sqrt{1 - 4x}}{2x}$$
+
+For Catalan numbers, this leads to the well-known formula $C_n = \frac{1}{n+1}\binom{2n}{n}$. If no closed formula exists, use [divide and conquer with NTT](/math/polynomials/online-convolution): $O(n \log^2 n)$.
+
+## Kind 2: factors that depend on n
+
+From the formula for $C_n$:
+
+$$(n + 2)\, C_{n+1} = (4n + 2)\, C_n$$
+
+Motzkin numbers satisfy $(n + 2) M_n = (2n + 1) M_{n-1} + 3(n - 1) M_{n-2}$.
+
+Such recurrences, with *polynomials* in $n$ as factors, are called **P-recursive**. All terms up to $n$ take just $O(n)$, given the [inverses](/math/foundations/modular-inverse) modulo $p$. Factorials, binomial sums and many path counts belong here.
+
+```cpp filename="catalan_like.hpp"
+// Catalan and Motzkin numbers modulo a prime p > n + 2. O(n).
+struct CatalanLike {
+    vector<ll> catalan, motzkin;
+    CatalanLike(int n, ll p) : catalan(n + 1, 1), motzkin(n + 1, 1) {
+        vector<ll> inv(n + 3, 1);
+        for (int i = 2; i <= n + 2; i++) inv[i] = (p - p / i) * inv[p % i] % p;
+        for (int i = 1; i <= n; i++) catalan[i] = catalan[i - 1] * (4LL * i - 2) % p * inv[i + 1] % p;
+        for (int i = 2; i <= n; i++)
+            motzkin[i] = ((2LL * i + 1) * motzkin[i - 1] + 3LL * (i - 1) % p * motzkin[i - 2]) % p * inv[i + 2] % p;
+    }
+};
+```
+
+## Kind 3: two indices
+
+**Stirling numbers of the second kind.** In how many ways can $n$ people form $k$ non-empty groups? Look at person $n$:
+
+- alone in a new group: the others form $k - 1$ groups
+- joins one of the $k$ groups of the others
+
+$$S(n, k) = S(n-1, k-1) + k \cdot S(n-1, k)$$
+
+**Stirling numbers of the first kind:** permutations of $n$ elements with $k$ cycles. Element $n$ is its own cycle, or is inserted after one of the other $n - 1$ elements:
+
+$$c(n, k) = c(n-1, k-1) + (n-1) \cdot c(n-1, k)$$
+
+**The technique:** remove the *last* element and ask where it was.
+
+| Numbers | Factor for "stays in an old one" |
+|--|--|
+| [binomial](/math/combinatorics/binomial-coefficients) $\binom{n}{k}$ | 1 |
+| Stirling, second kind | $k$ |
+| Stirling, first kind | $n - 1$ |
+| Lah (ordered groups) | $n + k - 1$ |
+| Euler ($k$ ascents) | $(k+1) E(n-1, k) + (n-k) E(n-1, k-1)$ |
+
+```cpp filename="triangles.hpp"
+// T(n, k) = T(n-1, k-1) + w(n, k) * T(n-1, k), T(0, 0) = 1. Whole table in O(n^2).
+template <class W>
+vector<vector<ll>> triangle(int n, ll p, W w) {
+    vector<vector<ll>> t(n + 1, vector<ll>(n + 1));
+    t[0][0] = 1 % p;
+    for (int i = 1; i <= n; i++)
+        for (int k = 0; k <= i; k++)
+            t[i][k] = ((k ? t[i - 1][k - 1] : 0) + (ll)w(i, k) % p * t[i - 1][k]) % p;
+    return t;
+}
+```
+
+`triangle(n, p, [](int n, int k) { return k; })` gives the numbers of the second kind.
+
+**One row only, large $n$.** Look at the table in another direction:
+
+- Second kind: $S(n, k) = \sum_j \dfrac{(-1)^{k-j}\, j^n}{j!\,(k-j)!}$ is a convolution. The entire row takes $O(n \log n)$.
+- First kind: $\sum_k c(n, k) x^k = x(x+1)(x+2)\cdots(x+n-1)$. Multiply by divide and conquer.
+
+**Small $k$, huge $n$.** For fixed $k$, $S(n, k)$ is an ordinary *linear* recurrence in $n$, with the characteristic roots $1, 2, \dots, k$. So matrix or polynomial methods apply.
+
+## Recognising the numbers
+
+Compute the first few terms by brute force and compare:
+
+| First terms | Numbers |
+|--|--|
+| 1, 1, 2, 5, 14, 42, 132 | Catalan |
+| 1, 1, 2, 4, 9, 21, 51 | Motzkin |
+| 1, 1, 2, 5, 15, 52, 203 | Bell (all ways to form groups) |
+| 1, 0, 1, 2, 9, 44, 265 | [derangements](/math/combinatorics/derangements) |
+| 1, 2, 6, 20, 70, 252 | $\binom{2n}{n}$ |
+| 1, 1, 3, 16, 125, 1296 | [labelled trees](/math/graph-math/cayley-formula) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Bracket Sequences I", platform: "CSES", link: "https://cses.fi/problemset/task/2064", difficulty: "—", concepts: [], why: "Catalan.", tier: "warmup" },
+  { name: "Bracket Sequences II", platform: "CSES", link: "https://cses.fi/problemset/task/2187", difficulty: "—", concepts: [], why: "With a given beginning.", tier: "standard" },
+  { name: "Stirling Number of the Second Kind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/stirling_number_of_the_second_kind", difficulty: "—", concepts: [], why: "A whole row as a convolution.", tier: "standard" },
+  { name: "Stirling Number of the First Kind", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/stirling_number_of_the_first_kind", difficulty: "—", concepts: [], why: "A product of linear factors.", tier: "standard" },
+  { name: "Team Work", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/932/E", difficulty: "2400", concepts: ["combinatorics", "dp"], why: "A sum over subsets, through Stirling numbers.", tier: "standard" },
+  { name: "Placing Rooks", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1342/E", difficulty: "2300", concepts: ["combinatorics", "fft"], why: "Rooks: the second kind in disguise.", tier: "standard" },
+  { name: "Bandit Blues", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/960/G", difficulty: "2900", concepts: ["combinatorics", "dp"], why: "The first kind, for a large n.", tier: "advanced" },
+  { name: "The Child and Binary Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/438/E", difficulty: "3100", concepts: ["combinatorics", "divide and conquer"], why: "Binary trees by weight: a quadratic equation for power series.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Guessing Recurrences](/math/sequences/recurrence-guess).
+
+**Further reading:** [cp-algorithms: Catalan Numbers](https://cp-algorithms.com/combinatorics/catalan-numbers.html) · [OEIS](https://oeis.org/)

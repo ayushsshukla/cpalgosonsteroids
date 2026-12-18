@@ -1,0 +1,27 @@
+---
+title: "Bitwise Structures"
+description: "Structures that look at numbers one bit at a time, or at 64 values at once"
+---
+
+
+# Bitwise Structures
+
+There are two very different reasons to think in bits.
+
+**1. The problem is about XOR, AND or OR.** Then each bit can often be treated on its own, from the highest to the lowest.
+
+| Question | Use |
+|--|--|
+| largest $a_i \oplus x$ over a set of numbers | [Binary trie](/ds/trie/binary-trie) |
+| largest XOR of **any subset** | [XOR basis](/math/linear-algebra/xor-basis) |
+| the same for a subset of $a_l, \dots, a_r$ | [XOR basis on ranges](/ds/bitwise/persistent-xor-basis) |
+| sums over all submasks | [SOS DP](/math/bitmask/sos-dp) |
+
+**2. The problem is about yes/no values.** Then 64 of them fit into one machine word, and one instruction handles them all.
+
+| Question | Use |
+|--|--|
+| speed up an $O(n^2)$ or $O(n^3)$ solution by 64 | [Bitset optimizations](/ds/bitwise/bitset-optimizations) |
+| large sets with few elements, or long runs | [Compressed bitsets](/ds/bitwise/compressed-bitsets) |
+
+New to bits? Read [Bit Operations & Tricks](/math/bitmask/bit-operations) first.

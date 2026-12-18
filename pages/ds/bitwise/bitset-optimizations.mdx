@@ -1,0 +1,126 @@
+---
+title: "Bitset Optimizations"
+description: "Make yes/no computations 64 times faster with std::bitset. Subset sums, reachability, matching and common neighbours"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bitset Optimizations
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Bit Operations & Tricks", href: "/math/bitmask/bit-operations" }]} />
+
+A `bool` array uses a whole byte for one yes/no value, and the processor handles them one by one. But a processor register has 64 bits. Packed tightly, **64 values are handled by one instruction**.
+
+That turns $10^{10}$ steps into about $1.6 \cdot 10^8$. Many "too slow" solutions pass this way.
+
+## The tool
+
+```cpp
+bitset<100001> b;         // the size must be a constant known at compile time
+b[5] = 1;  b.set(7);  b.reset(5);  b.flip(3);
+b.count();                // number of ones
+a & b;  a | b;  a ^ b;  ~a;
+b << 10;  b >> 10;        // shift all positions by 10
+b._Find_first();          // GCC: position of the first one (or the size, if none)
+b._Find_next(i);          // GCC: first one after position i
+```
+
+Each operation on the entire bitset takes $n / 64$ steps.
+
+## When does it apply?
+
+Look for an inner loop that does **the same yes/no operation for all $j$**, where the values for different $j$ do not depend on each other within this step.
+
+### Subset sums
+
+"Which sums can be made from these weights?" Let `can[s]` tell whether sum $s$ is possible. With a new weight $w$, sum $s$ becomes possible if $s - w$ was. For all $s$ at once, that is a shift:
+
+```cpp filename="subset_sums.hpp"
+// can[s] = 1 if some subset of w has sum s. O(n * S / 64).
+template <int S>
+bitset<S + 1> subset_sums(const vector<int>& w) {
+    bitset<S + 1> can;
+    can[0] = 1;
+    for (int x : w) can |= can << x;
+    return can;
+}
+```
+
+If all weights add up to $S$, there are at most $\sqrt{2S}$ different weights. Merge equal ones: replace three copies of $w$ by one $w$ and one $2w$, as long as possible. This leaves $O(\sqrt S)$ items, for $O(S \sqrt S / 64)$ in total.
+
+### Reachability in a directed graph
+
+In a graph without cycles, the set of nodes reachable from $v$ is the union of the sets of its successors.
+
+```cpp filename="reachability.hpp"
+// reach[v]: all nodes reachable from v in an acyclic graph, v included. O(n * m / 64).
+template <int N>
+vector<bitset<N>> reachability(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> in(n), order;
+    for (auto& a : g) for (int u : a) in[u]++;
+    for (int v = 0; v < n; v++) if (!in[v]) order.push_back(v);
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (--in[u] == 0) order.push_back(u);
+    vector<bitset<N>> reach(n);
+    for (int i = n - 1; i >= 0; i--) {            // successors first
+        int v = order[i];
+        reach[v][v] = 1;
+        for (int u : g[v]) reach[v] |= reach[u];
+    }
+    return reach;
+}
+```
+
+For a general graph, first contract the [strongly connected components](/graphs/connectivity).
+
+### Triangles and common neighbours
+
+Store the neighbours of each node as a bitset. The number of common neighbours of $u$ and $v$ is `(adj[u] & adj[v]).count()`. Summed over all edges, every triangle is counted three times.
+
+### Pattern matching with wildcards
+
+Let `where[c]` mark the positions of character $c$ in the text. Let bit $i$ of `ok` say "the pattern can start at $i$". For pattern character number $j$ with allowed characters $C$, do
+
+$$ok = ok \mathbin{\&} \left( \bigvee_{c \in C} where[c] \gg j \right)$$
+
+This takes $O(|text| \cdot |pattern| / 64)$. It copes easily with wildcards, and with a text that changes.
+
+## Visit each element only once
+
+`_Find_next` runs through the ones quickly. This helps in BFS on **dense** graphs. Keep a bitset `open` of unvisited nodes. The next nodes to visit are exactly the ones in `adj[v] & open`. Every node is taken out once, so BFS costs $O(n^2 / 64 + n)$, whatever the number of edges. With `~adj[v] & open` you can walk through the *complement* graph.
+
+## Too much memory?
+
+$n$ bitsets of size $n$ need $n^2/8$ bytes: 1.25 GB for $n = 10^5$. Ways out:
+
+- **Work in rounds.** For reachability, handle 64 target nodes at a time, with one 64-bit number per node.
+- **Store bitsets only for large sets,** and handle small ones directly. See [heavy and light](/ds/sqrt/sqrt-buckets).
+
+## Common mistakes
+
+1. **A variable size.** `bitset<n>` needs a constant. For tests of very different sizes, choose from several sizes with a template, or write your own with `vector<uint64_t>`.
+2. **A large bitset as a local variable** can overflow the stack. Make it `static` or global.
+3. **Hoping for more than 64.** It saves a constant factor. $O(n^2)$ with $n = 10^6$ stays too slow.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Money Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1745", difficulty: "—", concepts: [], why: "One shift for each coin.", tier: "warmup" },
+  { name: "Reachable Nodes", platform: "CSES", link: "https://cses.fi/problemset/task/2138", difficulty: "—", concepts: [], why: "The second program.", tier: "standard" },
+  { name: "Reachability Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2143", difficulty: "—", concepts: [], why: "Components first, then bitsets.", tier: "standard" },
+  { name: "Substrings in a String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/F", difficulty: "3000", concepts: ["bitmasks", "brute force"], why: "Pattern matching with changes.", tier: "standard" },
+  { name: "Dasha and cyclic table", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/754/E", difficulty: "2600", concepts: ["bitmasks", "brute force"], why: "Matching in two dimensions on a torus.", tier: "standard" },
+  { name: "Alex and a TV Show", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1097/F", difficulty: "2500", concepts: ["bitmasks", "combinatorics"], why: "Multisets modulo 2.", tier: "standard" },
+  { name: "Summer Earnings", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/333/E", difficulty: "2500", concepts: ["binary search", "bitmasks"], why: "Largest triangle: common neighbours.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Compressed Bitsets](/ds/bitwise/compressed-bitsets) save memory as well.
+
+**Further reading:** [cppreference: std::bitset](https://en.cppreference.com/w/cpp/utility/bitset) · [USACO Guide: Intro to Bitsets](https://usaco.guide/plat/bitsets)

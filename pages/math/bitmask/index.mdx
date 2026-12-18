@@ -1,75 +1,35 @@
 ---
-title: Bitmask Mathematics
-description: SOS DP, subset convolution, Zeta/Möbius transforms, XOR basis
+title: "Bitmask Mathematics"
+description: "A set of up to about 20 things is just a number. Work with such sets directly, and with all subsets at once"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
 # Bitmask Mathematics
 
-<TopicGrid>
-  <TopicCard
-    title="Bit Operations & Tricks"
-    href="/math/bitmask/bit-operations"
-    description="lowbit, popcount, next permutation, Gray code, bit manipulation tricks."
-    difficulty="easy"
-    time="2h"
-    tags={["lowbit", "popcount", "bit tricks"]}
-  />
-  <TopicCard
-    title="Submask Enumeration"
-    href="/math/bitmask/submask-enumeration"
-    description="Enumerate all submasks of a mask in O(3^n) total."
-    difficulty="easy"
-    time="1h"
-    tags={["submask", "O(3^n)", "enumeration"]}
-  />
-  <TopicCard
-    title="SOS DP"
-    href="/math/bitmask/sos-dp"
-    description="Sum over subsets in O(n·2ⁿ). OR/AND/XOR zeta and Möbius transforms."
-    difficulty="medium"
-    time="3h"
-    tags={["SOS", "zeta", "Möbius", "OR conv"]}
-  />
-  <TopicCard
-    title="Zeta & Möbius Transform"
-    href="/math/bitmask/zeta-mobius"
-    description="Forward and inverse subset sum transforms. Divisor zeta for numbers."
-    difficulty="medium"
-    time="2h"
-    tags={["zeta", "Möbius", "inversion"]}
-  />
-  <TopicCard
-    title="Subset Convolution"
-    href="/math/bitmask/subset-convolution"
-    description="Convolve with popcount constraint. Ranked zeta transform."
-    difficulty="expert"
-    time="4h"
-    tags={["subset conv", "ranked zeta", "O(n² 2ⁿ)"]}
-  />
-  <TopicCard
-    title="XOR Basis"
-    href="/math/bitmask/xor-basis-bits"
-    description="Linear basis over GF(2). Max XOR, count XOR-reachable values."
-    difficulty="medium"
-    time="2h"
-    tags={["XOR basis", "linear basis", "GF(2)"]}
-  />
-  <TopicCard
-    title="Meet in the Middle"
-    href="/math/bitmask/meet-in-middle"
-    description="Split problem in half, solve independently, combine. O(2^{n/2}) from O(2^n)."
-    difficulty="medium"
-    time="2h"
-    tags={["MITM", "halving", "birthday attack"]}
-  />
-  <TopicCard
-    title="Gray Code"
-    href="/math/bitmask/gray-code"
-    description="Binary-reflected Gray code. Only one bit changes at each step."
-    difficulty="easy"
-    time="1h"
-    tags={["Gray code", "Hamming distance", "iterating subsets"]}
-  />
-</TopicGrid>
+Number some objects 0, 1, 2, …. A set of them can be written as a number: bit $i$ is 1 if object $i$ is in the set. The set $\{0, 2, 3\}$ becomes $1101_2 = 13$.
+
+This makes sets cheap to copy, compare and use as an array index. All $2^n$ subsets of $n$ objects are simply the numbers from $0$ to $2^n - 1$.
+
+## Reading order
+
+| | Page | You learn |
+|--|--|--|
+| 1 | [Bit Operations & Tricks](/math/bitmask/bit-operations) | union, intersection, counting, lowest element |
+| 2 | [Submask Enumeration](/math/bitmask/submask-enumeration) | go through all subsets of a set, $O(3^n)$ for all sets |
+| 3 | [SOS DP](/math/bitmask/sos-dp) | sums over all subsets in $O(n 2^n)$ |
+| 4 | [Zeta & Möbius Transform](/math/bitmask/zeta-mobius) | go back from sums to values, and OR-convolution |
+| 5 | [Subset Convolution](/math/polynomials/subset-convolution) | combine *disjoint* sets in $O(n^2 2^n)$ |
+| 6 | [Meet in the Middle](/math/bitmask/meet-in-middle) | reach $n = 40$ |
+| 7 | [Gray Code](/math/bitmask/gray-code) | visit all subsets, changing one element at a time |
+
+## What size of n is possible?
+
+| $n$ up to | Work |
+|--|--|
+| 40 | $2^{n/2}$: meet in the middle |
+| 24 | $n \cdot 2^n$: SOS DP |
+| 20 | $n^2 \cdot 2^n$: bitmask DP, subset convolution |
+| 16 | $3^n$: all pairs (set, subset) |
+| 11 | $n!$ |
+
+Read it backwards: a limit of $n \le 20$ in a problem statement is a strong hint at bitmasks.

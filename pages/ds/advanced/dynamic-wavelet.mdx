@@ -1,0 +1,146 @@
+---
+title: "Dynamic Wavelet Structures"
+description: "K-th smallest in a range while elements are inserted, removed and changed. The pure idea, and what to use in a contest"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Dynamic Wavelet Structures
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Wavelet Trees", href: "/ds/strings/wavelet-strings" }, { title: "Implicit Treap", href: "/ds/balanced-bst/implicit-treap" }]} />
+
+A [wavelet matrix](/ds/strings/wavelet-strings) finds the $k$-th smallest element of a range quickly, but the array is fixed. Now elements can change, or even be inserted in the middle.
+
+## What has to change
+
+Recall how a wavelet tree works. Each node splits its elements by one bit of their value. It stores a bit string: for each element, in order, whether it went left (0) or right (1). To follow a position into a child, it needs **rank**: the number of zeros or ones before this position.
+
+So everything comes down to a bit string that supports
+
+- rank($i$)
+- insert a bit at position $i$, or delete the bit there
+
+Keep the bits in a balanced tree of words, with the number of bits and of ones in each subtree. Then all three take $O(\log n)$. There are $\log_2 V$ levels, so each operation on the whole structure costs $O(\log n \log V)$.
+
+## A dynamic bit string
+
+In this version, the bits sit in blocks of a few hundred, in a list of blocks. This is [sqrt decomposition](/ds/sqrt/sqrt-buckets). It takes a few lines, and is fast up to $n \approx 10^5$.
+
+```cpp filename="dynamic_bits.hpp"
+// Bit string with insert, erase and rank. O(n / B + B / 64) per operation.
+struct DynamicBits {
+    static constexpr int B = 512;
+    struct Block { int len = 0, ones = 0; array<uint64_t, B / 64> w{}; };
+    vector<Block> b{Block{}};
+    int locate(int& i) const {                    // block of position i; i becomes the place inside the block
+        int k = 0;
+        while (k + 1 < (int)b.size() && i > b[k].len) i -= b[k++].len;
+        return k;
+    }
+    int rank1(int i) const {                      // ones among the first i bits
+        int res = 0, k = 0;
+        while (k < (int)b.size() && i >= b[k].len) { i -= b[k].len; res += b[k++].ones; }
+        if (k == (int)b.size()) return res;
+        for (int j = 0; j < i / 64; j++) res += popcount(b[k].w[j]);
+        return i % 64 ? res + popcount(b[k].w[i / 64] << (64 - i % 64)) : res;
+    }
+    void insert(int i, bool x) {
+        int k = locate(i);
+        if (b[k].len == B) {                      // split a full block in two halves
+            Block r;
+            for (int j = 0; j < B / 128; j++) { r.w[j] = b[k].w[j + B / 128]; b[k].w[j + B / 128] = 0; r.ones += popcount(r.w[j]); }
+            r.len = b[k].len = B / 2;
+            b[k].ones -= r.ones;
+            b.insert(b.begin() + k + 1, r);
+            if (i > B / 2) { i -= B / 2; k++; }
+        }
+        auto& w = b[k].w;
+        for (int j = B / 64 - 1; j > i / 64; j--) w[j] = w[j] << 1 | w[j - 1] >> 63;
+        uint64_t low = (1ULL << (i % 64)) - 1, &v = w[i / 64];
+        v = (v & low) | uint64_t(x) << (i % 64) | (v & ~low) << 1;
+        b[k].len++;
+        b[k].ones += x;
+    }
+    bool erase(int i) {                           // removes bit i and returns it
+        int k = 0;
+        while (i >= b[k].len) i -= b[k++].len;
+        auto& w = b[k].w;
+        uint64_t low = (1ULL << (i % 64)) - 1, &v = w[i / 64];
+        bool x = v >> (i % 64) & 1;
+        v = (v & low) | (v >> 1 & ~low);
+        for (int j = i / 64; j + 1 < B / 64; j++) { w[j] |= w[j + 1] << 63; w[j + 1] >>= 1; }
+        b[k].len--;
+        b[k].ones -= x;
+        if (!b[k].len && b.size() > 1) b.erase(b.begin() + k);
+        return x;
+    }
+};
+
+// Sequence of values in [0, 2^LOG) with insert, erase and k-th smallest in a range.
+struct DynamicWavelet {
+    int LOG, n = 0;
+    vector<DynamicBits> level;                    // wavelet matrix: zeros first, then ones
+    DynamicWavelet(int LOG) : LOG(LOG), level(LOG) {}
+    int zeros(int d) const { return n - level[d].rank1(n); }
+    void insert(int i, int x) {
+        for (int d = 0; d < LOG; d++) {
+            bool bit = x >> (LOG - 1 - d) & 1;
+            int ones = level[d].rank1(i), z = zeros(d);
+            level[d].insert(i, bit);
+            i = bit ? z + ones : i - ones;
+        }
+        n++;
+    }
+    int erase(int i) {                            // returns the removed value
+        int x = 0;
+        for (int d = 0; d < LOG; d++) {
+            int ones = level[d].rank1(i), z = zeros(d);
+            bool bit = level[d].erase(i);
+            x = 2 * x + bit;
+            i = bit ? z + ones : i - ones;
+        }
+        n--;
+        return x;
+    }
+    int kth(int l, int r, int k) const {          // k-th smallest (from 0) of positions l..r
+        int x = 0;
+        r++;
+        for (int d = 0; d < LOG; d++) {
+            int a = level[d].rank1(l), b = level[d].rank1(r), z = (r - l) - (b - a);
+            if (k < z) { l -= a; r -= b; x = 2 * x; }
+            else { k -= z; l = zeros(d) + a; r = zeros(d) + b; x = 2 * x + 1; }
+        }
+        return x;
+    }
+};
+```
+
+## What to use in a contest
+
+| Operations | Recommended |
+|--|--|
+| no changes | [wavelet matrix](/ds/strings/wavelet-strings) or [persistent segment tree](/ds/persistence/persistent-segment-tree) |
+| change a value, all known in advance | [parallel binary search](/ds/range-queries/kth-statistics) with a Fenwick tree |
+| change a value, online | Fenwick tree of [dynamic segment trees](/ds/segment-tree/dynamic) |
+| insert in the middle | [sqrt decomposition](/ds/sqrt/sqrt-buckets), or the structure above |
+| only distinct values matter | [Mo's algorithm with updates](/ds/sqrt/mos-updates) |
+
+If all insertions are known in advance, first work out the *final* positions with an [implicit treap](/ds/balanced-bst/implicit-treap). Then "insert" becomes "switch on position $p$", and the order never changes again.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Range Kth Smallest", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/range_kth_smallest", difficulty: "—", concepts: [], why: "Without changes.", tier: "warmup" },
+  { name: "Serega and Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/455/D", difficulty: "2700", concepts: ["data structures"], why: "Rotate a range and count values: blocks.", tier: "standard" },
+  { name: "Intersection of Permutations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1093/E", difficulty: "2400", concepts: ["data structures"], why: "Values move: Fenwick tree of trees.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Dynamic Strings](/ds/advanced/dynamic-strings).
+
+**Further reading:** G. Navarro and Y. Nekrich, *Optimal Dynamic Sequence Representations*, 2014

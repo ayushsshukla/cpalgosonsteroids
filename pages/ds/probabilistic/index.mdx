@@ -1,0 +1,28 @@
+---
+title: "Probabilistic Structures"
+description: "Structures that flip coins. Some are simply faster and simpler, others give up exactness to save memory"
+---
+
+
+# Probabilistic Structures
+
+Random numbers help in two separate ways.
+
+**Always right, usually fast.** The answer is never wrong. Randomness only protects you from unlucky or malicious input.
+
+| Page | What you get |
+|--|--|
+| [Hash Tables](/ds/probabilistic/hash-tables) | look up a key in $O(1)$ |
+| [Skip Lists](/ds/probabilistic/skip-lists) | a sorted set without a tree |
+| [Why Random Trees Are Shallow](/ds/probabilistic/randomized-bst) | the proof behind the [treap](/ds/balanced-bst/treap) |
+
+**Always fast, sometimes slightly wrong.** The answer may contain an error, whose size and probability you can choose. In return, the structure needs very little memory.
+
+| Page | What you get |
+|--|--|
+| [Bloom Filters](/ds/probabilistic/bloom-filters) | "have I seen this?" with 10 bits per element |
+| [Count-Min Sketch](/ds/probabilistic/count-min-sketch) | "how often have I seen this?" in a few kilobytes |
+
+The second group is essential in large systems and rare in contests. Even so, the idea behind it, **hash and accept a tiny chance of error**, is used in contests all the time. See [random hashing of sets](/ds/associative/frequency-structures) and [rolling hashes](/ds/strings/rolling-hash).
+
+The probability theory you need is in [Probability](/math/probability).

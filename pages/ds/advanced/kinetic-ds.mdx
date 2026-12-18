@@ -1,0 +1,131 @@
+---
+title: "Kinetic Structures"
+description: "When all values change steadily over time, do not update them. Work out when the winner changes"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Kinetic Structures
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Segment Tree Beats", href: "/ds/segment-tree/segment-tree-beats" }, { title: "Li Chao Tree", href: "/ds/segment-tree/lichao-tree" }]} />
+
+**The problem.** Each $a_i$ is a linear function of time: $a_i(t) = k_i t + m_i$. Time moves forward. In between, you are asked for the maximum of a range.
+
+Updating all values at every moment costs $O(n)$. But the *maximum* changes hands only from time to time. If you know **when** that will happen next, there is nothing to do until then.
+
+## Certificates
+
+Think of a running race. Anna leads Ben, but Ben is faster. You can calculate when he will overtake her. Until then, "Anna leads Ben" is certain without looking again. Such a statement with an expiry date is called a **certificate**.
+
+A kinetic structure is an ordinary structure in which every comparison has an expiry date. When time reaches one of them, only the part that depends on it is repaired.
+
+## A kinetic segment tree
+
+Each node stores
+
+- the line that is the maximum of its block **now**
+- `until`: how much time may pass before *any* comparison in its subtree changes
+
+To move time forward by $\Delta$, start at the root. If `until` is larger than $\Delta$, nothing inside changes: just shift the line. Otherwise go down into both children and recompute.
+
+The same works on a **range**: "add $k_i \cdot \Delta$ to all $a_i$ with $i$ in $[l, r]$". Now each part of the array has its own clock, and this is where the structure becomes really strong.
+
+```cpp filename="kinetic_segtree.hpp"
+// Each element is a line k*t + m with its own clock. advance: let time dt >= 0 pass for a range. max over a range.
+struct KineticSegTree {
+    static constexpr ll INF = 4e18;
+    struct Node { ll k, m, until, lazy = 0; };    // m: current value of the best line; until: time before something changes
+    int n;
+    vector<Node> t;
+    KineticSegTree(const vector<ll>& k, const vector<ll>& m) : n(k.size()), t(4 * n) { build(1, 0, n - 1, k, m); }
+    void build(int v, int lo, int hi, const vector<ll>& k, const vector<ll>& m) {
+        if (lo == hi) { t[v] = {k[lo], m[lo], INF}; return; }
+        int mid = (lo + hi) / 2;
+        build(2 * v, lo, mid, k, m);
+        build(2 * v + 1, mid + 1, hi, k, m);
+        pull(v);
+    }
+    void pull(int v) {
+        Node a = t[2 * v], b = t[2 * v + 1];
+        if (a.m < b.m || (a.m == b.m && a.k < b.k)) swap(a, b);       // a is the winner
+        t[v].k = a.k;
+        t[v].m = a.m;
+        t[v].until = min(a.until, b.until);
+        if (b.k > a.k) t[v].until = min(t[v].until, (a.m - b.m) / (b.k - a.k));         // b is not yet ahead up to here
+    }
+    void pass(int v, ll dt) { t[v].m += t[v].k * dt; t[v].until -= dt; t[v].lazy += dt; }
+    void push(int v) {
+        if (!t[v].lazy) return;
+        pass(2 * v, t[v].lazy);
+        pass(2 * v + 1, t[v].lazy);
+        t[v].lazy = 0;
+    }
+    void advance(int l, int r, ll dt) { advance(1, 0, n - 1, l, r, dt); }
+    void advance(int v, int lo, int hi, int l, int r, ll dt) {
+        if (r < lo || hi < l) return;
+        if (l <= lo && hi <= r && dt <= t[v].until) { pass(v, dt); return; }
+        push(v);
+        int mid = (lo + hi) / 2;
+        advance(2 * v, lo, mid, l, r, dt);
+        advance(2 * v + 1, mid + 1, hi, l, r, dt);
+        pull(v);
+    }
+    void set(int i, ll k, ll m) { set(1, 0, n - 1, i, k, m); }        // a new line, starting now
+    void set(int v, int lo, int hi, int i, ll k, ll m) {
+        if (lo == hi) { t[v] = {k, m, INF}; return; }
+        push(v);
+        int mid = (lo + hi) / 2;
+        if (i <= mid) set(2 * v, lo, mid, i, k, m); else set(2 * v + 1, mid + 1, hi, i, k, m);
+        pull(v);
+    }
+    ll query(int l, int r) { return query(1, 0, n - 1, l, r); }
+    ll query(int v, int lo, int hi, int l, int r) {
+        if (r < lo || hi < l) return -INF;
+        if (l <= lo && hi <= r) return t[v].m;
+        push(v);
+        int mid = (lo + hi) / 2;
+        return max(query(2 * v, lo, mid, l, r), query(2 * v + 1, mid + 1, hi, l, r));
+    }
+};
+```
+
+Look at the pattern: "if a limit is not reached, change the node as a whole, otherwise go deeper". It is the same as in [Segment Tree Beats](/ds/segment-tree/segment-tree-beats).
+
+## Why it is fast
+
+If all clocks run together, the winner of a block is always the upper edge of its lines. The winner's slope only increases, so a block of size $s$ changes its winner at most $s - 1$ times. Over all levels this is $O(n \log n)$ changes. Each is found by walking down $O(\log n)$ levels. So the total is $O(n \log^2 n)$, and usually much less.
+
+With separate ranges, the proven bound is $O((n + q) \log^2 n)$ or $O((n+q)\log^3 n)$, depending on the operations. In practice it is close to one logarithm less.
+
+## Where it helps
+
+- **Range add on a product.** Maximise $a_i \cdot b_i$, with "add $x \ge 0$ to all $b_i$ in a range" and $a_i \gt 0$: the value is a line with slope $a_i$, and $x$ is the time that passes.
+- **Maximum prefix sum or best block with range add.** The sum of a block with $len$ elements grows by $len \cdot x$. So candidates are lines with their *length* as the slope.
+- **DP in which all candidates grow at different speeds.**
+
+## The classical theory
+
+Basch, Guibas and Hershberger introduced kinetic structures in 1997 for moving points: closest pair, convex hull, and so on. All certificates are stored in a [priority queue](/ds/heap/binary-heap) by expiry date. A good kinetic structure has few certificates per object and few certificate failures for each real change of the answer.
+
+## If time does not only move forward
+
+When queries come in any order of time, use a [Li Chao tree](/ds/segment-tree/lichao-tree) or a [line container](/ds/geometry-structures/convex-hull-trick-ds). The kinetic tree depends on $\Delta \ge 0$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "The Third Grace", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1830/F", difficulty: "3200", concepts: ["data structures", "dp"], why: "Coverings of points, with lines that grow.", tier: "standard" },
+  { name: "Bear and Bowling", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/573/E", difficulty: "3200", concepts: ["data structures", "greedy"], why: "A DP with range additions of linear functions.", tier: "standard" },
+  { name: "The Awesomest Vertex", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1178/G", difficulty: "3000", concepts: ["data structures", "dfs and similar"], why: "Two products, and subtree additions.", tier: "advanced" },
+  { name: "Banners", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/436/F", difficulty: "3000", concepts: ["brute force", "data structures"], why: "Two kinds of users and a growing price.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have reached the end of the data structures part. Next, read about [optimization of DP](/math/optimization), where lines come up again.
+
+**Further reading:** J. Basch, L. Guibas, J. Hershberger, *Data Structures for Mobile Data*, 1999 · [OI Wiki: KTT](https://oi-wiki.org/ds/seg-beats/)

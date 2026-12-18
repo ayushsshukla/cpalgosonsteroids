@@ -1,0 +1,107 @@
+---
+title: "Bloom Filters"
+description: "Remember a billion visited web pages in about a gigabyte, at the price of an occasional false yes"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bloom Filters
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Hash Tables", href: "/ds/probabilistic/hash-tables" }]} />
+
+A web crawler wants to know: "Have I visited this address before?" There are billions of addresses, each dozens of characters long. Storing them all needs far too much memory.
+
+Suppose we allow rare mistakes, but of **one kind only**: sometimes it says "yes" although the answer is "no". A "no" is always right. The crawler then skips a new page once in a while, which is harmless.
+
+## How it works
+
+Take an array of $m$ bits, all zero, and $k$ hash functions.
+
+- **Add $x$:** compute $k$ positions from $x$ and set these bits to 1.
+- **Ask for $x$:** look at the same $k$ positions. If any bit is 0, then $x$ was **certainly never added**. If all are 1, then $x$ was **probably** added.
+
+A false yes occurs if all $k$ bits were set by *other* elements.
+
+```cpp filename="bloom_filter.hpp"
+// contains() never misses an added element; it errs on others with a small probability.
+struct BloomFilter {
+    uint64_t m;
+    int k;
+    vector<uint64_t> bits;
+    BloomFilter(uint64_t expected, double error)                      // sizes from the formulas below
+        : m(max(64.0, ceil(-(double)expected * log(error) / (log(2) * log(2))))), k(max(1L, lround(-log2(error)))), bits(m / 64 + 1) {}
+    static uint64_t mix(uint64_t x) {
+        x += 0x9E3779B97F4A7C15ULL;
+        x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ x >> 27) * 0x94D049BB133111EBULL;
+        return x ^ x >> 31;
+    }
+    template <class F> void each(uint64_t key, F f) const {           // k positions from two hashes
+        uint64_t a = mix(key), b = mix(key ^ 0x5555555555555555ULL) | 1;
+        for (int i = 0; i < k; i++) f((a + i * b) % m);
+    }
+    void add(uint64_t key) { each(key, [&](uint64_t p) { bits[p / 64] |= 1ULL << (p % 64); }); }
+    bool contains(uint64_t key) const {
+        bool all = true;
+        each(key, [&](uint64_t p) { all &= bits[p / 64] >> (p % 64) & 1; });
+        return all;
+    }
+};
+```
+
+## How large must it be?
+
+After $n$ elements, $kn$ bits were set at random. A given bit is still 0 with probability
+
+$$\left(1 - \frac1m\right)^{kn} \approx e^{-kn/m}$$
+
+So the chance of a false yes is about $\left(1 - e^{-kn/m}\right)^k$.
+
+With more hash functions there are more bits to check, but the array also fills faster. The best choice is $k = \tfrac{m}{n} \ln 2$. Then exactly half of the bits are set, and the error is $2^{-k}$.
+
+| Bits per element | Hash functions | False yes |
+|--|--|--|
+| 5 | 3 | 9 % |
+| 10 | 7 | 0.8 % |
+| 14 | 10 | 0.1 % |
+| 20 | 14 | 0.007 % |
+
+This does not depend on how large the elements are. Ten bits per element suffice for web addresses, pictures or films.
+
+## What it cannot do
+
+- **Delete.** Clearing a bit could remove other elements too. A *counting* Bloom filter uses small counters in place of bits, which takes about four times the memory.
+- **List its elements.**
+- **Grow.** If more elements arrive than planned, the error rises. Start a second filter and ask both.
+
+## Where it is used
+
+Databases keep a filter for each file on disk. If the filter says "not in here", an expensive disk access is saved. If it wrongly says yes, one access is wasted, and the result is still correct. This is the typical pattern: **a cheap filter in front of an expensive check.**
+
+## In contests
+
+A filter itself is hardly ever needed, as $n$ is at most a few million. But the idea of hashing and accepting a tiny error is. When you store 64-bit [hashes](/ds/strings/rolling-hash) of strings in place of the strings, you have built a Bloom filter with $k = 1$ and $m = 2^{64}$.
+
+<Callout type="warning" title="The birthday effect">
+If you compare hashes *with each other*, $n$ elements form $n^2/2$ pairs. With 32-bit hashes and $10^5$ elements, a collision is more likely than not. Use 61 or 64 bits.
+</Callout>
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Use the class with an error of 10\u207b\u2079 and count new elements.", tier: "standard" },
+  { name: "Distinct Substrings", platform: "CSES", link: "https://cses.fi/problemset/task/2105", difficulty: "—", concepts: [], why: "Hashes as fingerprints.", tier: "standard" },
+  { name: "Three Occurrences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1418/G", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Random fingerprints of sets.", tier: "standard" },
+  { name: "The Untended Antiquity", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/869/E", difficulty: "2400", concepts: ["data structures", "hashing"], why: "Random values that cancel out.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Count-Min Sketch](/ds/probabilistic/count-min-sketch) counts.
+
+**Further reading:** B. Bloom, *Space/Time Trade-offs in Hash Coding with Allowable Errors*, 1970

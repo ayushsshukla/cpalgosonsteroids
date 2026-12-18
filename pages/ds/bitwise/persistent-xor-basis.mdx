@@ -1,0 +1,96 @@
+---
+title: "XOR Basis on Ranges"
+description: "The largest XOR of a subset of a[l..r] in O(log V), by always keeping the most recent elements in the basis"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# XOR Basis on Ranges
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "XOR Basis", href: "/math/linear-algebra/xor-basis" }]} />
+
+**The problem.** Given an array and many queries $(l, r)$: choose some of the elements $a_l, \dots, a_r$ so that their XOR is as large as possible.
+
+For the entire array, build an [XOR basis](/math/linear-algebra/xor-basis): at most one number for each highest bit. Insert every element, then take the greedy maximum.
+
+A [segment tree](/ds/segment-tree/merge-sort-tree) with a basis in every node solves the range version in $O(\log n \log^2 V)$ per query. That is slow. There is a much nicer way.
+
+## Prefer the newest
+
+Go through $r$ from left to right, and keep a basis of $a_0, \dots, a_r$. In a basis, the vector for a given highest bit is not unique. We have a choice, and will use it: **always keep the elements with the latest positions**.
+
+For each basis vector, store its position: the *smallest* index among the elements it was made of. To insert $a_r$ with position $r$, go down from the highest bit:
+
+1. If the slot for this bit is empty, put the vector there and stop.
+2. If the slot is taken by a vector with an **older** position, swap the two. The newer one stays, and we continue with the older one.
+3. XOR the vector in the slot into ours and continue with the next bit.
+
+For a query $(l, r)$, look at the basis after step $r$ and use only vectors whose position is at least $l$.
+
+<Callout type="proof" title="Why this gives the whole range">
+At every bit, the slot holds the vector with the latest possible position among those with this highest bit. So if any XOR of elements from $a_l, \dots, a_r$ has its highest bit at $b$, then slot $b$ holds a vector made only from positions $\ge l$. The vectors with positions $\ge l$ therefore have all highest bits that occur in the range. That makes them a basis for it.
+</Callout>
+
+```cpp filename="range_xor_basis.hpp"
+// Largest subset XOR within a[l..r], online. Build O(n B), query O(B), memory O(n B).
+struct RangeXorBasis {
+    static constexpr int B = 30;                  // values below 2^30
+    struct Basis { array<int, B> v{}, pos{}; };
+    vector<Basis> at;                             // at[r]: basis after inserting a[0..r]
+    RangeXorBasis(const vector<int>& a) {
+        Basis cur;
+        for (int i = 0; i < (int)a.size(); i++) {
+            int x = a[i], p = i;
+            for (int b = B - 1; b >= 0 && x; b--) {
+                if (!(x >> b & 1)) continue;
+                if (!cur.v[b]) { cur.v[b] = x; cur.pos[b] = p; break; }
+                if (cur.pos[b] < p) { swap(cur.v[b], x); swap(cur.pos[b], p); }         // the newer one stays
+                x ^= cur.v[b];
+            }
+            at.push_back(cur);
+        }
+    }
+    int max_xor(int l, int r) const {
+        int res = 0;
+        for (int b = B - 1; b >= 0; b--)
+            if (at[r].v[b] && at[r].pos[b] >= l) res = max(res, res ^ at[r].v[b]);
+        return res;
+    }
+};
+```
+
+If the queries are known in advance, sort them by $r$ and keep only one basis.
+
+## The same trick on a tree
+
+For a path from $u$ to $v$, build the basis of each node from that of its parent, with **depth** as the position. Then the basis of $u$, restricted to depths at least that of the LCA, describes the upper part of the path. Do the same for $v$, and merge the two in $O(\log^2 V)$.
+
+## Where else it works
+
+"Keep the newest" solves many range problems in which a small set of *representatives* is enough. [Offline connectivity on edge ranges](/ds/dynamic-connectivity/link-cut-dc) is the same idea: there the representatives are the edges of a spanning forest.
+
+## Common mistakes
+
+1. **Comparing positions after the XOR.** Swap first, then XOR.
+2. **Using all vectors in a query.** Vectors with a position before $l$ must be skipped.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Maximum Xor Subarray", platform: "CSES", link: "https://cses.fi/problemset/task/1655", difficulty: "—", concepts: [], why: "Subarrays, not subsets: a binary trie. Know the difference.", tier: "warmup" },
+  { name: "Ivan and Burgers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1100/F", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Exactly this page.", tier: "standard" },
+  { name: "Mahmoud and Ehab and yet another xor task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/959/F", difficulty: "2400", concepts: ["bitmasks", "dp"], why: "Count subsets of a prefix, offline.", tier: "standard" },
+  { name: "Square Subsets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/895/C", difficulty: "2000", concepts: ["bitmasks", "combinatorics"], why: "Squares turn into XOR vectors.", tier: "standard" },
+  { name: "Trees and XOR Queries Again", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1902/F", difficulty: "2400", concepts: ["data structures", "dfs and similar"], why: "Paths in a tree.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bitset Optimizations](/ds/bitwise/bitset-optimizations).
+
+**Further reading:** [OI Wiki: Linear basis](https://oi-wiki.org/math/linear-algebra/basis/)

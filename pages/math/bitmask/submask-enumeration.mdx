@@ -1,0 +1,108 @@
+---
+title: "Submask Enumeration"
+description: "Visit every subset of a set with a one-line loop, and see why doing so for all sets costs only 3^n"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Submask Enumeration
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Bit Operations & Tricks", href: "/math/bitmask/bit-operations" }]} />
+
+**The problem.** Given a set $m$ as a bitmask, go through all of its subsets.
+
+Testing all numbers up to $m$ would be wasteful. If $m = 1000001_2$, there are only 4 subsets but 65 candidates.
+
+## The loop
+
+```cpp filename="submasks.hpp"
+// Calls f(s) for each non-empty subset s of m, from largest to smallest, and then for the empty set.
+template <class F>
+void each_submask(int m, F f) {
+    for (int s = m; s; s = (s - 1) & m) f(s);
+    f(0);
+}
+```
+
+**Why it works.** Read only the bits of $s$ at the places where $m$ has a 1, and ignore the others. They form a smaller binary number. Subtracting 1 from $s$, then removing everything outside $m$, decreases exactly this small number by one. So it counts down through all possibilities.
+
+With $m = 1011$: 1011, 1010, 1001, 1000, 0011, 0010, 0001, then 0000.
+
+## All subsets of all sets
+
+$$\sum_{m} 2^{|m|} = 3^n$$
+
+Each element has three possibilities: not in $m$, in $m$ but not in $s$, or in both. So two nested loops take $3^n$ steps. For $n = 16$ these are 43 million, and for $n = 18$ about 390 million.
+
+## Typical use: split a set into groups
+
+**Example.** $n$ people ride a lift with capacity $W$. What is the smallest number of rides?
+
+Let $dp[m]$ be the answer for the set $m$. Choose who is on the last ride:
+
+$$dp[m] = 1 + \min_{s \subseteq m,\; w(s) \le W} dp[m \setminus s]$$
+
+```cpp filename="partition_groups.hpp"
+// Split the set {0..n-1} into groups with cost[s] for each group s; smallest total cost. O(3^n).
+ll best_partition(int n, const vector<ll>& cost) {
+    vector<ll> dp(1 << n, LLONG_MAX / 2);
+    dp[0] = 0;
+    for (int m = 1; m < 1 << n; m++) {
+        int low = m & -m;                         // the group that contains the lowest element
+        int rest = m ^ low;
+        for (int s = rest;; s = (s - 1) & rest) {
+            dp[m] = min(dp[m], cost[s | low] + dp[m ^ (s | low)]);
+            if (!s) break;
+        }
+    }
+    return dp[(1 << n) - 1];
+}
+```
+
+The trick with the lowest element is worth remembering. The groups have no order, so we may decide that the group we pick is the one that contains the lowest remaining element. This avoids looking at the same partition several times.
+
+## Supersets
+
+To go through all sets that *contain* $m$:
+
+```cpp
+for (int s = m; s < (1 << n); s = (s + 1) | m) f(s);
+```
+
+## Can it be faster?
+
+| You need for each $m$ | Method | Total |
+|--|--|--|
+| a **sum** over subsets | [SOS DP](/math/bitmask/sos-dp) | $O(n 2^n)$ |
+| minimum or maximum over subsets | SOS DP | $O(n 2^n)$ |
+| sum over pairs $s$ and $m \setminus s$ | [subset convolution](/math/polynomials/subset-convolution) | $O(n^2 2^n)$ |
+| minimum over pairs $s$ and $m \setminus s$ | this page | $O(3^n)$ |
+
+Also check whether you can add **one element at a time**. In the lift example, $dp[m]$ = (number of rides, weight of the last ride) and adding single people gives $O(n 2^n)$.
+
+## Common mistakes
+
+1. **An endless loop.** At $s = 0$, the next value is $(0 - 1) \mathbin{\&} m = m$, and it starts again. Stop at zero.
+2. **Forgetting the empty set,** or including it when it is not allowed.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Apple Division", platform: "CSES", link: "https://cses.fi/problemset/task/1623", difficulty: "—", concepts: [], why: "All subsets of one set.", tier: "warmup" },
+  { name: "Elevator Rides", platform: "CSES", link: "https://cses.fi/problemset/task/1653", difficulty: "—", concepts: [], why: "Also solve it in O(n\u00b72\u207f).", tier: "standard" },
+  { name: "Kefa and Dishes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/580/D", difficulty: "1800", concepts: ["bitmasks", "dp"], why: "One element at a time.", tier: "standard" },
+  { name: "Playlist for Polycarp (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1185/G1", difficulty: "2100", concepts: ["bitmasks", "combinatorics"], why: "A DP over sets.", tier: "standard" },
+  { name: "Elongated Matrix", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1102/F", difficulty: "2000", concepts: ["binary search", "bitmasks"], why: "Build an order over sets.", tier: "standard" },
+  { name: "Team Building", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1316/E", difficulty: "2300", concepts: ["bitmasks", "dp"], why: "Sets combined with sorting.", tier: "advanced" },
+  { name: "Professional layer", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1103/D", difficulty: "3100", concepts: ["bitmasks", "dp"], why: "Keep only the useful transitions.", tier: "advanced" }
+]} />
+## Where to go next
+
+[SOS DP](/math/bitmask/sos-dp).
+
+**Further reading:** [cp-algorithms: Submask Enumeration](https://cp-algorithms.com/algebra/all-submasks.html)

@@ -1,9 +1,8 @@
 {
   "index": "Overview",
-  "skip-lists": "Skip Lists",
-  "randomized-bst": "Randomized BST",
   "hash-tables": "Hash Tables",
+  "skip-lists": "Skip Lists",
+  "randomized-bst": "Why Random Trees Are Shallow",
   "bloom-filters": "Bloom Filters",
-  "count-min-sketch": "Count-Min Sketch",
-  "treap-probabilistic": "Treap (Probabilistic Analysis)"
+  "count-min-sketch": "Count-Min Sketch"
 }

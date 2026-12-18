@@ -1,0 +1,114 @@
+---
+title: "Fusion Trees & 64-ary Trees"
+description: "Compare one number with many at once. The theory behind fusion trees, and the practical tree that replaces std::set<int>"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Fusion Trees & 64-ary Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Bit Operations & Tricks", href: "/math/bitmask/bit-operations" }]} />
+
+A binary search tree makes one comparison per level. If one step could pick among 64 children, the tree would have six times fewer levels. This page shows two ways to do that. The second is short, and extremely fast.
+
+## Many comparisons in one subtraction
+
+Suppose we want to compare $x$ with several small numbers $a_1, \dots, a_k$ of 7 bits each. Pack them into one 64-bit word, 8 bits apart, with a 1 in front of each:
+
+$$A = \;1\,a_1 \;\; 1\,a_2 \;\; \dots \;\; 1\,a_k \qquad\qquad X = \;0\,x \;\; 0\,x \;\; \dots \;\; 0\,x$$
+
+Compute $A - X$. In each field, the leading 1 survives exactly if $a_i \ge x$. Otherwise it is needed for borrowing. It also protects the neighbouring field. So after masking, the number of remaining ones is the number of $a_i \ge x$. This is **one subtraction** for all comparisons.
+
+```cpp filename="parallel_compare.hpp"
+// How many of up to 8 packed 7-bit numbers are < x, without a loop over them.
+struct PackedKeys {
+    static constexpr uint64_t ONES = 0x0101010101010101ULL, TOPS = ONES << 7;
+    uint64_t a = 0;
+    int k = 0;
+    void push(int v) { a |= uint64_t(v) << (8 * k++); }               // 0 <= v < 128
+    int count_less(int x) const {
+        uint64_t used = k == 8 ? ~0ULL : (1ULL << (8 * k)) - 1;
+        uint64_t ge = ((a | TOPS) - ONES * x) & TOPS & used;          // ones where a_i >= x
+        return k - popcount(ge);
+    }
+};
+```
+
+## The fusion tree
+
+Real keys have 64 bits, so not many of them fit into a word. The observation of Fredman and Willard (1990): to tell $k$ keys apart, you only need the bits at which they *branch* in a binary trie. That is at most $k - 1$ positions. Compress every key to just these bits (a *sketch*). Then $k \approx w^{1/5}$ sketches fit into a single word and can be compared as above.
+
+A sketch search may lead to the wrong place, because $x$ may differ from the keys at a bit that was left out. One further comparison with the key found, plus a second search, repairs this.
+
+The result is a search tree with $w^{1/5}$ children per node, and a search time of $O(\log n / \log w)$. This showed that the $\log n$ barrier for searching is not a law of nature. In practice the constants are too large.
+
+## The 64-ary tree
+
+For integers from 0 to $U - 1$ with $U$ up to some $10^7$, there is a much simpler way to have 64 children. Take a [bitset](/ds/bitwise/bitset-optimizations). Above it, put a second bitset, where bit $i$ says "word $i$ below is not empty". Put a third above that, until a single word remains. With 4 levels you cover $64^4 \approx 16.7$ million values.
+
+To find the next element after $x$: look at the rest of its word. If something is there, take it with one instruction. Otherwise go one level up and look for the next non-empty word. Then go down, always taking the lowest bit.
+
+```cpp filename="tree64.hpp"
+// Set of integers in [0, n): insert, erase, next, prev in O(log_64 n). Often about 10 times faster than std::set.
+struct Tree64 {
+    int n;
+    vector<vector<uint64_t>> a;                   // a[0]: the set itself, a[h+1]: which words of a[h] are not empty
+    Tree64(int n) : n(n) {
+        do { n = (n + 63) / 64; a.emplace_back(n); } while (n > 1);
+    }
+    bool contains(int x) const { return a[0][x / 64] >> (x % 64) & 1; }
+    void insert(int x) { for (auto& v : a) { v[x / 64] |= 1ULL << (x % 64); x /= 64; } }
+    void erase(int x) {
+        for (auto& v : a) {
+            v[x / 64] &= ~(1ULL << (x % 64));
+            if (v[x / 64]) return;                // the word is still in use
+            x /= 64;
+        }
+    }
+    int next(int x) const {                       // smallest element >= x, or n
+        for (int h = 0; h < (int)a.size() && x / 64 < (int)a[h].size(); h++) {
+            uint64_t d = a[h][x / 64] >> (x % 64);
+            if (d) {
+                x += countr_zero(d);
+                while (h--) x = x * 64 + countr_zero(a[h][x]);
+                return x;
+            }
+            x = x / 64 + 1;
+        }
+        return n;
+    }
+    int prev(int x) const {                       // largest element <= x, or -1
+        for (int h = 0; h < (int)a.size() && x >= 0; h++) {
+            uint64_t d = a[h][x / 64] << (63 - x % 64);
+            if (d) {
+                x -= countl_zero(d);
+                while (h--) x = x * 64 + 63 - countl_zero(a[h][x]);
+                return x;
+            }
+            x = x / 64 - 1;
+        }
+        return -1;
+    }
+};
+```
+
+**When to use it.** Whenever you keep a `set<int>` of *positions* or compressed values and time is short. It can replace `set` in [Chtholly-style interval maps](/ds/geometry-structures/interval-tree), and it can serve as a priority queue with small integer keys.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Submit the last program.", tier: "standard" },
+  { name: "Traffic Lights", platform: "CSES", link: "https://cses.fi/problemset/task/1163", difficulty: "—", concepts: [], why: "Positions in a set.", tier: "standard" },
+  { name: "Room Allocation", platform: "CSES", link: "https://cses.fi/problemset/task/1164", difficulty: "—", concepts: [], why: "The smallest free room.", tier: "standard" },
+  { name: "Carrots for Rabbits", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1428/E", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Choose the best item again and again.", tier: "standard" }
+]} />
+## Where to go next
+
+[Succinct Structures](/ds/advanced/succinct-trees) use the same word tricks to save memory.
+
+**Further reading:** M. Fredman and D. Willard, *Surpassing the Information Theoretic Bound with Fusion Trees*, 1993 · [MIT 6.851 Advanced Data Structures](https://courses.csail.mit.edu/6.851/)

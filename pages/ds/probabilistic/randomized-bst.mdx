@@ -1,0 +1,120 @@
+---
+title: "Why Random Trees Are Shallow"
+description: "The short proof that treaps and quicksort take O(n log n), and how to balance a tree without storing priorities"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Why Random Trees Are Shallow
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Treap", href: "/ds/balanced-bst/treap" }, { title: "Expected Value", href: "/math/probability/expected-value" }]} />
+
+The [treap](/ds/balanced-bst/treap) page claims that the expected depth of a node is $O(\log n)$. Here is the proof. It is short, and the same argument explains quicksort.
+
+## The depth of a node
+
+Number the values in sorted order from 1 to $n$. The depth of node $i$ is the number of its ancestors. So ask for each other node $j$: what is the probability that $j$ is an ancestor of $i$?
+
+<Callout type="tip" title="Key fact">
+Node $j$ is an ancestor of $i$ exactly when $j$ has the highest priority among **all nodes between $i$ and $j$**, both included.
+</Callout>
+
+Why? Take the node $m$ with the highest priority in this stretch. It is the first of them to become a root. If $m = j$, then $i$ lies in its subtree. If $m$ is some other node strictly in between, it separates $i$ and $j$ into different subtrees. And if $m = i$, then $i$ is above $j$.
+
+There are $|i - j| + 1$ nodes in the stretch, and each is equally likely to have the highest priority. So the probability is $\tfrac{1}{|i-j|+1}$.
+
+By [linearity of expectation](/math/probability/expected-value):
+
+$$E[\text{depth of } i] = \sum_{j \ne i} \frac{1}{|i-j|+1} \;\le\; 2 \left( \frac12 + \frac13 + \dots + \frac1n \right) \;\lt\; 2 \ln n$$
+
+For $n = 10^6$ this is below 28. Compare that with 20 for a perfectly balanced tree.
+
+## The same proof for quicksort
+
+Quicksort with random pivots builds the same tree: the first pivot is the root. Two elements are compared exactly when one is an ancestor of the other. So the expected number of comparisons is the sum of all depths, which is below $2 n \ln n$.
+
+## Is the whole tree shallow, or only the average node?
+
+The *maximum* depth is also $O(\log n)$ with overwhelming probability. It is extremely unlikely for a treap with a million nodes to be deeper than 70. A single operation cannot go seriously wrong.
+
+## Trees without priorities
+
+A priority has to be stored, and copies of a node share it. Is it needed at all?
+
+In a random tree with $n$ nodes, **each node is the root with probability $1/n$**. This can be used directly. When joining trees $A$ and $B$, the root should come from $A$ with probability $\tfrac{|A|}{|A| + |B|}$. Sizes are stored anyway.
+
+Insertion: with probability $\tfrac{1}{n+1}$ the new node must be the root. If so, split the tree at its value. Otherwise go on into the proper subtree.
+
+```cpp filename="randomized_bst.hpp"
+// Multiset whose shape is always that of a random insertion order. Only sizes are stored.
+struct RandomizedBST {
+    struct Node { int val, l = 0, r = 0, size = 1; };
+    vector<Node> t{Node{0, 0, 0, 0}};
+    int root = 0;
+    mt19937 rng{2718};
+
+    int pull(int v) { t[v].size = 1 + t[t[v].l].size + t[t[v].r].size; return v; }
+    void split(int v, int x, int& a, int& b) {    // a: values < x, b: values >= x
+        if (!v) { a = b = 0; return; }
+        int rest;
+        if (t[v].val < x) { split(t[v].r, x, rest, b); t[v].r = rest; a = pull(v); }
+        else { split(t[v].l, x, a, rest); t[v].l = rest; b = pull(v); }
+    }
+    int insert(int v, int node) {
+        if (rng() % (t[v].size + 1) == 0) {       // the new node becomes the root of this subtree
+            int a, b;
+            split(v, t[node].val, a, b);
+            t[node].l = a;
+            t[node].r = b;
+            return pull(node);
+        }
+        if (t[node].val <= t[v].val) { int c = insert(t[v].l, node); t[v].l = c; }
+        else { int c = insert(t[v].r, node); t[v].r = c; }
+        return pull(v);
+    }
+    int join(int a, int b) {
+        if (!a || !b) return a + b;
+        if ((int)(rng() % (t[a].size + t[b].size)) < t[a].size) { int c = join(t[a].r, b); t[a].r = c; return pull(a); }
+        int c = join(a, t[b].l);
+        t[b].l = c;
+        return pull(b);
+    }
+    int erase(int v, int x) {
+        if (!v) return 0;
+        if (t[v].val == x) return join(t[v].l, t[v].r);
+        if (x < t[v].val) { int c = erase(t[v].l, x); t[v].l = c; }
+        else { int c = erase(t[v].r, x); t[v].r = c; }
+        return pull(v);
+    }
+    void insert(int x) { t.push_back({x}); root = insert(root, t.size() - 1); }
+    void erase(int x) { root = erase(root, x); }
+    int kth(int k) const {                        // 0-indexed
+        for (int v = root;;) {
+            int left = t[t[v].l].size;
+            if (k == left) return t[v].val;
+            if (k < left) v = t[v].l; else { k -= left + 1; v = t[v].r; }
+        }
+    }
+};
+```
+
+This is a *randomized binary search tree* (Martínez and Roura). The method is essential for [persistent treaps](/ds/persistence/persistent-treap).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "Count the depth of your tree and compare it with 2 ln n.", tier: "warmup" },
+  { name: "New Year and Arbitrary Arrangement", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/908/D", difficulty: "2200", concepts: ["dp", "math"], why: "Practise expected values with a recursion.", tier: "standard" },
+  { name: "Expected Square Beauty", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1187/F", difficulty: "2500", concepts: ["dp", "math"], why: "Linearity of expectation, squared.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bloom Filters](/ds/probabilistic/bloom-filters): now we allow mistakes.
+
+**Further reading:** R. Seidel and C. Aragon, *Randomized Search Trees*, 1996 · C. Martínez and S. Roura, *Randomized Binary Search Trees*, 1998

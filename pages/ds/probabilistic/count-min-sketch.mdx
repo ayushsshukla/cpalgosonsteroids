@@ -1,0 +1,120 @@
+---
+title: "Count-Min Sketch"
+description: "Estimate how often each item occurs in an endless stream, with a fixed and tiny amount of memory"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Count-Min Sketch
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Bloom Filters", href: "/ds/probabilistic/bloom-filters" }]} />
+
+Billions of search terms go by. You would like to know how often each was searched. A map would need an entry for each different term, and memory runs out.
+
+## Counters that are shared
+
+Take one row of $w$ counters and one hash function. For each item $x$, increase the counter at `hash(x)`. Several items share a counter, so it may be **too large**, but it is never too small.
+
+Use $d$ rows, each with its own hash function. In each row, $x$ shares its counter with *different* items. All of the $d$ counters are at least the true count. So the **smallest** of them is the best estimate.
+
+```cpp filename="count_min.hpp"
+// Counts that are never too low. Too high by more than 2N/w with probability at most 2^-d (N: sum of all counts).
+struct CountMin {
+    int d, w;
+    vector<vector<ll>> row;
+    vector<uint64_t> mul, add_;
+    CountMin(int d, int log_w, uint64_t seed = 1234567) : d(d), w(1 << log_w), row(d, vector<ll>(w)), mul(d), add_(d) {
+        mt19937_64 rng(seed);
+        for (int i = 0; i < d; i++) { mul[i] = rng() | 1; add_[i] = rng(); }
+    }
+    int slot(int i, uint64_t x) const {
+        x = (x ^ x >> 32) * 0x9E3779B97F4A7C15ULL;
+        return (mul[i] * (x ^ x >> 29) + add_[i]) >> (64 - __builtin_ctz(w));
+    }
+    void add(uint64_t x, ll c = 1) { for (int i = 0; i < d; i++) row[i][slot(i, x)] += c; }
+    ll estimate(uint64_t x) const {
+        ll res = LLONG_MAX;
+        for (int i = 0; i < d; i++) res = min(res, row[i][slot(i, x)]);
+        return res;
+    }
+};
+```
+
+## How good is it?
+
+Let $N$ be the sum of all counts. In one row, the other items are spread over $w$ counters. So the expected excess in the counter of $x$ is at most $N / w$.
+
+By Markov's inequality, the excess is larger than $2N/w$ with probability at most $\tfrac12$. The estimate is bad only if this happens in *every* row: probability at most $2^{-d}$.
+
+**Example.** $w = 2^{16}$, $d = 10$: about 5 MB with 8-byte counters. For a billion items, the error is at most about 30000 with probability 99.9 %. For an item that occurs ten million times this is excellent. For one that occurs ten times, it is useless.
+
+<Callout type="info" title="Good for frequent items only">
+The error depends on the total $N$, not on the count of the item itself. So use it to find the **heavy** items.
+</Callout>
+
+## Finding the most frequent items
+
+Keep a small heap with the current top 100. For each arriving item, update the sketch, read the estimate, and put the item into the heap if it is large enough.
+
+If you look for items that make up more than $1/k$ of the stream, the [Misra–Gries method](/ds/associative/frequency-structures) with $k - 1$ counters does it without any randomness.
+
+## Counting different items
+
+A related question: how many **different** items were there? The trick is to look at the hashes as random numbers between 0 and 1. If there were $n$ different items, the smallest hash should be near $\tfrac{1}{n+1}$. Repeated items have the same hash, so they change nothing.
+
+Better: keep the $k$ smallest different hash values. If the $k$-th smallest is $v$, estimate $\tfrac{k-1}{v}$. The relative error is about $1/\sqrt{k}$.
+
+```cpp filename="distinct_estimate.hpp"
+// Approximate number of different items, keeping only the k smallest hashes.
+struct DistinctEstimate {
+    size_t k;
+    set<uint64_t> smallest;
+    DistinctEstimate(size_t k) : k(k) {}
+    static uint64_t hash(uint64_t x) {
+        x += 0x9E3779B97F4A7C15ULL;
+        x = (x ^ x >> 30) * 0xBF58476D1CE4E5B9ULL;
+        x = (x ^ x >> 27) * 0x94D049BB133111EBULL;
+        return x ^ x >> 31;
+    }
+    void add(uint64_t x) {
+        smallest.insert(hash(x));
+        if (smallest.size() > k) smallest.erase(prev(smallest.end()));
+    }
+    double estimate() const {
+        if (smallest.size() < k) return smallest.size();              // few items: exact
+        return (k - 1) / (*smallest.rbegin() / 18446744073709551616.0);
+    }
+};
+```
+
+**HyperLogLog**, which many databases use, refines this idea and needs just about 1.5 KB for an error of 2 %.
+
+This trick does appear in contests. To estimate *for every node* how many nodes it can reach, give each node a random number, and pass the minimum along the edges. Repeat it some dozens of times. That takes $O(k (n + m))$, whereas exact counting needs $O(nm / 64)$.
+
+## Summary
+
+| Question | Structure | Kind of error |
+|--|--|--|
+| have I seen $x$? | [Bloom filter](/ds/probabilistic/bloom-filters) | false yes |
+| how often? | count-min sketch | too high |
+| how many different? | smallest hashes, HyperLogLog | a few percent, both ways |
+| which are very frequent? | Misra–Gries | none with a second pass |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Values Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1734", difficulty: "—", concepts: [], why: "Solve it exactly. Then think about what an estimate would cost.", tier: "standard" },
+  { name: "Reachable Nodes", platform: "CSES", link: "https://cses.fi/problemset/task/2138", difficulty: "—", concepts: [], why: "Estimate with minimum hashes and compare with the exact bitset solution.", tier: "standard" },
+  { name: "Cut and Stick", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1514/D", difficulty: "2000", concepts: ["binary search", "data structures"], why: "Frequent elements of a range.", tier: "standard" }
+]} />
+## Where to go next
+
+Return to the [overview](/ds/probabilistic), or look at the [advanced structures](/ds/advanced).
+
+**Further reading:** G. Cormode and S. Muthukrishnan, *An Improved Data Stream Summary: The Count-Min Sketch and its Applications*, 2005 · P. Flajolet and others, *HyperLogLog*, 2007

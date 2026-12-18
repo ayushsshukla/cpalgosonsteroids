@@ -1,0 +1,118 @@
+---
+title: "Hash Tables"
+description: "How a lookup in O(1) works, what happens when two keys collide, and a small table faster than unordered_map"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Hash Tables
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Maps & Hash Maps", href: "/ds/associative/maps" }]} />
+
+If all keys were small numbers, you would use an array: `count[key]++`. That is as fast as it gets. But keys may be huge numbers, or strings.
+
+A hash table squeezes them into an array anyway. A **hash function** turns a key into an index: `slot = hash(key) % size`.
+
+## Collisions are certain
+
+Two keys may get the same slot. And this happens much sooner than you might expect. With 365 slots, 23 keys are enough for a 50 % chance (the [birthday paradox](/math/probability/hashing-probability)). So the question is not how to avoid collisions, but how to deal with them.
+
+**Chaining.** Each slot holds a list of all its keys. That is how `unordered_map` works. With $n$ keys in $m$ slots, the average list has $n/m$ entries.
+
+**Open addressing.** If the slot is taken, try the next one, and then the next, until you find the key or an empty slot. Everything lies in one array, side by side in memory, which suits the [cache](/ds/foundations/cache). This is usually several times faster.
+
+## How full may it be?
+
+Let $\alpha$ be the fraction of used slots. With open addressing and steps of one, an unsuccessful search looks at about $\tfrac12 \left(1 + \tfrac{1}{(1-\alpha)^2}\right)$ slots:
+
+| Fraction used | Slots looked at |
+|--|--|
+| 50 % | 2.5 |
+| 75 % | 8.5 |
+| 90 % | 50 |
+
+So keep the table at most half full. When it gets fuller, double the size and insert everything again. As with a [vector](/ds/basic/arrays), this costs $O(1)$ amortized.
+
+```cpp filename="hash_table.hpp"
+// Open addressing, 64-bit keys. Expected O(1). The key -1 must not be used.
+template <class V>
+struct HashTable {
+    static constexpr ll EMPTY = -1;
+    vector<ll> keys;
+    vector<V> vals;
+    size_t used = 0;
+    uint64_t seed = chrono::steady_clock::now().time_since_epoch().count() | 1;
+    HashTable() : keys(16, EMPTY), vals(16) {}
+
+    size_t slot(ll key) const {                   // where the key is, or where it would go
+        uint64_t h = (uint64_t(key) ^ seed) * 0x9E3779B97F4A7C15ULL;
+        h ^= h >> 32;
+        h *= 0xD6E8FEB86659FD93ULL;
+        size_t i = (h ^ h >> 32) & (keys.size() - 1);
+        while (keys[i] != EMPTY && keys[i] != key) i = (i + 1) & (keys.size() - 1);
+        return i;
+    }
+    V& operator[](ll key) {
+        size_t i = slot(key);
+        if (keys[i] == key) return vals[i];
+        if (2 * (used + 1) > keys.size()) {       // keep it at most half full
+            vector<ll> k(2 * keys.size(), EMPTY);
+            vector<V> v(2 * keys.size());
+            swap(k, keys);
+            swap(v, vals);
+            for (size_t j = 0; j < k.size(); j++)
+                if (k[j] != EMPTY) { size_t p = slot(k[j]); keys[p] = k[j]; vals[p] = v[j]; }
+            i = slot(key);
+        }
+        used++;
+        keys[i] = key;
+        return vals[i] = V{};
+    }
+    bool contains(ll key) const { return keys[slot(key)] == key; }
+};
+```
+
+<Callout type="warning" title="Deleting is not just clearing the slot">
+With open addressing, an emptied slot would cut the search path of other keys. Either mark it as "deleted but not empty", or avoid deleting altogether by setting the value to zero.
+</Callout>
+
+## Choosing the hash function
+
+A fixed, publicly known function can be attacked. An opponent simply picks many keys that all land in one slot, and each operation takes $O(n)$. On Codeforces this really happens. The defence is a random number chosen at the start of the program, as `seed` above. More details are in [Custom Hash Functions](/ds/associative/custom-hash).
+
+## Perfect hashing
+
+If the keys are known and never change, you can have **no collisions at all**. Distribute $n$ keys into $n$ buckets. For a bucket with $k$ keys, use a second table with $k^2$ slots, and try random hash functions until there is no collision in it. Each try succeeds with probability at least $\tfrac12$. In expectation, the total size $\sum k^2$ is below $2n$. So this takes $O(n)$ memory, with lookups in $O(1)$ in the *worst* case.
+
+**Cuckoo hashing** gets worst-case $O(1)$ lookups with insertions too: every key has two possible slots, and a new key may push out an old one, which then moves to its other slot.
+
+## Which table in a contest?
+
+| Situation | Use |
+|--|--|
+| keys up to about $10^7$ | an array |
+| all keys known in advance | sort and [compress](/ds/foundations/coordinate-compression) |
+| up to $10^5$ operations, or order matters | `map` |
+| more, keys unknown | table above, or [`gp_hash_table`](/ds/associative/policy-based) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Count different keys.", tier: "warmup" },
+  { name: "Sum of Two Values", platform: "CSES", link: "https://cses.fi/problemset/task/1640", difficulty: "—", concepts: [], why: "One lookup per element.", tier: "warmup" },
+  { name: "Subarray Sums II", platform: "CSES", link: "https://cses.fi/problemset/task/1661", difficulty: "—", concepts: [], why: "Prefix sums as keys.", tier: "standard" },
+  { name: "Associative Array", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/associative_array", difficulty: "—", concepts: [], why: "Test your table here.", tier: "standard" },
+  { name: "Molly's Chemicals", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/776/C", difficulty: "1800", concepts: ["binary search", "brute force"], why: "Prefix sums and powers of k.", tier: "standard" },
+  { name: "Good Subarrays", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1398/C", difficulty: "1600", concepts: ["data structures", "dp"], why: "Prefix sums again.", tier: "standard" }
+]} />
+## Where to go next
+
+[Skip Lists](/ds/probabilistic/skip-lists) keep keys in order.
+
+**Further reading:** [Codeforces blog: Blowing up unordered_map, and how to stop getting hacked on it](https://codeforces.com/blog/entry/62393) · CLRS, chapter 11

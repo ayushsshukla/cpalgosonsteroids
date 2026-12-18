@@ -4,8 +4,14 @@
   "submask-enumeration": "Submask Enumeration",
   "sos-dp": "SOS DP (Sum over Subsets)",
   "zeta-mobius": "Zeta & Möbius Transform",
-  "subset-convolution": "Subset Convolution",
-  "xor-basis-bits": "XOR Basis",
+  "subset-convolution": {
+    "title": "Subset Convolution →",
+    "href": "/math/polynomials/subset-convolution"
+  },
+  "xor-basis-bits": {
+    "title": "XOR Basis →",
+    "href": "/math/linear-algebra/xor-basis"
+  },
   "meet-in-middle": "Meet in the Middle",
   "gray-code": "Gray Code"
 }

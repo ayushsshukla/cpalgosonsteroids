@@ -1,0 +1,137 @@
+---
+title: "Skip Lists"
+description: "A sorted linked list with express lanes. Search, insert and delete in O(log n) without any rotation"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Skip Lists
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Linked Lists", href: "/ds/basic/linked-lists" }, { title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+Searching in a sorted [linked list](/ds/basic/linked-lists) takes $O(n)$, because you must pass every stop.
+
+Railways solved this long ago with **express trains**. An express line stops only at some stations. Ride it as far as you can without going past your destination, then change to the local train.
+
+With several levels of express lines, each with half as many stops as the one below, every level brings you about half of the remaining way. So you need $O(\log n)$ steps.
+
+```
+level 2:  ●─────────────────→ 30 ────────────────→ end
+level 1:  ●──────→ 12 ──────→ 30 ─────→ 51 ──────→ end
+level 0:  ●→ 5 ──→ 12 → 21 ─→ 30 → 44 → 51 → 60 ─→ end
+```
+
+To find 44: level 2 goes to 30. On level 1 the next stop would be 51, too far, so go down. On level 0, go to 44.
+
+## Who gets an express stop?
+
+To keep *exactly* every second node on the next level would be a lot of work after each insertion. Instead, **flip a coin**. A new node is on level 0. With probability $\tfrac12$ it is also on level 1, with probability $\tfrac14$ on level 2, and so on. On average, this gives the right numbers. And it does not depend on the input, so no input is bad.
+
+```cpp filename="skip_list.hpp"
+// Sorted set of distinct ints with k-th element. Expected O(log n) per operation.
+struct SkipList {
+    static constexpr int LEVELS = 20;
+    struct Link { int to = 0; int skip = 0; };    // next node on this level, and how many steps on level 0 that is
+    struct Node { int val; vector<Link> next; };
+    vector<Node> t;                               // node 0 is the head; a link to 0 means "end"
+    int count = 0;
+    mt19937 rng{31337};
+    SkipList() { t.push_back({INT_MIN, vector<Link>(LEVELS, {0, 1})}); }
+
+    // For each level: the last node with value < x, and its rank (the head has rank 0).
+    void find(int x, array<int, LEVELS>& node, array<int, LEVELS>& rank) const {
+        int v = 0, r = 0;
+        for (int l = LEVELS - 1; l >= 0; l--) {
+            while (t[v].next[l].to && t[t[v].next[l].to].val < x) { r += t[v].next[l].skip; v = t[v].next[l].to; }
+            node[l] = v;
+            rank[l] = r;
+        }
+    }
+    bool contains(int x) const {
+        array<int, LEVELS> node, rank;
+        find(x, node, rank);
+        int u = t[node[0]].next[0].to;
+        return u && t[u].val == x;
+    }
+    int count_less(int x) const {
+        array<int, LEVELS> node, rank;
+        find(x, node, rank);
+        return rank[0];
+    }
+    bool insert(int x) {
+        array<int, LEVELS> node, rank;
+        find(x, node, rank);
+        int u = t[node[0]].next[0].to;
+        if (u && t[u].val == x) return false;
+        int height = min(LEVELS, 1 + countr_zero(rng() | 1u << 31));  // one more level per heads in a row
+        int nw = t.size();
+        t.push_back({x, vector<Link>(height)});
+        for (int l = 0; l < LEVELS; l++) {
+            Link& before = t[node[l]].next[l];
+            if (l < height) {
+                int steps = rank[0] - rank[l] + 1;                    // from node[l] to the new node
+                t[nw].next[l] = {before.to, before.skip - steps + 1};
+                before = {nw, steps};
+            } else before.skip++;                 // this link now jumps over one more node
+        }
+        count++;
+        return true;
+    }
+    bool erase(int x) {
+        array<int, LEVELS> node, rank;
+        find(x, node, rank);
+        int u = t[node[0]].next[0].to;
+        if (!u || t[u].val != x) return false;
+        for (int l = 0; l < LEVELS; l++) {
+            Link& before = t[node[l]].next[l];
+            if (l < (int)t[u].next.size()) before = {t[u].next[l].to, before.skip + t[u].next[l].skip - 1};
+            else before.skip--;
+        }
+        count--;
+        return true;
+    }
+    int kth(int k) const {                        // 0-indexed, k < count
+        int v = 0, left = k + 1;
+        for (int l = LEVELS - 1; l >= 0; l--)
+            while (t[v].next[l].to && t[v].next[l].skip <= left) { left -= t[v].next[l].skip; v = t[v].next[l].to; }
+        return t[v].val;
+    }
+};
+```
+
+## Why a search takes O(log n)
+
+Follow the path of a search **backwards**, from the target to the start. At each node: if it also exists on the level above, go up. Otherwise go left. At every step the chance of going up is $\tfrac12$. So we expect 2 steps per level, and there are about $\log_2 n$ levels with any nodes. That makes about $2 \log_2 n$ steps.
+
+The expected number of links per node is $1 + \tfrac12 + \tfrac14 + \dots = 2$. So the memory is $O(n)$.
+
+## Compared with a treap
+
+| | Skip list | [Treap](/ds/balanced-bst/treap) |
+|--|--|--|
+| Insert, delete, k-th | yes | yes |
+| Split and join | possible | **simple** |
+| Walk in sorted order | **trivial**: level 0 | needs a stack or parent links |
+| Several threads at once | **well suited** | hard |
+| In contests | rare | standard |
+
+Skip lists are popular in real software. Redis uses them for sorted sets, and LevelDB for its table in memory. Changing a few links is easier to make safe for many threads than rotating a tree.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Next and previous element.", tier: "warmup" },
+  { name: "Ordered Set", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/ordered_set", difficulty: "—", concepts: [], why: "Everything the class can do.", tier: "warmup" },
+  { name: "Josephus Problem II", platform: "CSES", link: "https://cses.fi/problemset/task/2163", difficulty: "—", concepts: [], why: "Remove the k-th element again and again.", tier: "standard" },
+  { name: "List Removals", platform: "CSES", link: "https://cses.fi/problemset/task/1749", difficulty: "—", concepts: [], why: "The same.", tier: "standard" }
+]} />
+## Where to go next
+
+[Why Random Trees Are Shallow](/ds/probabilistic/randomized-bst).
+
+**Further reading:** W. Pugh, *Skip Lists: A Probabilistic Alternative to Balanced Trees*, 1990

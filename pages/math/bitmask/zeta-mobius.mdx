@@ -1,0 +1,145 @@
+---
+title: "Zeta & Möbius Transform"
+description: "Undo subset sums, count \"exactly\" from \"at least\", and multiply under OR and AND"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Zeta & Möbius Transform
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "SOS DP", href: "/math/bitmask/sos-dp" }, { title: "Inclusion\u2013Exclusion", href: "/math/combinatorics/inclusion-exclusion" }]} />
+
+[SOS DP](/math/bitmask/sos-dp) turns values into subset sums. This is called the **zeta transform**. Its reverse, from the sums back to the values, is the **Möbius transform**.
+
+## Going back
+
+Each step of the zeta transform does `f[m] += f[m ^ b]` for one bit. To undo it, subtract: `f[m] -= f[m ^ b]`.
+
+```cpp filename="mobius.hpp"
+// Inverse of subset_sums: from F back to f. O(n 2^n).
+template <class T>
+void inverse_subset_sums(vector<T>& f) {
+    for (size_t b = 1; b < f.size(); b *= 2)
+        for (size_t m = 0; m < f.size(); m++)
+            if (m & b) f[m] -= f[m ^ b];
+}
+// Inverse of superset_sums.
+template <class T>
+void inverse_superset_sums(vector<T>& f) {
+    for (size_t b = 1; b < f.size(); b *= 2)
+        for (size_t m = 0; m < f.size(); m++)
+            if (!(m & b)) f[m] -= f[m | b];
+}
+```
+
+Written as a formula, this is exactly inclusion–exclusion:
+
+$$f[m] = \sum_{s \subseteq m} (-1)^{|m| - |s|}\, F[s]$$
+
+## From "at least" to "exactly"
+
+**Example.** For each set $m$ of properties, count the objects that have *exactly* the properties in $m$.
+
+It is often easy to count the objects that have **at least** those in $m$. That number is the superset sum of the numbers we are looking for. Apply the inverse superset transform, and you have the exact counts for all $2^n$ sets at once.
+
+If you need just a single value, such as "objects with none of the properties", a direct sum with alternating signs is enough.
+
+## OR-convolution
+
+Given $f$ and $g$, compute
+
+$$h[m] = \sum_{a \,\vert\, b \,=\, m} f[a]\, g[b]$$
+
+There are $4^n$ pairs. But look at the subset sums. We have $a \mathbin{\vert} b \subseteq m$ exactly if both $a \subseteq m$ and $b \subseteq m$. So the sums simply **multiply**:
+
+$$H[m] = F[m] \cdot G[m]$$
+
+Transform, multiply entry by entry, transform back:
+
+```cpp filename="or_convolution.hpp"
+// h[m] = sum of f[a] * g[b] over a | b = m. O(n 2^n). Uses subset_sums from the SOS page.
+template <class T>
+vector<T> or_convolution(vector<T> f, vector<T> g) {
+    subset_sums(f);
+    subset_sums(g);
+    for (size_t i = 0; i < f.size(); i++) f[i] *= g[i];
+    inverse_subset_sums(f);
+    return f;
+}
+```
+
+For AND, use superset sums. For XOR there is a different transform, the [Walsh–Hadamard transform](/math/polynomials/fwht). All three are compared in [OR, AND and XOR Convolution](/math/polynomials/or-and-xor-conv).
+
+## The same for divisors
+
+Replace "subset" by "divisor":
+
+$$F[n] = \sum_{d \mid n} f[d]$$
+
+A number is a point in a grid with one direction per prime, where the coordinate is the exponent. So sum in the direction of each prime:
+
+```cpp filename="divisor_transform.hpp"
+// f[1..n]. After divisor_sums: F[m] = sum of f[d] over d | m. O(n log log n).
+template <class T>
+void divisor_sums(vector<T>& f, bool inverse = false) {
+    int n = (int)f.size() - 1;
+    vector<char> composite(n + 1);
+    for (int p = 2; p <= n; p++) {
+        if (composite[p]) continue;
+        for (int i = 2 * p; i <= n; i += p) composite[i] = 1;
+        if (!inverse) for (int i = 1; i * p <= n; i++) f[i * p] += f[i];
+        else for (int i = n / p; i >= 1; i--) f[i * p] -= f[i];
+    }
+}
+// F[m] = sum of f[k] over multiples k of m.
+template <class T>
+void multiple_sums(vector<T>& f, bool inverse = false) {
+    int n = (int)f.size() - 1;
+    vector<char> composite(n + 1);
+    for (int p = 2; p <= n; p++) {
+        if (composite[p]) continue;
+        for (int i = 2 * p; i <= n; i += p) composite[i] = 1;
+        if (!inverse) for (int i = n / p; i >= 1; i--) f[i] += f[i * p];
+        else for (int i = 1; i * p <= n; i++) f[i] -= f[i * p];
+    }
+}
+```
+
+Its inverse is [Möbius inversion](/math/number-theory/mobius) from number theory. And "multiply the transforms" gives the [GCD and LCM convolution](/math/advanced-number-theory/gcd-convolution). It is all one idea.
+
+| World | Order | Product of the sums belongs to |
+|--|--|--|
+| sets | subset | $a \mathbin{\vert} b$ |
+| sets | superset | $a \mathbin{\&} b$ |
+| numbers | divisor | $\mathrm{lcm}(a, b)$ |
+| numbers | multiple | $\gcd(a, b)$ |
+| numbers | $\le$ | $\max(a, b)$ |
+
+## Common mistakes
+
+1. **The wrong direction in the divisor loops.** Going up repeats the prime, which is wanted for sums and wrong for the inverse.
+2. **Mixing up sub- and supersets.** Check with $n = 1$ by hand.
+3. **Negative numbers under a modulus** after subtracting.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Bitwise And Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bitwise_and_convolution", difficulty: "—", concepts: [], why: "The superset version.", tier: "warmup" },
+  { name: "Gcd Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/gcd_convolution", difficulty: "—", concepts: [], why: "Multiples.", tier: "warmup" },
+  { name: "Lcm Convolution", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/lcm_convolution", difficulty: "—", concepts: [], why: "Divisors.", tier: "warmup" },
+  { name: "Counting Coprime Pairs", platform: "CSES", link: "https://cses.fi/problemset/task/2417", difficulty: "—", concepts: [], why: "The last line of divisor sums.", tier: "standard" },
+  { name: "Jzzhu and Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/449/D", difficulty: "2400", concepts: ["bitmasks", "combinatorics"], why: "From \"at least\" to \"exactly\".", tier: "standard" },
+  { name: "Sum Over Subsets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1436/F", difficulty: "2800", concepts: ["combinatorics", "math"], why: "Sums over multiples, then inversion.", tier: "standard" },
+  { name: "Little C Loves 3 III", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1034/E", difficulty: "3200", concepts: ["bitmasks", "dp"], why: "Subset convolution with a clever modulus.", tier: "advanced" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["bitmasks", "divide and conquer"], why: "All three convolutions in one problem.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Subset Convolution](/math/polynomials/subset-convolution), where $a$ and $b$ must also be **disjoint**.
+
+**Further reading:** [Codeforces blog: SOS Dynamic Programming](https://codeforces.com/blog/entry/45223)

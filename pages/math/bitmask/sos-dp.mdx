@@ -1,10 +1,9 @@
 ---
-title: SOS DP (Sum over Subsets)
-description: Compute subset sums in O(n·2ⁿ). Zeta and Möbius transforms.
+title: "SOS DP (Sum over Subsets)"
+description: "The sum of f over all subsets, for every set at once, in O(n 2^n). It is a prefix sum in n dimensions"
 ---
 
 import { Callout } from '../../../components/Callout'
-import { ComplexityTable } from '../../../components/ComplexityTable'
 import { Prerequisites } from '../../../components/Prerequisites'
 import { ProblemTable } from '../../../components/ProblemTable'
 
@@ -14,194 +13,97 @@ import { ProblemTable } from '../../../components/ProblemTable'
   <span className="badge badge-medium">Medium</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Bit Operations", href: "/math/bitmask/bit-operations" },
-  { title: "Submask Enumeration", href: "/math/bitmask/submask-enumeration" }
-]} />
+<Prerequisites items={[{ title: "Submask Enumeration", href: "/math/bitmask/submask-enumeration" }, { title: "Prefix Sums", href: "/ds/basic/prefix-difference" }]} />
 
-## Why This Topic Matters
+**The problem.** Every set $s$ has a value $f[s]$. Compute, for every set $m$, the sum over all its subsets:
 
-SOS DP computes $f[S] = \sum_{T \subseteq S} a[T]$ for all $2^n$ masks $S$ in $O(n \cdot 2^n)$ instead of $O(3^n)$ naive.
+$$F[m] = \sum_{s \subseteq m} f[s]$$
 
-**Contest relevance**: Any problem involving subset sums, OR-convolution, AND-convolution. Very common in Codeforces Div.1 C/D with bitmask DPs.
+Going through all submasks costs $O(3^n)$. With $n = 20$ that is 3.5 billion. We want $O(n \cdot 2^n)$, which is 20 million.
 
----
+## Prefix sums in two dimensions
 
-## The Problem
-
-Given $a[0], a[1], \ldots, a[2^n - 1]$, compute for all $S$:
-
-$$f[S] = \sum_{T \subseteq S} a[T]$$
-
-**Naive**: enumerate all submasks of $S$ → $O(3^n)$ total (since $\sum_S |subsets(S)| = 3^n$).
-
-**SOS DP**: $O(n \cdot 2^n)$.
-
----
-
-## Algorithm
-
-Process one bit at a time:
+How do you compute prefix sums of a grid? First sum along the rows, then along the columns:
 
 ```
-dp[mask][i] = sum of a[T] for all T ⊆ mask, considering only bits 0..i-1 as "free"
+1 2        1 3          1  3
+3 4   →    3 7    →     4 10
+        (along rows)  (then down columns)
 ```
 
-Transition:
-- If bit $i$ of mask is 0: `dp[mask][i] = dp[mask][i-1]` (bit $i$ was never set → no change)
-- If bit $i$ of mask is 1: `dp[mask][i] = dp[mask][i-1] + dp[mask ^ (1<<i)][i-1]`
-  (subsets with bit $i$ unset)
+After the second step, each cell holds the sum of the rectangle above and to the left.
 
-```cpp
-void sos_dp(vector<int>& f, int n) {
-    // f[S] after this = sum of a[T] for T ⊆ S
-    for (int i = 0; i < n; i++)
-        for (int mask = 0; mask < (1 << n); mask++)
-            if (mask >> i & 1)
-                f[mask] += f[mask ^ (1 << i)];
+A bitmask is a point in an **$n$-dimensional** grid whose sides all have length 2. Bit $i$ is its coordinate in direction $i$. "$s$ is a subset of $m$" means that every coordinate of $s$ is at most that of $m$. So $F$ is the $n$-dimensional prefix sum of $f$. Sum along each direction in turn:
+
+```cpp filename="sos.hpp"
+// F[m] = sum of f[s] over subsets s of m. O(n 2^n), in place.
+template <class T>
+void subset_sums(vector<T>& f) {
+    for (size_t b = 1; b < f.size(); b *= 2)
+        for (size_t m = 0; m < f.size(); m++)
+            if (m & b) f[m] += f[m ^ b];
+}
+// F[m] = sum of f[s] over supersets s of m.
+template <class T>
+void superset_sums(vector<T>& f) {
+    for (size_t b = 1; b < f.size(); b *= 2)
+        for (size_t m = 0; m < f.size(); m++)
+            if (!(m & b)) f[m] += f[m | b];
 }
 ```
 
-This is the **subset sum zeta transform** (OR direction).
+<Callout type="warning" title="Order of the loops">
+The loop over **bits** must be outside. With the loop over masks outside, the same subset would be counted several times.
+</Callout>
 
----
+**After processing bits $0..i$,** the entry $f[m]$ is the sum over all $s$ that may lack some of the bits $0..i$ of $m$, but agree with $m$ in all higher bits. After the last bit, all subsets are included.
 
-## Zeta and Möbius Transforms
+**Trace for $n = 2$**, with values $f = [a, b, c, d]$ for 00, 01, 10, 11:
 
-**Zeta transform** (OR direction): $\hat{f}[S] = \sum_{T \subseteq S} f[T]$
+| | 00 | 01 | 10 | 11 |
+|--|--|--|--|--|
+| start | $a$ | $b$ | $c$ | $d$ |
+| bit 0 | $a$ | $a+b$ | $c$ | $c+d$ |
+| bit 1 | $a$ | $a+b$ | $a+c$ | $a+b+c+d$ |
 
-```cpp
-// Superset sum (AND direction): f[S] = sum of a[T] for T ⊇ S
-void superset_sum(vector<int>& f, int n) {
-    for (int i = 0; i < n; i++)
-        for (int mask = 0; mask < (1 << n); mask++)
-            if (!(mask >> i & 1))
-                f[mask] += f[mask | (1 << i)];
-}
-```
+## Other operations
 
-**Möbius inversion** (inverse of zeta):
+Sums can be replaced by anything commutative and associative: minimum, maximum, OR, or "the two largest with different origin".
 
-```cpp
-// Inverse of subset sum: recover a[S] from f[S]
-void sos_inverse(vector<int>& f, int n) {
-    for (int i = 0; i < n; i++)
-        for (int mask = 0; mask < (1 << n); mask++)
-            if (mask >> i & 1)
-                f[mask] -= f[mask ^ (1 << i)];
-}
-```
+**Example.** For every mask, find some array element that is a subset of it. Set `f[a] = a` for each array element and $-1$ elsewhere, and use the maximum.
 
----
+## Translate your condition
 
-## OR-Convolution
+| Condition on $a$ and $x$ | Is the same as | Use |
+|--|--|--|
+| $a \mathbin{\&} x = a$ | $a \subseteq x$ | subset sum at $x$ |
+| $a \mathbin{\vert} x = x$ | $a \subseteq x$ | subset sum at $x$ |
+| $a \mathbin{\&} x = x$ | $a \supseteq x$ | superset sum at $x$ |
+| $a \mathbin{\&} x = 0$ | $a \subseteq$ complement of $x$ | subset sum at `full ^ x` |
+| $a \mathbin{\&} x \ne 0$ | all others | total minus the previous row |
 
-$(a \ast b)[S] = \sum_{A \cup B = S} a[A] \cdot b[B]$
+**Example.** Count the pairs with $a_i \mathbin{\&} a_j = 0$: count each value, build subset sums, and add up `F[full ^ a_i]`.
 
-**Algorithm**:
-1. Compute zeta transform of $a$ and $b$: $\hat{a}[S] = \sum_{T \subseteq S} a[T]$, same for $b$.
-2. Pointwise multiply: $\hat{c}[S] = \hat{a}[S] \cdot \hat{b}[S]$.
-3. Inverse zeta (Möbius) on $\hat{c}$.
+## Common mistakes
 
-```cpp
-void or_convolution(vector<long long>& a, vector<long long>& b, int n) {
-    sos_dp(a, n);
-    sos_dp(b, n);
-    for (int s = 0; s < (1 << n); s++) a[s] *= b[s];
-    sos_inverse(a, n);
-    // a is now a OR-convoluted with original b
-}
-```
+1. **Bits inside, masks outside.** See above.
+2. **Array size.** It is $2^n$, with $n$ the number of bits of the *largest* value.
+3. **Overflow.** A sum over $2^{20}$ values needs `long long`.
 
----
-
-## AND-Convolution
-
-Similar but with superset sums:
-
-$(a \ast b)[S] = \sum_{A \cap B = S} a[A] \cdot b[B]$
-
-Use `superset_sum` instead of `sos_dp`.
-
----
-
-## XOR-Convolution (Walsh-Hadamard)
-
-$(a \ast b)[S] = \sum_{A \oplus B = S} a[A] \cdot b[B]$
-
-Uses Fast Walsh-Hadamard Transform (FWHT). See [FWHT](/math/polynomials/fwht).
-
----
-
-## Complexity Analysis
-
-<ComplexityTable rows={[
-  { operation: "SOS DP", time: "O(n·2ⁿ)", space: "O(2ⁿ)" },
-  { operation: "Naïve subset sum", time: "O(3ⁿ)", space: "O(2ⁿ)" },
-  { operation: "OR-convolution", time: "O(n·2ⁿ)", space: "O(2ⁿ)" },
-  { operation: "Möbius inversion", time: "O(n·2ⁿ)", space: "O(2ⁿ)" },
-]} />
-
-**Speedup**: $3^n / (n \cdot 2^n) = (3/2)^n / n \approx$ exponential improvement.
-
-For $n = 20$: naïve = $3.5 \times 10^9$ ops, SOS = $2 \times 10^7$ ops.
-
----
-
-## Common Patterns
-
-### Pattern 1: Maximum XOR sum with subset constraint
-
-For each mask $S$, find the max XOR of a subset: first compute the XOR basis per subset.
-
-### Pattern 2: Count pairs with AND = 0
-
-$\sum_{A \& B = 0} f[A] \cdot f[B]$ = AND-convolution evaluated at $S = 0$.
-
-### Pattern 3: Shortest path covering all states (bitmask DP)
-
-SOS DP used to precompute which states are "covered" by a given subset.
-
----
-
-## Problems
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Sum over Subsets (tutorial)",
-    platform: "Codeforces",
-    link: "https://codeforces.com/blog/entry/72488",
-    difficulty: "1600",
-    concepts: ["SOS DP"],
-    tier: "warmup"
-  },
-  {
-    name: "Compatible Numbers",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/165/E",
-    difficulty: "2200",
-    concepts: ["SOS DP", "pair AND = 0"],
-    trick: "For each mask, check if complement has any element using SOS DP",
-    tier: "advanced"
-  },
-  {
-    name: "Or Plus Max",
-    platform: "AtCoder",
-    link: "https://atcoder.jp/contests/arc100/tasks/arc100_c",
-    difficulty: "2400",
-    concepts: ["OR-convolution", "counting"],
-    tier: "advanced"
-  },
-  { name: "Compatible Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/165/E", difficulty: "2200", concepts: ["bitmasks", "brute force", "dfs and similar"], tier: "standard" },
-  { name: "Vowels", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/383/E", difficulty: "2700", concepts: ["combinatorics", "divide and conquer", "dp"], tier: "advanced" },
-  { name: "Jzzhu and Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/449/D", difficulty: "2400", concepts: ["bitmasks", "combinatorics", "dp"], tier: "advanced" },
-  { name: "And Reachability", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1168/C", difficulty: "2200", concepts: ["bitmasks", "dp"], tier: "standard" }
+  { name: "SOS Bit Problem", platform: "CSES", link: "https://cses.fi/problemset/task/1654", difficulty: "—", concepts: [], why: "All three conditions from the table.", tier: "warmup" },
+  { name: "Compatible Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/165/E", difficulty: "2200", concepts: ["bitmasks", "brute force"], why: "Find a partner with AND zero.", tier: "standard" },
+  { name: "Vowels", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/383/E", difficulty: "2700", concepts: ["combinatorics", "divide and conquer"], why: "Words without any vowel of a set.", tier: "standard" },
+  { name: "Bits And Pieces", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1208/F", difficulty: "2600", concepts: ["bitmasks", "dfs and similar"], why: "The best pair below a limit, bit by bit.", tier: "standard" },
+  { name: "Jzzhu and Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/449/D", difficulty: "2400", concepts: ["bitmasks", "combinatorics"], why: "Groups with AND zero, by inclusion\u2013exclusion.", tier: "standard" },
+  { name: "Love-Hate", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1523/D", difficulty: "2400", concepts: ["bitmasks", "brute force"], why: "Guess a good set, then count with SOS.", tier: "advanced" },
+  { name: "Varying Kibibits", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/772/D", difficulty: "2700", concepts: ["bitmasks", "dp"], why: "Sums over digits: base 10 in place of base 2.", tier: "advanced" },
+  { name: "Wise Men (Hard Version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1326/F2", difficulty: "3200", concepts: ["bitmasks", "dp"], why: "Deep use of superset sums.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Zeta & Möbius Transform](/math/bitmask/zeta-mobius) goes backwards: from sums to the values.
 
-## References
-
-1. cp-algorithms — [SOS DP](https://cp-algorithms.com/algebra/all-submasks.html)
-2. Codeforces Blog — *SOS DP Tutorial* by YasserKhalifa
-3. Codeforces Blog — *Zeta and Möbius transforms* by bignob
+**Further reading:** [Codeforces blog: SOS Dynamic Programming](https://codeforces.com/blog/entry/45223) · [USACO Guide: Sum over Subsets DP](https://usaco.guide/plat/dp-sos)

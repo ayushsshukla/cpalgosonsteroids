@@ -1,110 +1,35 @@
 ---
-title: Research / Legendary Topics
-description: The most advanced data structures — Van Emde Boas, fusion trees, succinct, kinetic
+title: "Advanced Structures"
+description: "Beautiful ideas from research. What each one is for, and which ones are useful in practice"
 ---
 
-import { TopicCard, TopicGrid } from '../../../components/TopicCard'
 
-# Research / Legendary Topics
+# Advanced Structures
 
-These are the "tourist / Benq / ICPC WF / IOI goldmine" data structures.
+You can reach a very high level in competitive programming without this section. Read it because the ideas are beautiful, and because two or three of them are useful after all.
 
-Mastering these puts you at the absolute frontier of competitive programming knowledge.
+## Faster than O(log n) for integers
 
-<TopicGrid>
-  <TopicCard
-    title="Van Emde Boas Tree"
-    href="/ds/advanced/van-emde-boas"
-    description="O(log log U) insert/delete/pred/succ for integers in [0,U). Universe splitting."
-    difficulty="legendary"
-    time="8h"
-    tags={["vEB", "O(log log U)", "predecessor"]}
-  />
-  <TopicCard
-    title="X-Fast Trie"
-    href="/ds/advanced/x-fast-trie"
-    description="O(log U) predecessor/successor, O(1) amortized insert. Space O(n log U)."
-    difficulty="legendary"
-    time="6h"
-    tags={["X-fast", "hash", "predecessor"]}
-  />
-  <TopicCard
-    title="Y-Fast Trie"
-    href="/ds/advanced/y-fast-trie"
-    description="O(log log U) time, O(n) space. Improves vEB space to optimal."
-    difficulty="legendary"
-    time="5h"
-    tags={["Y-fast", "O(log log U)", "O(n) space"]}
-  />
-  <TopicCard
-    title="Fusion Trees"
-    href="/ds/advanced/fusion-tree"
-    description="O(log n / log log n) predecessor. Theoretical lower bound beater."
-    difficulty="legendary"
-    time="10h"
-    tags={["fusion tree", "word RAM", "lower bound"]}
-  />
-  <TopicCard
-    title="Succinct Data Structures"
-    href="/ds/advanced/succinct-trees"
-    description="Space-optimal (near information-theoretic lower bound) trees and arrays."
-    difficulty="legendary"
-    time="8h"
-    tags={["succinct", "balanced parens", "rank/select"]}
-  />
-  <TopicCard
-    title="Dynamic Wavelet Trees"
-    href="/ds/advanced/dynamic-wavelet"
-    description="Wavelet tree with O(log n) insert/delete. Quantile queries on dynamic set."
-    difficulty="legendary"
-    time="8h"
-    tags={["wavelet", "dynamic", "quantile"]}
-  />
-  <TopicCard
-    title="Dynamic String Structures"
-    href="/ds/advanced/dynamic-strings"
-    description="Maintain strings under edits with fast pattern matching."
-    difficulty="legendary"
-    time="10h"
-    tags={["dynamic SA", "dynamic LCP", "online matching"]}
-  />
-  <TopicCard
-    title="Kinetic Data Structures"
-    href="/ds/advanced/kinetic-ds"
-    description="Data structures for moving objects. Certificates and event queues."
-    difficulty="legendary"
-    time="8h"
-    tags={["kinetic", "certificates", "moving objects"]}
-  />
-  <TopicCard
-    title="Persistent Dynamic Connectivity"
-    href="/ds/advanced/persistent-dc"
-    description="Time-travel dynamic connectivity. Query any past connectivity state."
-    difficulty="legendary"
-    time="10h"
-    tags={["persistent DC", "time travel", "offline"]}
-  />
-</TopicGrid>
+A balanced tree only *compares* keys. If keys are integers, you can do more with them.
 
----
+| Page | Idea | Use in contests |
+|--|--|--|
+| [Van Emde Boas Tree](/ds/advanced/van-emde-boas) | halve the number of bits, not the number of elements | rare |
+| [X-Fast & Y-Fast Tries](/ds/advanced/x-fast-trie) | binary search on the levels of a trie | rare |
+| [Fusion Trees & 64-ary Trees](/ds/advanced/fusion-tree) | compare with many keys at once | **the 64-ary tree is very useful** |
 
-## Prerequisites
+## Very little memory
 
-Before studying these topics:
+| Page | Idea |
+|--|--|
+| [Succinct Structures](/ds/advanced/succinct-trees) | a tree in 2 bits per node, still fast to walk through |
+| [Dynamic Wavelet Structures](/ds/advanced/dynamic-wavelet) | $k$-th smallest in a range, with insertions |
 
-1. Master [Link-Cut Trees](/ds/graph-structures/link-cut-tree)
-2. Master [Succinct Trees basics](/ds/advanced/succinct-trees)
-3. Understand [word RAM model](/ds/foundations/memory)
-4. Know [Van Emde Boas](/ds/advanced/van-emde-boas) before X/Y-fast tries
+## Things that change in unusual ways
 
----
+| Page | Idea |
+|--|--|
+| [Dynamic Strings](/ds/advanced/dynamic-strings) | cut, join and compare long strings |
+| [Kinetic Structures](/ds/advanced/kinetic-ds) | all values change over time, as linear functions. **Useful** |
 
-## Contest Relevance
-
-Most of these topics appear only in:
-- ICPC World Finals
-- IOI (extreme difficulty)
-- Codeforces Div.1 F (occasionally)
-- Research-style CF rounds (Codeforces Global Rounds, etc.)
-
-They are included here for completeness and for those aiming for the absolute top tier.
+If you read just one page, take Kinetic Structures or the 64-ary tree.

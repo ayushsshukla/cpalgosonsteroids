@@ -1,0 +1,112 @@
+---
+title: "Van Emde Boas Tree"
+description: "Find the next larger element in O(log log U) by splitting each number into two halves"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Van Emde Boas Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Sets & Ordered Sets", href: "/ds/associative/sets" }]} />
+
+**The problem.** Keep a set of integers from $0$ to $U - 1$. Operations: insert, erase, and "smallest element larger than $x$".
+
+A `set` needs $O(\log n)$. A van Emde Boas tree needs $O(\log \log U)$. For $U = 2^{32}$ that is 5 steps. Let us see how such a thing is possible.
+
+## First idea: blocks of size √U
+
+Cut the range into $\sqrt U$ blocks of size $\sqrt U$. For $x$, the upper half of its bits is the number of its block, and the lower half is its place inside the block.
+
+Also keep a **summary**: the set of blocks that are not empty.
+
+The successor of $x$ is then either
+
+- in the same block, if the block contains something larger than $x$, or
+- the **smallest** element of the next non-empty block. The summary tells which block that is.
+
+Finding the next non-empty block is the same problem again, on a set of size $\sqrt U$. So is searching within a block. So use the same structure *recursively*.
+
+## Second idea: only one recursive call
+
+Taking a square root halves the number of bits. From 32 bits: 16, 8, 4, 2, 1. So the depth is $\log_2 \log_2 U$. But this helps only if each level makes **one** recursive call. With two calls, the cost would double on every level, and we would be back at $O(\log U)$.
+
+The trick is to store the smallest and the largest element of each structure **separately**.
+
+- **Successor:** compare $x$ with the largest element of its block. That tells *without recursion* whether the answer is inside the block. Then make one call: either within the block or in the summary.
+- **Insert:** the minimum is stored only in `mn` and *not* inserted further down. So inserting into an empty block takes $O(1)$. If a block was empty, the one real call goes to the summary. If not, it goes to the block.
+
+```cpp filename="van_emde_boas.hpp"
+// Set of integers in [0, 2^BITS). All operations O(log BITS). Memory grows with the elements, not with 2^BITS.
+template <int BITS>
+struct VEB {
+    static constexpr int LOW = BITS / 2, HIGH = BITS - LOW;
+    static constexpr ll NONE = -1;
+    ll mn = NONE, mx = NONE;                      // mn is not stored in the blocks
+    unordered_map<ll, VEB<LOW>> block;
+    unique_ptr<VEB<HIGH>> summary;
+    static ll hi(ll x) { return x >> LOW; }
+    static ll lo(ll x) { return x & ((1LL << LOW) - 1); }
+
+    bool empty() const { return mn == NONE; }
+    void insert(ll x) {
+        if (empty()) { mn = mx = x; return; }
+        if (x == mn) return;
+        if (x < mn) swap(x, mn);
+        if (x > mx) mx = x;
+        auto& b = block[hi(x)];
+        if (b.empty()) { if (!summary) summary = make_unique<VEB<HIGH>>(); summary->insert(hi(x)); }
+        b.insert(lo(x));                          // O(1) if b was empty
+    }
+    void erase(ll x) {                            // x must be present
+        if (mn == mx) { mn = mx = NONE; return; }
+        if (x == mn) {                            // the next smallest takes its place
+            ll h = summary->mn;
+            mn = x = h << LOW | block[h].mn;
+        }
+        ll h = hi(x);
+        auto& b = block[h];
+        b.erase(lo(x));
+        if (b.empty()) { block.erase(h); summary->erase(h); }
+        if (x == mx) mx = !summary || summary->empty() ? mn : summary->mx << LOW | block[summary->mx].mx;
+    }
+    ll next(ll x) const {                         // smallest element > x, or -1
+        if (!empty() && x < mn) return mn;
+        if (empty() || x >= mx) return NONE;
+        ll h = hi(x);
+        auto it = block.find(h);
+        if (it != block.end() && lo(x) < it->second.mx) return h << LOW | it->second.next(lo(x));
+        h = summary->next(h);
+        return h == NONE ? NONE : h << LOW | block.at(h).mn;
+    }
+};
+template <>
+struct VEB<1> {                                   // the set is a subset of {0, 1}
+    ll mn = -1, mx = -1;
+    bool empty() const { return mn == -1; }
+    void insert(ll x) { if (empty()) mn = mx = x; else { mn = min(mn, x); mx = max(mx, x); } }
+    void erase(ll x) { if (mn == mx) mn = mx = -1; else mn = mx = 1 - x; }
+    ll next(ll x) const { return x < 0 ? mn : x == 0 && mx == 1 ? 1 : -1; }
+};
+```
+
+## Is it fast in practice?
+
+Five steps sound great. But each step is a memory access to a distant place, plus a hash table lookup. A [64-ary tree](/ds/advanced/fusion-tree) needs just 4 levels for 16 million values, and works with plain arrays. It is several times faster, and is what people actually use.
+
+What remains valuable is the thought: **$O(\log \log U)$ appears when you halve the number of bits rather than the number of elements.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Compare it with std::set and a 64-ary tree.", tier: "standard" }
+]} />
+## Where to go next
+
+[X-Fast & Y-Fast Tries](/ds/advanced/x-fast-trie) reach the same time in a simpler way.
+
+**Further reading:** P. van Emde Boas, *Preserving Order in a Forest in Less Than Logarithmic Time and Linear Space*, 1977 · CLRS (3rd edition), chapter 20

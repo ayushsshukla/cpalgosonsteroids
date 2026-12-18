@@ -1,0 +1,128 @@
+---
+title: "Meet in the Middle"
+description: "Split the input into two halves, try everything in each, and join the results. From 2^40 to 2^20"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Meet in the Middle
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Submask Enumeration", href: "/math/bitmask/submask-enumeration" }, { title: "Arrays & Two Pointers", href: "/ds/basic/arrays" }]} />
+
+**The problem.** Given 40 numbers, how many subsets have the sum $X$?
+
+There are $2^{40}$ subsets, about $10^{12}$. Too many.
+
+Think of two teams digging a tunnel, one from each side of the mountain. Each digs only half of the way. The work for a half is not half as much, but **the square root**: $2^{20}$ is about one million.
+
+## The method
+
+1. Split the 40 numbers into two halves $A$ and $B$.
+2. List all $2^{20}$ subset sums of $A$, and all of $B$.
+3. For each sum $a$ from $A$, count how many sums of $B$ equal $X - a$.
+
+For step 3, sort the second list and use binary search. Or sort both and use [two pointers](/ds/basic/arrays).
+
+```cpp filename="mitm.hpp"
+// All subset sums of a[lo..hi), sorted, in O(2^k): merge "without x" and "with x".
+vector<ll> sorted_sums(const vector<ll>& a, int lo, int hi) {
+    vector<ll> s{0};
+    for (int i = lo; i < hi; i++) {
+        vector<ll> with(s.size()), all(2 * s.size());
+        for (size_t j = 0; j < s.size(); j++) with[j] = s[j] + a[i];
+        merge(s.begin(), s.end(), with.begin(), with.end(), all.begin());
+        s = all;
+    }
+    return s;
+}
+
+// Number of subsets with sum exactly x. O(2^(n/2)).
+ll count_subsets(const vector<ll>& a, ll x) {
+    int n = a.size();
+    auto A = sorted_sums(a, 0, n / 2), B = sorted_sums(a, n / 2, n);
+    ll res = 0;
+    int j = (int)B.size() - 1;
+    for (size_t i = 0; i < A.size();) {
+        while (j >= 0 && A[i] + B[j] > x) j--;
+        if (j < 0) break;
+        size_t i2 = i;
+        while (i2 < A.size() && A[i2] == A[i]) i2++;                  // equal sums on the left
+        if (A[i] + B[j] == x) {
+            int j2 = j;
+            while (j2 >= 0 && B[j2] == B[j]) j2--;                    // and on the right
+            res += (ll)(i2 - i) * (j - j2);
+        }
+        i = i2;
+    }
+    return res;
+}
+
+// Largest subset sum that is at most limit (limit >= 0). O(2^(n/2)).
+ll best_sum_below(const vector<ll>& a, ll limit) {
+    int n = a.size();
+    auto A = sorted_sums(a, 0, n / 2), B = sorted_sums(a, n / 2, n);
+    ll best = LLONG_MIN;
+    int j = (int)B.size() - 1;
+    for (ll x : A) {
+        while (j >= 0 && x + B[j] > limit) j--;
+        if (j < 0) break;
+        best = max(best, x + B[j]);
+    }
+    return best;
+}
+```
+
+Building the sorted lists by merging saves the factor $\log$ of sorting.
+
+## When does it work?
+
+You must be able to split the choices into two independent parts, and to describe the result of a part by a **small key** that is all the other side needs. Here, the key is the sum.
+
+Ask: "If I fix everything on the left, what do I have to look up on the right?"
+
+| Problem | Key of a half |
+|--|--|
+| subset with sum $X$ | the sum |
+| subset sum modulo $m$ as large as possible | the sum modulo $m$ |
+| four numbers with sum $X$ | the sum of two |
+| paths in a grid with XOR $X$ | (cell on the diagonal, XOR so far) |
+| largest independent set, $n = 40$ | which nodes of the right half are still allowed |
+| shortest word of moves from $S$ to $T$ | the position reached. Search from both ends |
+
+## Uneven halves
+
+If one side needs more work per entry, make it smaller. For the independent set, the right side needs a [SOS DP](/math/bitmask/sos-dp) with a factor of $n$, so it can help to give it fewer nodes.
+
+## Searching from both ends
+
+In a graph where each node has $b$ neighbours, a BFS to depth $d$ visits about $b^d$ nodes. Two searches of depth $d/2$, one from each end, visit only $2 b^{d/2}$. This requires that you can also go backwards.
+
+The same idea solves the [discrete logarithm](/math/number-theory/discrete-log): write $x = i \cdot m - j$ with $m \approx \sqrt p$, and compare giant steps with small ones.
+
+## Common mistakes
+
+1. **Memory.** $2^{20}$ numbers are fine. $2^{25}$ with 8 bytes take 256 MB. Keep only one side in memory and generate the other on the fly.
+2. **Counting only one of several equal keys.**
+3. **The empty set,** when the problem does not allow it.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Meet in the Middle", platform: "CSES", link: "https://cses.fi/problemset/task/1628", difficulty: "—", concepts: [], why: "The first function.", tier: "warmup" },
+  { name: "Sum of Four Values", platform: "CSES", link: "https://cses.fi/problemset/task/1642", difficulty: "—", concepts: [], why: "Pairs as keys.", tier: "standard" },
+  { name: "Maximum Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/888/E", difficulty: "1800", concepts: ["bitmasks", "divide and conquer"], why: "The largest sum modulo m.", tier: "standard" },
+  { name: "Xor-Paths", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1006/F", difficulty: "2100", concepts: ["bitmasks", "brute force"], why: "Paths in a grid.", tier: "standard" },
+  { name: "Anya and Cubes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/525/E", difficulty: "2100", concepts: ["binary search", "bitmasks"], why: "Subsets with factorials: three choices per element.", tier: "standard" },
+  { name: "Helping Hiasat ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1105/E", difficulty: "2200", concepts: ["bitmasks", "brute force"], why: "Largest independent set.", tier: "standard" },
+  { name: "Prime Gift", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/912/E", difficulty: "2400", concepts: ["binary search", "dfs and similar"], why: "Products of primes, and a binary search.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Gray Code](/math/bitmask/gray-code).
+
+**Further reading:** [USACO Guide: Meet In The Middle](https://usaco.guide/gold/meet-in-the-middle)

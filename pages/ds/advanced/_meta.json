@@ -1,12 +1,10 @@
 {
   "index": "Overview",
   "van-emde-boas": "Van Emde Boas Tree",
-  "x-fast-trie": "X-Fast Trie",
-  "y-fast-trie": "Y-Fast Trie",
-  "fusion-tree": "Fusion Trees",
-  "succinct-trees": "Succinct Data Structures",
-  "dynamic-wavelet": "Dynamic Wavelet Trees",
-  "dynamic-strings": "Dynamic String Structures",
-  "kinetic-ds": "Kinetic Data Structures",
-  "persistent-dc": "Persistent Dynamic Connectivity"
+  "x-fast-trie": "X-Fast & Y-Fast Tries",
+  "fusion-tree": "Fusion Trees & 64-ary Trees",
+  "succinct-trees": "Succinct Structures",
+  "dynamic-wavelet": "Dynamic Wavelet Structures",
+  "dynamic-strings": "Dynamic Strings",
+  "kinetic-ds": "Kinetic Structures"
 }

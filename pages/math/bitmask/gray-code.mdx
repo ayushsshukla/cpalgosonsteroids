@@ -1,0 +1,104 @@
+---
+title: "Gray Code"
+description: "List all bit strings so that neighbours differ in just one bit, and use this to save a factor of n"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Gray Code
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Bit Operations & Tricks", href: "/math/bitmask/bit-operations" }]} />
+
+Counting from 3 to 4 in binary changes three bits: $011 \to 100$. A **Gray code** lists all bit strings so that each differs from the next in **exactly one bit**:
+
+$$000,\; 001,\; 011,\; 010,\; 110,\; 111,\; 101,\; 100$$
+
+Even the last and the first differ in only one bit.
+
+## Building it
+
+Take the list for $n - 1$ bits. Write it once with a 0 in front, then **backwards** with a 1 in front:
+
+```
+00           0 00
+01           0 01
+11   →       0 11
+10           0 10
+             1 10    ← mirrored
+             1 11
+             1 01
+             1 00
+```
+
+At the seam only the first bit changes, because of the mirror. Everywhere else, the smaller list guarantees it.
+
+## The formula
+
+The $i$-th entry is
+
+$$g(i) = i \oplus \lfloor i/2 \rfloor$$
+
+To get back from $g$ to $i$, compute the XOR of $g, g/2, g/4, \dots$
+
+```cpp filename="gray.hpp"
+uint64_t gray(uint64_t i) { return i ^ i >> 1; }
+uint64_t gray_index(uint64_t g) {                 // inverse
+    for (int s = 32; s; s /= 2) g ^= g >> s;
+    return g;
+}
+```
+
+**Which bit changes from $i - 1$ to $i$?** Exactly bit number `countr_zero(i)`: the position of the lowest 1 in $i$. So bit 0 changes in every second step, bit 1 in every fourth, and so on.
+
+## Why this is useful
+
+If you go through all subsets in this order, one element enters or leaves in each step. So you can **update** a result, and need not compute it again.
+
+**Example.** Compute a value for each of the $2^n$ subsets, where adding or removing an element costs $O(1)$. Then the total is $O(2^n)$, not $O(n 2^n)$.
+
+```cpp filename="gray_subsets.hpp"
+// Visits all subsets of {0..n-1} with one change per step. flip(i, true) adds i, flip(i, false) removes it.
+template <class Flip, class Visit>
+void each_subset(int n, Flip flip, Visit visit) {
+    uint64_t s = 0;
+    visit(s);
+    for (uint64_t i = 1; i < 1ULL << n; i++) {
+        int b = countr_zero(i);
+        s ^= 1ULL << b;
+        flip(b, s >> b & 1);
+        visit(s);
+    }
+}
+```
+
+A famous use is **Ryser's formula** for the permanent of a matrix (the number of perfect matchings in a bipartite graph). It sums over all sets of columns, with $n$ row sums for each set. In Gray code order, each step changes only one column: $O(n 2^n)$ in place of $O(n^2 2^n)$.
+
+## Other connections
+
+- **Towers of Hanoi.** The disk to move in step $i$ is number `countr_zero(i)`: the same sequence.
+- **Walks on a cube.** A Gray code is a round trip that visits every corner of the $n$-dimensional cube exactly once.
+- **Two-dimensional tables.** If rows and columns are labelled with Gray codes, cells next to each other differ in one bit.
+- **Rotary sensors.** When a wheel moves between two marks, only one bit can be misread, so the error is at most one step.
+
+## Building on it: constructions
+
+Many constructive problems ask for an order in which neighbours differ in a controlled way. "Exactly $k$ bits differ", or "the XOR of neighbours is in a given set", can often be reduced to a Gray code. If the set contains $n$ independent vectors $v_0, \dots, v_{n-1}$ (see [XOR basis](/math/linear-algebra/xor-basis)), then changing bit $b$ becomes XOR with $v_b$, and all $2^n$ numbers are reached.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Gray Code", platform: "CSES", link: "https://cses.fi/problemset/task/2205", difficulty: "—", concepts: [], why: "Print the list.", tier: "warmup" },
+  { name: "Tower of Hanoi", platform: "CSES", link: "https://cses.fi/problemset/task/2165", difficulty: "—", concepts: [], why: "Find the connection.", tier: "standard" },
+  { name: "Magical Permutation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1163/E", difficulty: "2400", concepts: ["bitmasks", "brute force"], why: "XOR of neighbours from a given set.", tier: "standard" },
+  { name: "Binary Table", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/662/C", difficulty: "2600", concepts: ["bitmasks", "brute force"], why: "Flip rows and columns.", tier: "advanced" }
+]} />
+## Where to go next
+
+You have finished the bitmask section. Continue with [Walsh–Hadamard Transform](/math/polynomials/fwht) or [XOR Basis](/math/linear-algebra/xor-basis).
+
+**Further reading:** [cp-algorithms: Gray code](https://cp-algorithms.com/algebra/gray-code.html)

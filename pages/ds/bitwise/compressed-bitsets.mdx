@@ -1,0 +1,123 @@
+---
+title: "Compressed Bitsets"
+description: "Sets of numbers in a huge range, with little memory and fast union and intersection. Roaring bitmaps, built step by step"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Compressed Bitsets
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Bitset Optimizations", href: "/ds/bitwise/bitset-optimizations" }]} />
+
+A bitset over all 32-bit numbers takes 512 MB, even if it holds just ten elements. A sorted list of ten elements takes 40 bytes, but for two billion elements the list would need 8 GB.
+
+So neither is always right. Search engines and databases store millions of such sets, so they use both at once.
+
+## The idea: decide block by block
+
+Cut the range of numbers into blocks of $2^{16} = 65536$. The upper 16 bits of a number say which block it is in, and the lower 16 bits give its place inside the block.
+
+For every block that is not empty, choose the smaller form:
+
+| Elements in the block | Stored as | Size |
+|--|--|--|
+| at most 4096 | sorted list of 16-bit numbers | 2 bytes each, at most 8 KB |
+| more than 4096 | bitset of 65536 bits | always 8 KB |
+
+At exactly 4096 elements both need 8 KB, and this is where the limit comes from. Empty blocks cost nothing. So a set never uses much more than 16 bits per element.
+
+This design is called **Roaring bitmap**. A third form, a list of *runs* ("from 100 to 5000"), is used for long consecutive stretches.
+
+## Operations
+
+Union and intersection go through the two lists of blocks in order, as when merging sorted lists. If only one set has a block, it is kept or dropped as a whole. If both have it, there are three cases:
+
+- list and list: merge with two pointers
+- list and bitset: look up each list element in the bitset
+- bitset and bitset: 1024 word operations
+
+```cpp filename="roaring.hpp"
+// A set of 32-bit numbers with compact storage. add and contains are fast; intersection goes block by block.
+struct CompactSet {
+    static constexpr int LIMIT = 4096;
+    struct Block {
+        int count = 0;
+        vector<uint16_t> list;                    // used while count <= LIMIT, sorted
+        vector<uint64_t> bits;                    // used afterwards: 1024 words
+        bool contains(uint16_t x) const {
+            if (!bits.empty()) return bits[x >> 6] >> (x & 63) & 1;
+            return binary_search(list.begin(), list.end(), x);
+        }
+        bool add(uint16_t x) {
+            if (contains(x)) return false;
+            count++;
+            if (!bits.empty()) { bits[x >> 6] |= 1ULL << (x & 63); return true; }
+            list.insert(lower_bound(list.begin(), list.end(), x), x);
+            if (count > LIMIT) {                  // switch to the other form
+                bits.assign(1024, 0);
+                for (uint16_t y : list) bits[y >> 6] |= 1ULL << (y & 63);
+                vector<uint16_t>().swap(list);
+            }
+            return true;
+        }
+        template <class F> void each(F f) const {
+            for (uint16_t y : list) f(y);
+            for (int w = 0; w < (int)bits.size(); w++)
+                for (uint64_t b = bits[w]; b; b &= b - 1) f(uint16_t(w * 64 + countr_zero(b)));
+        }
+    };
+    map<uint16_t, Block> blocks;
+    size_t size = 0;
+    void add(uint32_t x) { size += blocks[x >> 16].add(x & 65535); }
+    bool contains(uint32_t x) const {
+        auto it = blocks.find(x >> 16);
+        return it != blocks.end() && it->second.contains(x & 65535);
+    }
+    size_t common(const CompactSet& o) const {    // size of the intersection
+        size_t res = 0;
+        for (auto& [key, a] : blocks) {
+            auto it = o.blocks.find(key);
+            if (it == o.blocks.end()) continue;
+            const Block& b = it->second;
+            if (!a.bits.empty() && !b.bits.empty())
+                for (int w = 0; w < 1024; w++) res += popcount(a.bits[w] & b.bits[w]);
+            else {
+                const Block &small = a.bits.empty() ? a : b, &other = a.bits.empty() ? b : a;
+                small.each([&](uint16_t x) { res += other.contains(x); });
+            }
+        }
+        return res;
+    }
+};
+```
+
+## A contest version: the two-level bitset
+
+You rarely need compression in a contest. But a related idea helps: a bitset with a **summary**, in which bit $j$ says "word $j$ is not empty". With it, the next element is found without scanning long empty stretches. Adding more summary levels gives the [64-ary tree](/ds/advanced/fusion-tree), one of the fastest sets of integers there is.
+
+## Rank and select
+
+Two questions about a bitset come up again and again:
+
+- **rank($i$):** how many ones are there before position $i$?
+- **select($k$):** where is the $k$-th one?
+
+Store the number of ones before each word, plus one `popcount` in the last word, and `rank` takes $O(1)$. This is the base of [wavelet matrices](/ds/strings/wavelet-strings) and [succinct structures](/ds/advanced/succinct-trees).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Counting Bits", platform: "CSES", link: "https://cses.fi/problemset/task/1146", difficulty: "—", concepts: [], why: "Think about how many ones each word holds.", tier: "warmup" },
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "A bitset with summaries is the fastest solution.", tier: "standard" },
+  { name: "Distinct Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/1621", difficulty: "—", concepts: [], why: "Solve it with the class above, and compare its memory with that of a set.", tier: "standard" }
+]} />
+## Where to go next
+
+[Binary Trie](/ds/trie/binary-trie), or the section on [probabilistic structures](/ds/probabilistic), which save even more memory by being wrong occasionally.
+
+**Further reading:** S. Chambi, D. Lemire, O. Kaser, R. Godin, *Better bitmap performance with Roaring bitmaps*, 2016 · [roaringbitmap.org](https://roaringbitmap.org/)

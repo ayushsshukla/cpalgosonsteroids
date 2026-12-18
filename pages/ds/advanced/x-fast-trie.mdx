@@ -1,0 +1,110 @@
+---
+title: "X-Fast & Y-Fast Tries"
+description: "Binary search on the levels of a trie finds neighbours in O(log log U). With small groups, the memory becomes linear"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# X-Fast & Y-Fast Tries
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-legendary">Legendary</span>
+</div>
+
+<Prerequisites items={[{ title: "Binary Trie", href: "/ds/trie/binary-trie" }, { title: "Hash Tables", href: "/ds/probabilistic/hash-tables" }]} />
+
+Store integers with $w$ bits in a [binary trie](/ds/trie/binary-trie). To find the neighbours of $x$, walk down along the bits of $x$ as far as possible. That takes $w$ steps. For 32-bit numbers it is no better than a balanced tree.
+
+## X-fast: search the depth, not the path
+
+We only need the place where the path of $x$ *ends*: the **longest prefix** of $x$ that exists in the trie.
+
+If a prefix of length 10 exists, so do all shorter ones. So we can use **binary search on the length**. Put all nodes of each level into a hash table. Then "does this prefix exist?" takes $O(1)$, and the search needs only $\log_2 w$ lookups: 5 for 32 bits.
+
+At the end of the path, one child is missing. If the *right* child is missing, then the predecessor of $x$ is the largest leaf in the left subtree. So in each node, store the smallest and largest leaf below it. The leaves form a doubly linked list, which then gives the successor as well.
+
+```cpp filename="x_fast.hpp"
+// Set of 32-bit integers. next/prev: O(log 32) hash lookups. insert: O(32). Memory O(32 n).
+struct XFastTrie {
+    static constexpr int W = 32;
+    struct Info { uint32_t mn, mx; };             // smallest and largest element with this prefix
+    vector<unordered_map<uint32_t, Info>> level;  // level[d]: prefixes of length d
+    map<uint32_t, pair<ll, ll>> link;             // neighbours of each element (a hash table would do as well)
+    XFastTrie() : level(W + 1) {}
+    static uint32_t prefix(uint32_t x, int d) { return d ? x >> (W - d) : 0; }
+
+    // Largest element <= x, or -1.
+    ll floor(uint32_t x) const {
+        if (level[0].empty()) return -1;
+        int lo = 0, hi = W;                       // the longest existing prefix has a length in [lo, hi]
+        while (lo < hi) {
+            int mid = (lo + hi + 1) / 2;
+            if (level[mid].count(prefix(x, mid))) lo = mid; else hi = mid - 1;
+        }
+        const Info& f = level[lo].at(prefix(x, lo));
+        if (lo == W) return x;
+        bool went_right = x >> (W - lo - 1) & 1;  // the missing child
+        return went_right ? (ll)f.mx : link.at(f.mn).first;
+    }
+    ll next(uint32_t x) const {                   // smallest element > x, or -1
+        ll p = floor(x);
+        return p >= 0 ? link.at(p).second : level[0].empty() ? -1 : (ll)level[0].at(0).mn;
+    }
+    void insert(uint32_t x) {
+        ll p = floor(x);
+        if (p == x) return;
+        ll n = next(x);
+        link[x] = {p, n};
+        if (p >= 0) link[p].second = x;
+        if (n >= 0) link[n].first = x;
+        for (int d = 0; d <= W; d++) {
+            auto [it, fresh] = level[d].try_emplace(prefix(x, d), Info{x, x});
+            it->second.mn = min(it->second.mn, x);
+            it->second.mx = max(it->second.mx, x);
+        }
+    }
+};
+```
+
+Two weaknesses remain: an insertion touches all $w$ levels, and each element is stored in $w$ hash tables.
+
+## Y-fast: groups
+
+A standard trick repairs both. Put the elements, in sorted order, into **groups** of about $w$ consecutive ones. Every group is a small balanced tree. Only one representative per group goes into the x-fast trie.
+
+- **Memory:** there are $n/w$ representatives with $w$ entries each. That is $O(n)$.
+- **Search:** find the group with the x-fast trie in $O(\log w)$, then search inside the group in $O(\log w)$.
+- **Insert:** usually only the group changes. A group must be split when it exceeds $2w$ elements. This costs $O(w)$, but happens only after $w$ insertions. So it is $O(1)$ amortized.
+
+All operations run in $O(\log \log U)$ expected amortized time, with linear memory.
+
+<Callout type="tip" title="Indirection">
+"Put small groups at the bottom, and use the expensive structure only on one representative per group" is one of the most powerful general tricks. You have met it in [sqrt decomposition](/ds/sqrt/sqrt-decomposition) and in the [O(n) sparse table](/ds/sparse/fischer-heun).
+</Callout>
+
+## Compared
+
+| | Search | Insert | Memory |
+|--|--|--|--|
+| Balanced tree | $O(\log n)$ | $O(\log n)$ | $O(n)$ |
+| [Van Emde Boas](/ds/advanced/van-emde-boas) | $O(\log w)$ | $O(\log w)$ | $O(U)$, or $O(n)$ with hashing and groups |
+| X-fast | $O(\log w)$ | $O(w)$ | $O(nw)$ |
+| Y-fast | $O(\log w)$ | $O(\log w)$ amortized | $O(n)$ |
+
+## A useful relative
+
+Binary search on the prefix length also works for **strings**. With [rolling hashes](/ds/strings/rolling-hash) of all prefixes in a table, you find the longest prefix of a query that occurs in a dictionary with $O(\log L)$ lookups.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Predecessor Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/predecessor_problem", difficulty: "—", concepts: [], why: "Test your implementation.", tier: "standard" },
+  { name: "Maximum Xor Subarray", platform: "CSES", link: "https://cses.fi/problemset/task/1655", difficulty: "—", concepts: [], why: "The plain binary trie.", tier: "standard" }
+]} />
+## Where to go next
+
+[Fusion Trees & 64-ary Trees](/ds/advanced/fusion-tree).
+
+**Further reading:** D. Willard, *Log-Logarithmic Worst-Case Range Queries Are Possible in Space Θ(N)*, 1983

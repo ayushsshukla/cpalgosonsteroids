@@ -1,9 +1,18 @@
 {
   "index": "Overview",
-  "binary-trie-ds": "Binary Trie",
-  "xor-basis": "XOR Basis",
-  "persistent-xor-basis": "Persistent XOR Basis",
-  "sos-ds": "SOS DP Structures",
   "bitset-optimizations": "Bitset Optimizations",
-  "compressed-bitsets": "Compressed Bitsets"
+  "persistent-xor-basis": "XOR Basis on Ranges",
+  "compressed-bitsets": "Compressed Bitsets",
+  "binary-trie-ds": {
+    "title": "Binary Trie →",
+    "href": "/ds/trie/binary-trie"
+  },
+  "xor-basis": {
+    "title": "XOR Basis →",
+    "href": "/math/linear-algebra/xor-basis"
+  },
+  "sos-ds": {
+    "title": "SOS DP →",
+    "href": "/math/bitmask/sos-dp"
+  }
 }

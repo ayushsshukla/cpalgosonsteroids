@@ -1,0 +1,126 @@
+---
+title: "Bit Operations & Tricks"
+description: "The six operators, sets as numbers, and the handful of tricks that come up again and again"
+---
+
+import { Callout } from '../../../components/Callout'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bit Operations & Tricks
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+Computers store numbers in binary. The number 13 is $1101_2$, since $8 + 4 + 1 = 13$. Bits are numbered from the right, starting at 0. So in 13, the bits 0, 2 and 3 are set.
+
+## The operators
+
+Each works on all bits at once, bit by bit.
+
+| Operator | Bit is 1 if | Example with 1100 and 1010 |
+|--|--|--|
+| `a & b` (and) | both are 1 | 1000 |
+| `a \| b` (or) | at least one is 1 | 1110 |
+| `a ^ b` (xor) | exactly one is 1 | 0110 |
+| `~a` | it was 0 | flips all 32 or 64 bits |
+| `a << k` | shift left by $k$ | multiplies by $2^k$ |
+| `a >> k` | shift right by $k$ | divides by $2^k$, rounding down |
+
+<Callout type="warning" title="Brackets">
+`&`, `|` and `^` bind more weakly than `==`. The expression `a & 1 == 0` means `a & (1 == 0)`. Always write `(a & 1) == 0`.
+</Callout>
+
+## Numbers as sets
+
+| Set | Code |
+|--|--|
+| $\{i\}$ | `1 << i` |
+| all of $0..n-1$ | `(1 << n) - 1` |
+| is $i$ in $S$? | `S >> i & 1` |
+| add $i$ | `S \| 1 << i` |
+| remove $i$ | `S & ~(1 << i)` |
+| flip $i$ | `S ^ 1 << i` |
+| union, intersection | `S \| T`, `S & T` |
+| $S$ without $T$ | `S & ~T` |
+| is $S$ a subset of $T$? | `(S & T) == S` |
+| complement within $0..n-1$ | `((1 << n) - 1) ^ S` |
+
+For more than 31 elements, write `1LL << i`. Otherwise the shift overflows.
+
+## Counting and finding bits
+
+```cpp filename="bits.hpp"
+int size_of(uint64_t s) { return popcount(s); }            // number of ones
+int lowest(uint64_t s) { return countr_zero(s); }          // position of the lowest one, s != 0
+int highest(uint64_t s) { return 63 - countl_zero(s); }    // position of the highest one, s != 0
+bool power_of_two(uint64_t s) { return s && !(s & (s - 1)); }
+
+// All elements of a set, smallest first. O(size of the set).
+vector<int> elements(uint64_t s) {
+    vector<int> out;
+    for (; s; s &= s - 1) out.push_back(countr_zero(s));
+    return out;
+}
+
+// The next larger number with the same number of ones. Goes through all sets of size k in order.
+uint64_t next_same_size(uint64_t s) {                      // s != 0
+    uint64_t low = s & -s, up = s + low;
+    return up | (((s ^ up) >> 2) / low);
+}
+```
+
+These functions need C++20. Before that, use `__builtin_popcountll(s)`, `__builtin_ctzll(s)` and `63 - __builtin_clzll(s)`.
+
+## Why `s & (s - 1)` removes the lowest one
+
+Subtracting 1 turns the lowest 1 into 0, and all zeros to its right into ones. Everything further left stays:
+
+```
+s          = 1 0 1 1 0 0 0
+s - 1      = 1 0 1 0 1 1 1
+s & (s-1)  = 1 0 1 0 0 0 0
+```
+
+For the same reason, `s & -s` leaves **only** the lowest 1. This is what drives the [Fenwick tree](/ds/fenwick/classic-bit).
+
+## Facts about XOR
+
+- $x \oplus x = 0$ and $x \oplus 0 = x$. So equal pairs cancel out. If every number occurs twice except one, the XOR of all numbers is that one.
+- XOR can be undone by itself. So prefix XORs work like [prefix sums](/ds/basic/prefix-difference).
+- $a + b = (a \oplus b) + 2\,(a \mathbin{\&} b)$. XOR is addition without carrying, and AND shows where carries arise.
+- $0 \oplus 1 \oplus \dots \oplus n$ is $n, 1, n+1, 0$ for $n \bmod 4 = 0, 1, 2, 3$.
+
+## Think bit by bit
+
+The bits do not influence each other in AND, OR and XOR. So for a sum over many XORs, count each bit **separately**.
+
+**Example.** The sum of $a_i \oplus a_j$ over all pairs: if $c$ of the $n$ numbers have bit $b$ set, then $c (n - c)$ pairs differ there. The total is $\sum_b 2^b \cdot c_b (n - c_b)$.
+
+## From the top down
+
+To *maximise* something with bits, decide from the highest bit to the lowest. One higher bit is worth more than all lower ones together: $2^b \gt 2^{b-1} + \dots + 1$. So the greedy choice is right.
+
+## Common mistakes
+
+1. **`1 << 40`** is undefined. Use `1LL << 40`.
+2. **Missing brackets** around `&`.
+3. **Shifting negative numbers** or by 64 and more. Use unsigned types if in doubt.
+4. **`popcount(0)` is fine, `countr_zero(0)` is 64,** but `__builtin_ctz(0)` is undefined.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Bit Strings", platform: "CSES", link: "https://cses.fi/problemset/task/1617", difficulty: "—", concepts: [], why: "How many are there?", tier: "warmup" },
+  { name: "Counting Bits", platform: "CSES", link: "https://cses.fi/problemset/task/1146", difficulty: "—", concepts: [], why: "Bits in all numbers from 1 to n.", tier: "warmup" },
+  { name: "Xor Pyramid Peak", platform: "CSES", link: "https://cses.fi/problemset/task/2419", difficulty: "—", concepts: [], why: "Which elements survive?", tier: "standard" },
+  { name: "Rock and Lever", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1420/B", difficulty: "1200", concepts: ["bitmasks", "math"], why: "Pairs with the same highest bit.", tier: "standard" },
+  { name: "Johnny and Another Rating Drop", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1362/C", difficulty: "1400", concepts: ["bitmasks", "greedy"], why: "Differences between neighbouring numbers.", tier: "standard" },
+  { name: "AND, OR and square sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1368/D", difficulty: "1700", concepts: ["bitmasks", "greedy"], why: "AND and OR: where do the bits go?", tier: "standard" },
+  { name: "Take a Guess", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1556/D", difficulty: "1800", concepts: ["bitmasks", "constructive algorithms"], why: "Find numbers through AND and OR queries.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Submask Enumeration](/math/bitmask/submask-enumeration).
+
+**Further reading:** [cp-algorithms: Bit manipulation](https://cp-algorithms.com/algebra/bit-manipulation.html) · [CSES Book, chapter 10](https://cses.fi/book/book.pdf)

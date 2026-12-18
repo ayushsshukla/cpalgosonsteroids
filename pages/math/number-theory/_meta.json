@@ -5,6 +5,7 @@
   "divisors": "Divisors & Multiplicative Functions",
   "euler-phi": "Euler Phi Function",
   "mobius": "Möbius Function & Inversion",
+  "diophantine": "Linear Diophantine Equations",
   "crt": "Chinese Remainder Theorem",
   "primitive-roots": "Primitive Roots",
   "discrete-log": "Discrete Logarithm",

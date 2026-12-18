@@ -10,9 +10,9 @@ const config: DocsThemeConfig = {
     </span>
   ),
   project: {
-    link: 'https://github.com/cp-algorithms-steroids/handbook'
+    link: 'https://github.com/ayushsshukla/cpalgosonsteroids'
   },
-  docsRepositoryBase: 'https://github.com/cp-algorithms-steroids/handbook/tree/main',
+  docsRepositoryBase: 'https://github.com/ayushsshukla/cpalgosonsteroids/tree/main',
   footer: {
     text: (
       <span>
@@ -64,10 +64,10 @@ const config: DocsThemeConfig = {
   primaryHue: 245,
   primarySaturation: 90,
   banner: {
-    key: 'cp-steroids-v1',
+    key: 'cp-steroids-v2',
     text: (
       <span>
-        🏆 The most comprehensive CP reference ever built — Mathematics + Data Structures, ICPC to IOI level.
+        Learn competitive programming step by step: plain explanations, tested code, real problems.
       </span>
     )
   }

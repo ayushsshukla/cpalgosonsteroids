@@ -41,6 +41,7 @@ const platformColors: Record<string, string> = {
   POI:        'bg-pink-500/20 text-pink-300',
   BOI:        'bg-teal-500/20 text-teal-300',
   CodeChef:   'bg-amber-500/20 text-amber-300',
+  'Library Checker': 'bg-lime-500/20 text-lime-300',
   Kattis:     'bg-cyan-500/20 text-cyan-300'
 }
 

@@ -4,7 +4,7 @@
   "description": "CP Algorithms on Steroids — The Definitive Competitive Programming Handbook",
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "NODE_OPTIONS=--max-old-space-size=6144 next build",
     "start": "next start",
     "lint": "next lint"
   },

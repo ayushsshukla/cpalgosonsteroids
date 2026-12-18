@@ -1,263 +1,141 @@
 ---
-title: Advanced DP Speedups & Monotonicity
-description: Divide & Conquer DP, Knuth's optimization, Slope Trick, Monotonic Queue optimization, and Monge matrix SMAWK row-minimums
+title: "Monotone Queue & Choosing a Speed-Up"
+description: "A minimum over a sliding window in O(1), and a table that leads from your recurrence to the right technique"
 ---
 
-import { Callout } from '../../components/Callout'
-import { ComplexityTable } from '../../components/ComplexityTable'
 import { Prerequisites } from '../../components/Prerequisites'
 import { ProblemTable } from '../../components/ProblemTable'
-import { FormulaBox } from '../../components/FormulaBox'
 
-# Dynamic Programming: Advanced Speedups & Monotonicity
+# Monotone Queue & Choosing a Speed-Up
 
 <div className="flex gap-2 mb-4">
-  <span className="badge badge-hard">Hard</span>
-  <span className="badge badge-expert">Expert</span>
-  <span className="badge badge-legendary">Legendary</span>
+  <span className="badge badge-medium">Medium</span>
 </div>
 
-<Prerequisites items={[
-  { title: "DP Foundations", href: "/dp/foundations" },
-  { title: "Classical Dimensions", href: "/dp/classical-dimensions" },
-  { title: "Monotonic Deques & Priority Queues", href: "/ds/heap" }
-]} />
+<Prerequisites items={[{ title: "Deque", href: "/ds/basic/deque" }, { title: "What Is DP?", href: "/dp/foundations" }]} />
 
-When state transitions have optimal decision boundaries that are monotonic, we can bypass searching the entire state space. This module covers Divide & Conquer DP, Knuth's interval reduction, Slope Trick (maintaining piecewise linear convex functions), Monotonic Queue sliding windows, and the row-minimum SMAWK algorithm.
+**The problem.** A frog jumps over stones and may jump up to $k$ stones ahead. Landing on stone $i$ costs $c_i$. What is the cheapest way to the last one?
 
----
+$$dp[i] = c_i + \min_{i - k \le j \lt i} dp[j]$$
 
-## 1. Divide & Conquer (D&C) DP
-D&C DP applies to recurrences of the form:
-$$dp[i][j] = \min_{k < j} (dp[i-1][k] + C(k, j))$$
-This has a naive runtime of $O(K \cdot N^2)$ where $K$ is the row count.
+With $n = 10^6$ and $k = 10^5$, trying all $j$ is too slow. But the window $[i-k, i-1]$ only moves to the right by one.
 
-### The Monotonicity Property:
-Let $opt[i][j]$ be the optimal split point $k$ that minimizes $dp[i][j]$. If the optimal decision index satisfies:
-$$opt[i][j] \le opt[i][j+1]$$
-we say the transitions exhibit **decision monotonicity**.
+## The queue
 
-<Callout type="theorem" title="Quadrangle Inequality (QI) / Monge Arrays">
-Decision monotonicity is guaranteed if the transition cost function $C(a, b)$ is a **Monge Array** (or satisfies the Quadrangle Inequality):
-$$C(a, c) + C(b, d) \le C(a, d) + C(b, c) \quad \text{for } a \le b \le c \le d$$
-Intuitively: the cost of cross-overlapping pairs is smaller than or equal to the cost of nested pairs.
-</Callout>
+Keep a deque of candidates, from left to right with **increasing** $dp$ values. The first one is the minimum.
 
-### D&C DP Algorithm ($O(K \cdot N \log N)$ total):
-At each row $i$, we define a recursive function `solve(l, r, opt_l, opt_r)`:
-1. Compute the midpoint $mid = (l + r)/2$.
-2. Naively search for the optimal split point $opt \in [opt\_l, \min(mid, opt\_r)]$ that minimizes $dp[i][mid]$.
-3. Since decision monotonicity holds:
-   * Any state to the left of $mid$ has its optimum in $[opt\_l, opt]$.
-   * Any state to the right of $mid$ has its optimum in $[opt, opt\_r]$.
-4. Recursively call `solve(l, mid-1, opt_l, opt)` and `solve(mid+1, r, opt, opt_r)`.
+- **New candidate $j$:** remove all at the end with $dp \ge dp[j]$. They are older *and* not better, so they will never be needed again. Then append $j$.
+- **The window moves:** if the first one has left the window, remove it.
 
-```cpp
-// C++ Divide & Conquer DP Row Transition Template
-vector<ll> dp_prev, dp_curr;
+Each element enters and leaves once: $O(n)$ in total.
 
-void compute(int l, int r, int opt_l, int opt_r) {
-    if (l > r) return;
-    int mid = l + (r - l) / 2;
-    
-    int opt = -1;
-    ll best_val = 1e18;
-    
-    // Search for optimal split point in the bounded range
-    for (int k = opt_l; k <= min(mid, opt_r); k++) {
-        ll val = dp_prev[k] + get_cost(k + 1, mid);
-        if (val < best_val) {
-            best_val = val;
-            opt = k;
-        }
+```cpp filename="window_dp.hpp"
+// Cheapest way from stone 0 to stone n-1 with jumps of 1..k. Landing on i costs c[i] (also on 0). O(n).
+ll cheapest_jumps(const vector<ll>& c, int k) {
+    int n = c.size();
+    vector<ll> dp(n);
+    deque<int> q;
+    dp[0] = c[0];
+    for (int i = 1; i < n; i++) {
+        while (!q.empty() && dp[q.back()] >= dp[i - 1]) q.pop_back();
+        q.push_back(i - 1);
+        if (q.front() < i - k) q.pop_front();
+        dp[i] = c[i] + dp[q.front()];
     }
-    
-    dp_curr[mid] = best_val;
-    
-    // Divide and Conquer search space
-    compute(l, mid - 1, opt_l, opt);
-    compute(mid + 1, r, opt, opt_r);
+    return dp[n - 1];
 }
 ```
 
----
+## With an extra term
 
-## 2. Knuth's Optimization ($O(N^2)$ interval DP)
-Knuth's optimization applies to interval DP of the form:
-$$dp[i][j] = \min_{i < k < j} (dp[i][k] + dp[k][j]) + C(i, j)$$
-A naive split point search over $k$ takes $O(N^3)$ total time.
+If the recurrence is $dp[i] = \min_j (dp[j] + f(j)) + g(i)$, put $dp[j] + f(j)$ into the queue. Typical: $\text{cost} = s_i - s_j$ with prefix sums $s$. Then compare $dp[j] - s_j$.
 
-### Bounding the Split Point:
-If the cost function $C(i, j)$ satisfies the Quadrangle Inequality and is monotonic, Knuth proved that the optimal split point $opt[i][j]$ satisfies:
-$$opt[i][j-1] \le opt[i][j] \le opt[i+1][j]$$
+**A cost such as $|i - j|$** depends on both. Split it in two cases, $j \lt i$ and $j \gt i$: one queue from the left, one from the right.
 
-By restricting our search loop for $k$ to $[opt[i][j-1], opt[i+1][j]]$, the sum of the search ranges telescopes perfectly over the DP table. The complexity reduces to **exactly $O(N^2)$**!
+## Bounded knapsack in O(nW)
 
-```cpp
-// C++ Knuth Optimization Interval DP
-vector<vector<ll>> dp(N, vector<ll>(N, 1e18));
-vector<vector<int>> opt(N, vector<int>(N, 0));
+Item with weight $w$, value $v$ and at most $k$ copies:
 
-for (int i = 0; i < N - 1; i++) {
-    dp[i][i+1] = 0; // base case (length 1)
-    opt[i][i+1] = i;
-}
+$$new[c] = \max_{0 \le t \le k} \bigl( old[c - t w] + t v \bigr)$$
 
-for (int len = 2; len <= N; len++) {
-    for (int i = 0; i <= N - len; i++) {
-        int j = i + len - 1;
-        
-        // Knuth's restricted range
-        int k_start = opt[i][j-1];
-        int k_end = opt[i+1][j];
-        
-        for (int k = k_start; k <= k_end; k++) {
-            ll val = dp[i][k] + dp[k][j] + cost[i][j];
-            if (val < dp[i][j]) {
-                dp[i][j] = val;
-                opt[i][j] = k;
+Only capacities with the **same remainder** modulo $w$ interact. Within one remainder, write $c = r + m w$. Then it is a window maximum over $old[r + jw] - j v$, with $j$ from $m - k$ to $m$.
+
+```cpp filename="bounded_knapsack_fast.hpp"
+// Item i at most k[i] times, total weight <= W. O(n W).
+ll bounded_knapsack(int W, const vector<int>& w, const vector<ll>& v, const vector<int>& k) {
+    vector<ll> dp(W + 1);
+    for (size_t i = 0; i < w.size(); i++) {
+        auto old = dp;
+        for (int r = 0; r < w[i] && r <= W; r++) {
+            deque<pair<int, ll>> q;               // {j, old[r + j w] - j v}, values decreasing
+            for (int m = 0; r + (ll)m * w[i] <= W; m++) {
+                ll x = old[r + m * w[i]] - m * v[i];
+                while (!q.empty() && q.back().second <= x) q.pop_back();
+                q.push_back({m, x});
+                if (q.front().first < m - k[i]) q.pop_front();
+                dp[r + m * w[i]] = q.front().second + m * v[i];
             }
         }
     }
+    return dp[W];
 }
 ```
 
----
+## If the window jumps around
 
-## 3. Slope Trick
-Slope Trick is a highly niche, elite technique used to maintain a **piecewise linear convex function** $f(x)$ under operations.
-A function $f(x)$ is piecewise linear and convex if its derivative (slope) is a non-decreasing step function.
+The queue needs both ends of the window to move only to the right. If they do not, use a [segment tree](/ds/segment-tree/basic), or a [sparse table that grows at its end](/ds/sparse/sparse-table): $O(\log n)$ per step.
 
-### Representation of $f(x)$:
-We represent $f(x)$ using three parameters:
-1. $f_{min}$: The minimum value of the function.
-2. `L`: A max-heap storing the x-coordinates of slope-changing points where the slope increments by $1$ in the region $x \le x_{min}$ (slopes are negative).
-3. `R`: A min-heap storing the x-coordinates of slope-changing points where the slope increments by $1$ in the region $x \ge x_{min}$ (slopes are positive).
+## Which speed-up do I need?
 
-### Example Application: CSES "Increasing Subarray II"
-*“Given an array $A$, find the minimum operations to make the array strictly increasing (i.e. $A[i] < A[i+1]$).”*
-First, transform the array: $B[i] = A[i] - i$. Now the condition is to make $B$ non-decreasing ($B[i] \le B[i+1]$).
-Let $f_i(x)$ be the minimum cost to make prefix $1..i$ non-decreasing, ending with value $\le x$.
-* Transition: $f_i(x) = |B[i] - x| + \min_{y \le x} f_{i-1}(y)$.
+Write down your recurrence and compare:
 
-### Slope Trick Implementation ($O(N \log N)$):
-```cpp
-// Slope Trick solution for making array non-decreasing
-ll solve_slope_trick(const vector<ll>& A) {
-    priority_queue<ll> L; // Max-heap representing negative slopes
-    ll ans = 0;
-    
-    for (int i = 0; i < A.size(); i++) {
-        ll val = A[i] - i; // coordinate transformation
-        
-        L.push(val);
-        // If the current element breaks the sorted order
-        if (L.top() > val) {
-            ans += L.top() - val; // The height of the minimum shifts up
-            L.pop();
-            L.push(val); // Insert the new slope transition point
-        }
-    }
-    return ans;
-}
-```
+| Form | Technique | Time |
+|--|--|--|
+| minimum over a window, value depends on $j$ only | monotone queue | $O(n)$ |
+| minimum over a prefix | running minimum | $O(n)$ |
+| over all $j$ with $a_j \lt a_i$ | [Fenwick tree](/ds/fenwick/bit-applications) over values | $O(n \log n)$ |
+| two such conditions | CDQ, [2D structures](/ds/fenwick/2d-bit) | $O(n \log^2 n)$ |
+| contains a product $x_i \cdot y_j$ | [hull trick](/math/optimization/convex-hull-trick), [examples](/dp/geometric) | $O(n)$ to $O(n \log n)$ |
+| $k$ groups, cost of a segment | [divide and conquer](/math/optimization/divide-conquer-dp) | $O(kn \log n)$ |
+| exactly $k$, with convex gains | [aliens trick](/math/optimization/aliens-trick) | $O(n \log V)$ |
+| intervals with a split | [Knuth](/math/optimization/knuth-optimization) | $O(n^2)$ |
+| $\lvert x - a_i \rvert$, with $x$ as a state | [slope trick](/math/optimization/slope-trick) | $O(n \log n)$ |
+| the same step very often | [matrix power](/dp/algebraic-structural) | $O(k^3 \log n)$ |
+| yes/no values | [bitset](/ds/bitwise/bitset-optimizations) | divided by 64 |
 
----
+**The cost of a segment changes when the right end moves?** For example "number of different values in $[j+1, i]$". Keep all $dp[j] + cost(j+1, i)$ in a [segment tree with range updates](/ds/segment-tree/lazy-propagation). Moving $i$ by one changes the cost for a *range* of $j$.
 
-## 4. Monotonic Queue Optimization (Sliding Window DP)
-Monotonic Queue optimization solves DP recurrences of the form:
-$$dp[i] = A[i] + \min_{i-W \le j < i} (dp[j] + cost[j])$$
-By maintaining a double-ended queue (`std::deque`) of indices where the values are stored in strictly increasing order, we can query the minimum of the sliding window of size $W$ in **$O(1)$ amortized** time.
+**Maximum of the segment as a cost,** $dp[i] = \min_j (dp[j] + \max(a_{j+1..i}))$: combine a [monotone stack](/ds/basic/stacks) with range updates.
 
-```cpp
-struct MonotonicQueueDP {
-    deque<int> dq; // Stores indices of candidates
-    
-    void insert(int idx, const vector<ll>& cost) {
-        while (!dq.empty() && cost[dq.back()] >= cost[idx]) {
-            dq.pop_back();
-        }
-        dq.push_back(idx);
-    }
-    
-    void remove_old(int min_idx) {
-        while (!dq.empty() && dq.front() < min_idx) {
-            dq.pop_front();
-        }
-    }
-    
-    int get_best() {
-        return dq.front();
-    }
-};
-```
+## Before you optimise
 
----
+1. **Are all states needed?** Maybe a dimension follows from the others.
+2. **Can value and state be swapped?** If the answer is small, use it as the state.
+3. **Is there a greedy solution** for a part of the decision?
 
-## 5. SMAWK Algorithm (Row-Minimums in $O(N + M)$)
-If we are given an $N \times M$ matrix $A$ that is **totally monotone** (which means for any $a < b$ and $c < d$, if $A[a][c] > A[b][c]$ then $A[a][d] > A[b][d]$), we can find the minimum element in *every single row* of the matrix in **$O(N + M)$** time!
+## Common mistakes
 
-While highly theoretical, SMAWK can be used to optimize D&C DP transitions from $O(N \log N)$ to **$O(N)$** on Monge matrices.
+1. **Adding candidate $i$ before computing $dp[i]$.**
+2. **The window off by one:** is $i - k$ still allowed?
+3. **`dp[q.back()] > ` or `>=`:** both are correct, but `>=` keeps the queue shorter.
 
----
-
-## Problems Checklist
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Sliding Window Cost",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1077",
-    difficulty: "Easy",
-    concepts: ["Monotonic Queue", "Prefix Sums"],
-    why: "Perfect practice for sliding window operations and median costs.",
-    tier: "warmup"
-  },
-  {
-    name: "Subarray Squares",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/2086",
-    difficulty: "Hard",
-    concepts: ["Divide & Conquer DP", "Quadrangle Inequality"],
-    why: "Classic O(K N log N) transition optimization of a prefix partition sum of squares.",
-    tier: "standard"
-  },
-  {
-    name: "Ciel and Gondolas",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/321/problem/E",
-    difficulty: "2600",
-    concepts: ["Divide & Conquer DP", "Fast I/O"],
-    why: "Requires high-speed D&C DP implementation to partition gondola assignments with strict time limits.",
-    tier: "advanced"
-  },
-  {
-    name: "Breaking String",
-    platform: "SPOJ",
-    link: "https://www.spoj.com/problems/BRKSTRNG/",
-    difficulty: "Hard",
-    concepts: ["Knuth Optimization"],
-    why: "Standard application of Knuth's split-point optimization on a string cutting task.",
-    tier: "standard"
-  },
-  {
-    name: "Buy Low Sell High",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/865/problem/D",
-    difficulty: "2400",
-    concepts: ["Slope Trick", "Greedy Heap"],
-    why: "A spectacular stock optimization problem that reduces to a simple Slope Trick using priority queues.",
-    tier: "advanced"
-  },
-  { name: "Bear and Bowling", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/573/E", difficulty: "3200", concepts: ["data structures", "greedy"], tier: "killer" },
-  { name: "Sonya and Problem Wihtout a Legend", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/713/C", difficulty: "2300", concepts: ["dp", "sortings"], tier: "advanced" }
+  { name: "Sliding Window Minimum", platform: "CSES", link: "https://cses.fi/problemset/task/3221", difficulty: "—", concepts: [], why: "Just the queue.", tier: "warmup" },
+  { name: "Watching Fireworks is Fun", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/372/C", difficulty: "2100", concepts: ["data structures", "dp"], why: "Windows over positions.", tier: "standard" },
+  { name: "Pictures with Kittens (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1077/F2", difficulty: "2100", concepts: ["data structures", "dp"], why: "At most k apart.", tier: "standard" },
+  { name: "Rudolf and k Bridges", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1941/E", difficulty: "1600", concepts: ["binary search", "data structures"], why: "One row after the other.", tier: "standard" },
+  { name: "Strip", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/487/B", difficulty: "2000", concepts: ["binary search", "data structures"], why: "A window whose start depends on the data.", tier: "standard" },
+  { name: "Cutlet", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/939/F", difficulty: "2400", concepts: ["data structures", "dp"], why: "Both directions.", tier: "standard" },
+  { name: "Blocking Elements", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1918/D", difficulty: "1900", concepts: ["binary search", "data structures"], why: "Binary search on top.", tier: "standard" },
+  { name: "Maximum Subarray Sum II", platform: "CSES", link: "https://cses.fi/problemset/task/1644", difficulty: "—", concepts: [], why: "Window over prefix sums.", tier: "standard" },
+  { name: "The Bakery", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/833/B", difficulty: "2200", concepts: ["binary search", "data structures"], why: "Range updates in a segment tree.", tier: "advanced" },
+  { name: "Animal Observation (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1304/F2", difficulty: "2400", concepts: ["data structures", "dp"], why: "Move a window over animals.", tier: "advanced" },
+  { name: "Linear Kingdom Races", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/115/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Projects as range updates.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Hull Trick: Worked Problems](/dp/geometric).
 
-## References
-
-1. **OI Wiki** — [Divide & Conquer DP](https://oi-wiki.org/dp/opt/div-and-conquer/)
-2. **Codeforces Blog** — [Slope Trick Explained](https://codeforces.com/blog/entry/77891)
-3. **OI Wiki** — [Knuth's Optimization](https://oi-wiki.org/dp/opt/knuth/)
-4. **Wikipedia** — [SMAWK Algorithm](https://en.wikipedia.org/wiki/SMAWK_algorithm)
+**Further reading:** [cp-algorithms: Minimum stack / queue](https://cp-algorithms.com/data_structures/stack_queue_modification.html)

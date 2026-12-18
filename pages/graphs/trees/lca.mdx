@@ -1,0 +1,170 @@
+---
+title: "Lowest Common Ancestor"
+description: "Where do two paths to the root meet? Three ways to answer it, and everything you can compute along the way"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Lowest Common Ancestor
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Trees", href: "/graphs/trees" }, { title: "Sparse Table", href: "/ds/sparse/sparse-table" }]} />
+
+**The problem.** In a company, every person has one boss. Who is the lowest common boss of $a$ and $b$?
+
+In a rooted tree, this is the **lowest common ancestor**, $lca(a, b)$. It matters because the path from $a$ to $b$ goes *up* to the LCA and then *down*:
+
+$$dist(a, b) = depth(a) + depth(b) - 2 \cdot depth(lca(a, b))$$
+
+## Binary lifting
+
+**Slow:** bring both to the same depth, then go up step by step until they meet: $O(n)$ in a deep tree.
+
+**Fast:** make large jumps. For each node store the ancestor $1, 2, 4, 8, \dots$ steps above:
+
+$$up[k][v] = up[k-1]\bigl[\,up[k-1][v]\,\bigr]$$
+
+"$2^k$ steps up" is "$2^{k-1}$ steps, twice". Any number of steps is then a sum of powers of two.
+
+1. Lift the deeper one to the depth of the other.
+2. If they are equal now, done.
+3. For $k$ from large to small: if the ancestors $2^k$ above **differ**, jump with both. Never jump to a common ancestor, as it might not be the lowest.
+4. Now both are just below the LCA. Go one step up.
+
+```cpp filename="lca.hpp"
+// Build O(n log n), queries O(log n). Also keeps the largest edge on each jump.
+struct LCA {
+    int L;
+    vector<int> depth;
+    vector<ll> dist;                              // distance from the root
+    vector<vector<int>> up;
+    vector<vector<ll>> mx;
+    LCA(const vector<vector<pair<int, ll>>>& g, int root = 0)
+        : L(bit_width(g.size())), depth(g.size()), dist(g.size()), up(L, vector<int>(g.size(), root)), mx(L, vector<ll>(g.size(), LLONG_MIN)) {
+        vector<int> order{root};
+        for (size_t i = 0; i < order.size(); i++)
+            for (int v = order[i]; auto [u, w] : g[v]) if (u != up[0][v]) {
+                up[0][u] = v; mx[0][u] = w; depth[u] = depth[v] + 1; dist[u] = dist[v] + w;
+                order.push_back(u);
+            }
+        for (int k = 1; k < L; k++)
+            for (size_t v = 0; v < g.size(); v++) {
+                up[k][v] = up[k - 1][up[k - 1][v]];
+                mx[k][v] = max(mx[k - 1][v], mx[k - 1][up[k - 1][v]]);
+            }
+    }
+    int lift(int v, int steps) const {            // steps <= depth[v]
+        for (int k = 0; steps; k++, steps /= 2) if (steps & 1) v = up[k][v];
+        return v;
+    }
+    pair<int, ll> query(int a, int b) const {     // {lca, largest edge on the path}; LLONG_MIN if a == b
+        ll best = LLONG_MIN;
+        if (depth[a] < depth[b]) swap(a, b);
+        for (int k = 0, s = depth[a] - depth[b]; s; k++, s /= 2) if (s & 1) { best = max(best, mx[k][a]); a = up[k][a]; }
+        if (a == b) return {a, best};
+        for (int k = L - 1; k >= 0; k--) if (up[k][a] != up[k][b]) {
+            best = max({best, mx[k][a], mx[k][b]});
+            a = up[k][a]; b = up[k][b];
+        }
+        return {up[0][a], max({best, mx[0][a], mx[0][b]})};
+    }
+    ll distance(int a, int b) const { return dist[a] + dist[b] - 2 * dist[query(a, b).first]; }
+    int kth(int a, int b, int k) const {          // the k-th node on the path from a to b; k = 0 is a itself
+        int c = query(a, b).first, down = depth[a] - depth[c];
+        return k <= down ? lift(a, k) : lift(b, depth[b] - depth[c] - (k - down));
+    }
+};
+```
+
+**The great advantage:** besides the ancestor, you can store *anything* that can be combined along the jump. Here it is the largest edge. It could be the smallest, the gcd, or a hash.
+
+**Sums** need no jumps at all: use distances from the root, as in `distance`.
+
+## Constant time with an Euler tour
+
+Give each node its entry time in a DFS. For $a \ne b$ with $in(a) \lt in(b)$: among the nodes with entry times in $(in(a),\, in(b)]$, take the one with the smallest depth. Its **parent** is the LCA.
+
+**Why?** On the way from $a$ to $b$, the DFS passes through the child of the LCA that leads to $b$, and never higher.
+
+So the LCA is a minimum over a range, which a [sparse table](/ds/sparse/sparse-table) answers in $O(1)$.
+
+```cpp filename="lca_rmq.hpp"
+// Build O(n log n), query O(1).
+struct FastLCA {
+    vector<int> in;
+    vector<vector<pair<int, int>>> t;             // t[0][time] = {depth of the parent, parent}
+    FastLCA(const vector<vector<int>>& g, int root = 0) : in(g.size()), t(1, vector<pair<int, int>>(g.size())) {
+        int timer = 0;
+        vector<array<int, 3>> stack{{root, root, 0}};                 // node, parent, depth of the parent
+        while (!stack.empty()) {
+            auto [v, p, d] = stack.back();
+            stack.pop_back();
+            t[0][in[v] = timer++] = {d, p};
+            for (int u : g[v]) if (u != p) stack.push_back({u, v, d + 1});
+        }
+        for (size_t k = 1; 2 * k <= g.size(); k *= 2) {
+            auto& a = t.back();
+            vector<pair<int, int>> b(a.size() - k);
+            for (size_t i = 0; i < b.size(); i++) b[i] = min(a[i], a[i + k]);
+            t.push_back(b);
+        }
+    }
+    int query(int a, int b) const {
+        if (a == b) return a;
+        int l = min(in[a], in[b]) + 1, r = max(in[a], in[b]) + 1, k = __lg(r - l);
+        return min(t[k][l], t[k][r - (1 << k)]).second;
+    }
+};
+```
+
+## Which one?
+
+| Method | Build | Query | Use it for |
+|--|--|--|--|
+| binary lifting | $O(n \log n)$ | $O(\log n)$ | $k$-th ancestor, maximum on a path, growing trees |
+| Euler tour and sparse table | $O(n \log n)$ | $O(1)$ | very many queries |
+| [HLD](/ds/graph-structures/hld) | $O(n)$ | $O(\log n)$ | path queries with updates |
+
+## Typical uses
+
+**Is $c$ on the path $a$–$b$?** Test $d(a, c) + d(c, b) = d(a, b)$.
+
+**Meeting point of three nodes.** Compute the LCAs of all three pairs. Two of them are equal; the third is the meeting point. With xor: $lca(a,b) \oplus lca(b,c) \oplus lca(a,c)$.
+
+**Differences on paths.** "Add 1 to every node on the path $a$–$b$", many times, then read all. Add 1 at $a$ and $b$, subtract 1 at the LCA and at its parent. Then sum over subtrees.
+
+**The $k$-th ancestor** also helps outside of trees: "where am I after $10^{18}$ steps?" in a [functional graph](/graphs/niche-concepts/functional-graphs).
+
+**Adding leaves.** A new leaf needs only its own row of jumps: $O(\log n)$. So binary lifting works for growing trees.
+
+## Common mistakes
+
+1. **The root's parent.** Let it be the root itself, then jumps never leave the tree.
+2. **Too few levels:** $2^L$ must exceed the depth.
+3. **Jumping if the ancestors are equal.** Jump only if they differ.
+4. **Edge values:** store the edge to the parent at the child. The LCA's own value does not belong to the path.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Company Queries I", platform: "CSES", link: "https://cses.fi/problemset/task/1687", difficulty: "—", concepts: [], why: "The k-th ancestor.", tier: "warmup" },
+  { name: "Company Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1688", difficulty: "—", concepts: [], why: "LCA.", tier: "warmup" },
+  { name: "Distance Queries", platform: "CSES", link: "https://cses.fi/problemset/task/1135", difficulty: "—", concepts: [], why: "Distances.", tier: "standard" },
+  { name: "Counting Paths", platform: "CSES", link: "https://cses.fi/problemset/task/1136", difficulty: "—", concepts: [], why: "Differences on paths.", tier: "standard" },
+  { name: "Fools and Roads", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/191/C", difficulty: "1900", concepts: ["data structures", "dfs and similar"], why: "Differences for edges.", tier: "standard" },
+  { name: "A and B and Lecture Rooms", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/519/E", difficulty: "2100", concepts: ["binary search", "data structures"], why: "The middle of a path.", tier: "standard" },
+  { name: "1-Trees and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1304/E", difficulty: "2000", concepts: ["data structures", "dfs and similar"], why: "One extra edge per query.", tier: "standard" },
+  { name: "Misha, Grisha and Underground", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/832/D", difficulty: "1900", concepts: ["dfs and similar", "graphs"], why: "The meeting point of three.", tier: "standard" },
+  { name: "Minimum spanning tree for each edge", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/609/E", difficulty: "2100", concepts: ["data structures", "dfs and similar"], why: "The largest edge on a path.", tier: "standard" },
+  { name: "Jamie and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/916/E", difficulty: "2400", concepts: ["data structures", "trees"], why: "Subtrees when the root changes.", tier: "advanced" },
+  { name: "Duff in the Army", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/587/C", difficulty: "2200", concepts: ["data structures", "trees"], why: "Carry small lists along the jumps.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Tree Hashing](/graphs/trees/tree-hashing), or [HLD](/ds/graph-structures/hld).
+
+**Further reading:** [cp-algorithms: LCA with binary lifting](https://cp-algorithms.com/graph/lca_binary_lifting.html) · [USACO Guide: LCA](https://usaco.guide/plat/binary-jump)

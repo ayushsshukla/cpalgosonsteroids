@@ -1,0 +1,18 @@
+---
+title: "Grids, Intervals & Trees"
+description: "The state does not have to be a position in a list. Cells, pairs of borders, and subtrees work just as well"
+---
+
+
+# Grids, Intervals & Trees
+
+In the [foundations](/dp/foundations), a state was "the first $i$ elements". Here the small questions have other shapes.
+
+| Shape | Small question | Order of computation | Page |
+|--|--|--|--|
+| grid | the best way to this **cell** | row by row | [Grid DP](/dp/classical-dimensions/grid-dp) |
+| interval | the best for the piece **from $l$ to $r$** | by length | [Interval DP](/dp/classical-dimensions/interval-dp) |
+| tree | the best inside the **subtree** of $v$ | children before parents | [Tree DP](/dp/classical-dimensions/tree-dp) |
+| tree, for every root | the best **outside** of the subtree | parents before children | [Rerooting](/dp/classical-dimensions/rerooting) |
+
+**How do I recognise the interval shape?** Whenever an operation *splits* something into two independent parts, or takes away from *both ends*.

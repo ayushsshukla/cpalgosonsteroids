@@ -1,0 +1,136 @@
+---
+title: "Tree Hashing"
+description: "Do two trees have the same shape? Give equal numbers to equal subtrees"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Tree Hashing
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Diameter, Centre & Centroid", href: "/graphs/trees/diameter" }, { title: "Maps", href: "/ds/associative/maps" }]} />
+
+**The problem.** Two trees are drawn differently and with different labels. Can you relabel one so that it becomes the other? Such trees are called **isomorphic**.
+
+## Rooted trees: exact numbers
+
+Two rooted trees are the same if their children can be paired so that each pair is the same. So the shape of a node is determined by the *collection* of the shapes of its children.
+
+Give every shape a number:
+
+1. From the leaves upwards, collect the numbers of all children and **sort** them.
+2. Look this list up in a map. If it is new, give it the next free number.
+
+Equal numbers mean equal shapes, with certainty. Lists have $n - 1$ entries in total, so this takes $O(n \log n)$.
+
+```cpp filename="tree_shape.hpp"
+// Numbers for shapes of rooted trees. Use one object for all trees that you want to compare.
+struct TreeShapes {
+    map<vector<int>, int> id;
+    // shape[v] for each node of the tree g rooted at root
+    vector<int> shapes(const vector<vector<int>>& g, int root) {
+        int n = g.size();
+        vector<int> par(n, -1), order{root}, shape(n);
+        for (int i = 0; i < (int)order.size(); i++)
+            for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+        for (int i = n - 1; i >= 0; i--) {
+            vector<int> c;
+            for (int u : g[order[i]]) if (u != par[order[i]]) c.push_back(shape[u]);
+            sort(c.begin(), c.end());
+            shape[order[i]] = id.emplace(c, id.size()).first->second;
+        }
+        return shape;
+    }
+};
+```
+
+## Trees without a root
+
+Choose a root that does not depend on the labels: the [centroid](/graphs/trees/diameter). There may be two. Then compute the shape for both, and use the smaller number (or compare all combinations).
+
+```cpp filename="isomorphic.hpp"
+bool isomorphic(const vector<vector<int>>& a, const vector<vector<int>>& b) {
+    if (a.size() != b.size()) return false;
+    auto ca = centroids(a), cb = centroids(b);
+    if (ca.size() != cb.size()) return false;
+    TreeShapes t;
+    int x = t.shapes(a, ca[0])[ca[0]];
+    for (int c : cb) if (t.shapes(b, c)[c] == x) return true;
+    return false;
+}
+```
+
+(`centroids` is on the page about [centres](/graphs/trees/diameter).)
+
+## Hashing: when you need to change the root
+
+A map does not help when the hash of a node has to be computed for **every** possible root. Use a hash in which a child can be *removed*. A sum works:
+
+$$h(v) = c + \sum_{u \text{ child of } v} f(h(u)) \pmod{2^{64}}$$
+
+Here $f$ must be a strong mixing function, such as `splitmix64`, with a random start value. Without $f$, or with simple formulas such as $h = 1 + \sum h(u)$, different trees get equal values.
+
+```cpp filename="tree_hash.hpp"
+// Hash of the tree for every root. Equal trees have equal hashes; others differ almost surely. O(n).
+vector<uint64_t> rooted_hashes(const vector<vector<int>>& g) {
+    static const uint64_t seed = chrono::steady_clock::now().time_since_epoch().count();
+    auto f = [](uint64_t x) {
+        x += seed + 0x9e3779b97f4a7c15;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111eb;
+        return x ^ (x >> 31);
+    };
+    int n = g.size();
+    vector<int> par(n, -1), order{0};
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    vector<uint64_t> down(n, 1), all(n);
+    for (int i = n - 1; i > 0; i--) down[par[order[i]]] += f(down[order[i]]);
+    all[0] = down[0];
+    for (int i = 1; i < n; i++) {                 // rerooting: the parent without v becomes a child of v
+        int v = order[i], p = par[v];
+        all[v] = down[v] + f(all[p] - f(down[v]));
+    }
+    return all;
+}
+```
+
+This uses [rerooting](/dp/classical-dimensions/rerooting).
+
+## Symmetries
+
+In how many ways can a rooted tree be mapped onto itself? Children with equal shapes can be exchanged:
+
+$$sym(v) = \prod_{u \text{ child}} sym(u) \cdot \prod_{\text{shape } s} (\text{number of children with shape } s)!$$
+
+A tree **without root** has the symmetries of its centroid as root. If there are two centroids with equal halves, multiply by 2.
+
+## Labels
+
+If nodes have colours, put the colour into the list (or into the hash, through a random number per colour). If the **order** of children matters, do not sort.
+
+## Common mistakes
+
+1. **A hash that is a simple sum.** Then "a path of 3" and "a star with 2 leaves" may collide.
+2. **Comparing numbers from different maps.**
+3. **Only one of two centroids.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Tree Isomorphism I", platform: "CSES", link: "https://cses.fi/problemset/task/1700", difficulty: "—", concepts: [], why: "Rooted.", tier: "warmup" },
+  { name: "Tree Isomorphism II", platform: "CSES", link: "https://cses.fi/problemset/task/1701", difficulty: "—", concepts: [], why: "Without root.", tier: "standard" },
+  { name: "Rooted Tree Isomorphism Classification", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/rooted_tree_isomorphism_classification", difficulty: "—", concepts: [], why: "Number all subtrees.", tier: "standard" },
+  { name: "Timofey and a flat tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/763/D", difficulty: "2900", concepts: ["data structures", "graphs"], why: "Distinct subtrees for every root.", tier: "standard" },
+  { name: "Andrew and Chemistry", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/718/D", difficulty: "2900", concepts: ["dp", "hashing"], why: "Where can a leaf be added to get different trees?", tier: "advanced" },
+  { name: "Regular Forestation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1252/F", difficulty: "2400", concepts: ["hashing", "trees"], why: "Cut a tree into equal parts.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Flows & Matchings](/graphs/flows-matchings).
+
+**Further reading:** [Codeforces blog: On tree hashing](https://codeforces.com/blog/entry/113465)

@@ -1,0 +1,120 @@
+---
+title: "2-SAT"
+description: "Every condition has the form \"this or that\". Turn each into two arrows and look for strong components"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# 2-SAT
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Strong Components", href: "/graphs/connectivity/scc" }]} />
+
+**The problem.** Each guest has two wishes about a pizza, such as "with olives" or "without mushrooms". For every guest, at least **one** wish must be fulfilled. Is there such a pizza?
+
+Every topping is a yes/no variable. Every guest is a condition "$a$ or $b$", where $a$ and $b$ are variables or their opposites. This is **2-SAT**.
+
+## From "or" to "if … then"
+
+"$a$ or $b$" says: if $a$ is false, then $b$ must be true. And if $b$ is false, then $a$ must be true.
+
+$$(a \lor b) \quad \equiv \quad (\lnot a \Rightarrow b) \;\text{ and }\; (\lnot b \Rightarrow a)$$
+
+Draw a graph with two nodes per variable, $x$ and $\lnot x$, and one edge for each "if … then".
+
+A path from $a$ to $b$ now means: if $a$ is true, then $b$ is true as well. So all nodes in a [strong component](/graphs/connectivity/scc) have **the same** value.
+
+## The answer
+
+- If $x$ and $\lnot x$ are in the same component, there is **no solution**.
+- Otherwise there is always one. Set $x$ to true if its component comes **later** in topological order than that of $\lnot x$.
+
+**Why later?** If there is a path $\lnot x \Rightarrow x$, then $\lnot x$ must be false. This path makes $x$ come later. So whatever lies further along the arrows is the safe choice.
+
+```cpp filename="two_sat.hpp"
+// Variables 0..n-1. A literal is {variable, wanted value}. O(n + conditions).
+struct TwoSat {
+    int n;
+    vector<vector<int>> g;
+    vector<char> value;
+    TwoSat(int n) : n(n), g(2 * n), value(n) {}
+    using Lit = pair<int, bool>;
+    static int id(Lit a) { return 2 * a.first + a.second; }           // the opposite is id ^ 1
+    void imply(Lit a, Lit b) { g[id(a)].push_back(id(b)); g[id(b) ^ 1].push_back(id(a) ^ 1); }
+    void either(Lit a, Lit b) { imply({a.first, !a.second}, b); }     // a or b
+    void force(Lit a) { either(a, a); }
+    bool solve() {
+        SCC s(g);
+        for (int v = 0; v < n; v++) {
+            if (s.comp[2 * v] == s.comp[2 * v + 1]) return false;
+            value[v] = s.comp[2 * v + 1] > s.comp[2 * v];
+        }
+        return true;
+    }
+};
+```
+
+(It uses `SCC` from the [previous page](/graphs/connectivity/scc).)
+
+## Writing conditions
+
+| Wish | Conditions |
+|--|--|
+| $a$ or $b$ | `either(a, b)` |
+| not both | $\lnot a \lor \lnot b$ |
+| exactly one ($a \ne b$) | $a \lor b$, and $\lnot a \lor \lnot b$ |
+| equal ($a = b$) | $a \lor \lnot b$, and $\lnot a \lor b$ |
+| $a$ must be true | $a \lor a$ |
+| if $a$ then $b$ | $\lnot a \lor b$ |
+
+**At most one of many.** For $k$ literals, all pairs give $k^2/2$ conditions. With helper variables, a linear number is enough. Let $p_i$ mean "one of the first $i$ is true". Then $a_i \Rightarrow p_i$, $\;p_{i} \Rightarrow p_{i+1}$, and $p_{i} \Rightarrow \lnot a_{i+1}$.
+
+## Recognising it
+
+Look for **two options per object** and conditions on **pairs**:
+
+- each thing goes into one of two groups
+- each segment or sign is placed in one of two positions
+- each edge gets one of two directions
+- each cell of a row uses the left or the right neighbour
+
+Often combined with binary search: "what is the largest distance $d$ such that a placement exists?"
+
+<Callout type="info" title="Why two, and not three?">
+With *three* literals per condition, one false literal no longer forces a single other one. There is no graph to draw. That problem, 3-SAT, is NP-complete.
+</Callout>
+
+## Finding the first solution alphabetically
+
+Go through the variables. Try the preferred value, and follow all consequences with a DFS. If there is a contradiction, undo these steps and try the other value. If both fail, there is no solution. This takes $O(nm)$. It is correct, as a set of consequences without contradiction never harms the rest.
+
+**Counting** solutions is hard in general (#P-complete).
+
+## Common mistakes
+
+1. **Adding only one of the two edges.** The second one is needed.
+2. **The wrong comparison** at the end. It depends on the order of the component numbers.
+3. **"Exactly one" written as "at least one".**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Giant Pizza", platform: "CSES", link: "https://cses.fi/problemset/task/1684", difficulty: "—", concepts: [], why: "As above.", tier: "warmup" },
+  { name: "The Door Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/776/D", difficulty: "2000", concepts: ["2-sat", "dfs and similar"], why: "Switches: equal or different.", tier: "standard" },
+  { name: "The Road to Berland is Paved With Good Intentions", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/228/E", difficulty: "1900", concepts: ["2-sat", "dfs and similar"], why: "The same, with edges of a graph.", tier: "standard" },
+  { name: "New Language", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/568/C", difficulty: "2600", concepts: ["2-sat", "greedy"], why: "The first solution alphabetically.", tier: "standard" },
+  { name: "Ring Road 2", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/27/D", difficulty: "2200", concepts: ["2-sat", "dfs and similar"], why: "Two positions for each road.", tier: "standard" },
+  { name: "Radio Stations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1215/F", difficulty: "2700", concepts: ["2-sat"], why: "Helper variables for ranges.", tier: "advanced" },
+  { name: "Catowice City", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1239/D", difficulty: "2400", concepts: ["2-sat", "dfs and similar"], why: "Another use of components.", tier: "advanced" },
+  { name: "Innokenty and a Football League", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/780/D", difficulty: "1900", concepts: ["2-sat", "graphs"], why: "Two options per name, or a greedy solution.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Block-Cut Tree](/graphs/connectivity/block-cut-tree), or [Shortest Paths](/graphs/shortest-paths-mst).
+
+**Further reading:** [cp-algorithms: 2-SAT](https://cp-algorithms.com/graph/2SAT.html)

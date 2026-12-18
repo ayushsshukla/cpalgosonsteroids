@@ -1,217 +1,146 @@
 ---
-title: Algebraic & SOS DP Optimizations
-description: Matrix exponentiation for linear recurrences, tropical min-plus semirings for shortest paths, and FWHT bitwise convolutions
+title: "Matrices & Transforms in DP"
+description: "Repeat the same transition 10^18 times, or combine states by xor. When algebra replaces the loop"
 ---
 
-import { Callout } from '../../components/Callout'
-import { ComplexityTable } from '../../components/ComplexityTable'
 import { Prerequisites } from '../../components/Prerequisites'
 import { ProblemTable } from '../../components/ProblemTable'
-import { FormulaBox } from '../../components/FormulaBox'
 
-# Dynamic Programming: Algebraic & Structural Optimizations
+# Matrices & Transforms in DP
 
 <div className="flex gap-2 mb-4">
-  <span className="badge badge-medium">Medium</span>
   <span className="badge badge-hard">Hard</span>
-  <span className="badge badge-expert">Expert</span>
 </div>
 
-<Prerequisites items={[
-  { title: "Linear Algebra & Matrices", href: "/math/linear-algebra" },
-  { title: "Bitmask & SOS DP", href: "/dp/state-space" }
-]} />
+<Prerequisites items={[{ title: "Matrix Exponentiation", href: "/math/linear-algebra/matrix-exponentiation" }, { title: "Walsh\u2013Hadamard", href: "/math/polynomials/fwht" }]} />
 
-When DP transitions are linear or follow strict algebraic properties, we can speed up execution dramatically. This module covers reducing $O(N)$ linear recurrences to $O(\log N)$ using Matrix Exponentiation, running shortest path optimization queries in $O(\log N)$ over Tropical Semirings, and computing bitwise DP convolutions in $O(K 2^K)$ using FWHT.
+This page shows how to recognise that a DP can be computed with algebra, and how to translate it. The tools themselves have their own pages.
 
----
+## Many equal steps: matrix powers
 
-## 1. Linear Matrix Exponentiation for DP
-When a DP transition is a linear recurrence of the form:
-$$dp[i] = c_1 dp[i-1] + c_2 dp[i-2] + \dots + c_k dp[i-k]$$
-we can represent the step as a matrix-vector multiplication. By raising the transition matrix to the power of $N$ using binary exponentiation, we solve for the $N$-th term in **$O(k^3 \log N)$** time.
+**The problem.** How many strings of length $n \le 10^{18}$ over the letters a and b do not contain "aaa"?
 
-### Mathematical Formulation:
-Let the state vector at step $i$ be $\vec{V}_i = \begin{bmatrix} dp[i] \\ dp[i-1] \\ \vdots \\ dp[i-k+1] \end{bmatrix}$. We seek a transition matrix $T$ of size $k \times k$ such that:
-$$T \cdot \vec{V}_{i-1} = \vec{V}_i$$
-For Fibonacci $dp[i] = dp[i-1] + dp[i-2]$:
-$$\begin{bmatrix} 1 & 1 \\ 1 & 0 \end{bmatrix} \begin{bmatrix} dp[i-1] \\ dp[i-2] \end{bmatrix} = \begin{bmatrix} dp[i-1] + dp[i-2] \\ dp[i-1] \end{bmatrix} = \begin{bmatrix} dp[i] \\ dp[i-1] \end{bmatrix}$$
-Thus:
-$$\vec{V}_N = T^{N-1} \cdot \vec{V}_1$$
+State: the number of a's at the end (0, 1 or 2). The transitions are the same at **every** position:
 
-### C++ Matrix Exponentiation Template:
-```cpp
-const int MOD = 1e9 + 7;
-typedef vector<vector<ll>> Matrix;
+| From | letter a | letter b |
+|--|--|--|
+| 0 | 1 | 0 |
+| 1 | 2 | 0 |
+| 2 | – | 0 |
 
-Matrix multiply(const Matrix& A, const Matrix& B) {
-    int n = A.size(), m = B[0].size(), p = A[0].size();
-    Matrix C(n, vector<ll>(m, 0));
-    for (int i = 0; i < n; i++) {
-        for (int k = 0; k < p; k++) {
-            if (A[i][k] == 0) continue;
-            for (int j = 0; j < m; j++) {
-                C[i][j] = (C[i][j] + A[i][k] * B[k][j]) % MOD;
-            }
+Write this as a matrix $M$, with $M[i][j]$ = number of letters that lead from $i$ to $j$. After $n$ steps, the counts are in $M^n$. With repeated squaring: $O(k^3 \log n)$ for $k$ states.
+
+**You can use it if**
+
+1. the transition is a *sum of products* (or a minimum of sums, see below),
+2. it does not depend on the position, or it repeats with a period,
+3. there are few states: $k \le 100$ or so.
+
+```cpp filename="automaton_power.hpp"
+// Number of walks of n steps through an automaton: start state s, accepted states ok. O(k^3 log n).
+ll count_words(vector<vector<ll>> M, int s, const vector<char>& ok, ll n, ll p) {
+    int k = M.size();
+    vector<ll> v(k);
+    v[s] = 1 % p;
+    for (; n; n /= 2) {
+        if (n & 1) {                              // only a vector times a matrix: O(k^2)
+            vector<ll> w(k);
+            for (int i = 0; i < k; i++) if (v[i]) for (int j = 0; j < k; j++) w[j] = (w[j] + v[i] * M[i][j]) % p;
+            v = w;
         }
+        if (n == 1) break;
+        vector<vector<ll>> Q(k, vector<ll>(k));
+        for (int i = 0; i < k; i++) for (int l = 0; l < k; l++) if (M[i][l])
+            for (int j = 0; j < k; j++) Q[i][j] = (Q[i][j] + M[i][l] * M[l][j]) % p;
+        M = Q;
     }
-    return C;
-}
-
-Matrix power(Matrix A, ll exp) {
-    int n = A.size();
-    Matrix res(n, vector<ll>(n, 0));
-    for (int i = 0; i < n; i++) res[i][i] = 1; // Identity matrix
-    while (exp > 0) {
-        if (exp & 1) res = multiply(res, A);
-        A = multiply(A, A);
-        exp >>= 1;
-    }
-    return res;
+    ll total = 0;
+    for (int i = 0; i < k; i++) if (ok[i]) total += v[i];
+    return total % p;
 }
 ```
 
----
+## Changes in between: products in a segment tree
 
-## 2. Tropical Semiring Matrix Exponentiation (Min-Plus Algebra)
-What if our DP transition is *not* a linear sum, but an optimization of the form:
-$$dp[i][u] = \min_{v} (dp[i-1][v] + cost[v][u])$$
-This is the standard transition to find the shortest path of exactly $i$ steps in a graph from $v$ to $u$.
+If the transition depends on the position, but there are **updates** or **range queries**: put one matrix per position into a [segment tree](/ds/segment-tree/applications). A node holds the product. An update costs $O(k^3 \log n)$.
 
-A standard matrix multiplication is defined as:
-$$C_{ij} = \sum_k A_{ik} \cdot B_{kj}$$
-In the **Min-Plus Tropical Semiring** $\mathbb{R} \cup \{\infty\}$, we redefine our algebraic operators:
-* **Addition** $(a \oplus b)$ becomes $\min(a, b)$
-* **Multiplication** $(a \otimes b)$ becomes $a + b$
+**Example.** "The largest sum of elements of $a[l..r]$ without two neighbours, with updates." Two states, maximum and plus, $2 \times 2$ matrices.
 
-Substituting these into the matrix multiplication formula:
-$$C_{ij} = \min_{k} (A_{ik} + B_{kj})$$
+This works, because matrix multiplication is associative. Often a hand-written node with a few values (first taken? last taken?) is the same thing, only faster.
 
-<Callout type="theorem" title="Semiring Associativity">
-For matrix exponentiation to work, the algebraic system must form a **semiring**. The Min-Plus algebra is indeed a semiring because:
-1. **Addition ($\min$)** is associative and commutative, with identity $\infty$.
-2. **Multiplication ($+$)** is associative and commutative, with identity $0$.
-3. **Multiplication distributes over addition**: $a + \min(b, c) = \min(a + b, a + c)$.
-Since matrix multiplication over this semiring is associative, we can compute the shortest path of exactly $N$ steps in a graph of $V$ vertices in **$O(V^3 \log N)$** time!
-</Callout>
+## Minimum and plus
 
-### C++ Min-Plus Matrix Exponentiation Template:
-```cpp
-const ll INF = 1e18;
-typedef vector<vector<ll>> MinPlusMatrix;
+Replace sums by minima and products by sums. Then $M^n[i][j]$ is the *cheapest* way with exactly $n$ steps. It is still associative, so repeated squaring works. See [Walk Counting](/math/graph-math/walk-counting) and [Semirings](/math/algebra/semirings).
 
-MinPlusMatrix multiply_min_plus(const MinPlusMatrix& A, const MinPlusMatrix& B) {
-    int n = A.size();
-    MinPlusMatrix C(n, vector<ll>(n, INF));
-    for (int i = 0; i < n; i++) {
-        for (int k = 0; k < n; k++) {
-            if (A[i][k] == INF) continue;
-            for (int j = 0; j < n; j++) {
-                if (B[k][j] == INF) continue;
-                C[i][j] = min(C[i][j], A[i][k] + B[k][j]);
+## States combined by xor
+
+**The problem.** Count sequences $(a_1, \dots, a_n)$ with values from a given set $A$ and $a_1 \oplus \dots \oplus a_n = 0$.
+
+The DP is $dp_{i+1}[x \oplus a] \mathrel{+}= dp_i[x]$: an xor convolution with the same vector, $n$ times. The [Walsh–Hadamard transform](/math/polynomials/fwht) turns convolution into multiplication position by position. So transform once, raise each entry to the power $n$, and transform back: $O(2^k (k + \log n))$.
+
+```cpp filename="xor_sequences.hpp"
+// res[x]: sequences of length n with elements from A (cnt[a] = how often a occurs in A) and xor x. Size 2^k, p odd prime.
+vector<ll> xor_sequences(vector<ll> cnt, ll n, ll p) {
+    int m = cnt.size();
+    auto transform = [&](vector<ll>& a) {
+        for (int len = 1; len < m; len *= 2)
+            for (int i = 0; i < m; i++) if (!(i & len)) {
+                ll u = a[i], v = a[i | len];
+                a[i] = (u + v) % p;
+                a[i | len] = (u - v + p) % p;
             }
-        }
-    }
-    return C;
-}
-
-MinPlusMatrix power_min_plus(MinPlusMatrix A, ll exp) {
-    int n = A.size();
-    MinPlusMatrix res(n, vector<ll>(n, INF));
-    for (int i = 0; i < n; i++) res[i][i] = 0; // Min-Plus identity matrix (0 on diagonal, INF elsewhere)
-    while (exp > 0) {
-        if (exp & 1) res = multiply_min_plus(res, A);
-        A = multiply_min_plus(A, A);
-        exp >>= 1;
-    }
-    return res;
+    };
+    auto power = [&](ll b, ll e) { ll r = 1 % p; for (b %= p; e; e /= 2, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    transform(cnt);
+    for (ll& x : cnt) x = power(x, n);
+    transform(cnt);
+    ll inv = power(m, p - 2);
+    for (ll& x : cnt) x = x * inv % p;
+    return cnt;
 }
 ```
 
----
+| States combined by | Transform |
+|--|--|
+| xor | [Walsh–Hadamard](/math/polynomials/fwht) |
+| or, and | [sums over subsets](/math/bitmask/zeta-mobius) |
+| disjoint union | [subset convolution](/math/polynomials/subset-convolution) |
+| addition | [NTT](/math/polynomials/ntt) |
+| addition modulo $m$ | NTT, then fold; or matrices with equal diagonals in $O(m^2)$ |
+| maximum | prefix sums |
 
-## 3. Fast Walsh-Hadamard Transform (FWHT) for Bitwise DP
-Suppose we are given two arrays $A$ and $B$, and we want to compute their bitwise XOR convolution:
-$$C[i] = \sum_{j \oplus k = i} A[j] \cdot B[k]$$
-This is extremely common in bitmask DP when we transition states by XORing values together.
-* A naive evaluation takes $O(4^N)$ or $O(3^N)$ submask steps.
-* **FWHT** transforms $A$ and $B$ into a Fourier-like frequency domain where the convolution becomes a **pointwise multiplication**, and transforms it back in **$O(N \cdot 2^N)$** time!
+## Too many rows: flip all the bits at once
 
-### C++ FWHT Template (XOR Convolution):
-```cpp
-void fwht_xor(vector<ll>& a, bool invert) {
-    int n = a.size();
-    for (int len = 1; len < n; len <<= 1) {
-        for (int i = 0; i < n; i += (len << 1)) {
-            for (int j = 0; j < len; j++) {
-                ll u = a[i + j];
-                ll v = a[i + len + j];
-                a[i + j] = u + v;
-                a[i + len + j] = u - v;
-                if (invert) {
-                    a[i + j] /= 2;
-                    a[i + len + j] /= 2;
-                }
-            }
-        }
-    }
-}
+*Binary table:* a board with $n \le 20$ rows and $10^5$ columns. Flipping a row or a column is allowed. Make as few ones as possible.
 
-vector<ll> xor_convolution(vector<ll> A, vector<ll> B) {
-    fwht_xor(A, false);
-    fwht_xor(B, false);
-    vector<ll> C(A.size());
-    for (size_t i = 0; i < A.size(); i++) {
-        C[i] = A[i] * B[i];
-    }
-    fwht_xor(C, true);
-    return C;
-}
-```
-* **For AND Convolution**: Use $u = u + v$ and $v = v$ (invert: $u = u - v$ and $v = v$).
-* **For OR Convolution**: Use $u = u$ and $v = u + v$ (invert: $u = u$ and $v = v - u$).
+Choose the set $R$ of flipped rows. A column with the mask $c$ becomes $c \oplus R$, and costs $\min(\text{ones}, \text{zeros})$. With $cnt[c]$ columns of each kind:
 
----
+$$total(R) = \sum_c cnt[c] \cdot f(c \oplus R)$$
 
-## Problems Checklist
+This is an xor convolution of $cnt$ with $f$: all $2^{20}$ answers at once.
+
+## Common mistakes
+
+1. **Direction of the matrix:** rows "from", columns "to", and a row vector on the left. Or everything the other way round. Do not mix them.
+2. **Squaring once too often:** for large matrices, this last step costs a lot.
+3. **The transform with intermediate values that are negative** modulo $p$.
+
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "Fibonacci Numbers",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1722",
-    difficulty: "Easy",
-    concepts: ["Linear Recurrences", "Matrix Exponentiation"],
-    why: "Perfect introductory problem to test your 2x2 C++ matrix exponentiation template.",
-    tier: "warmup"
-  },
-  {
-    name: "Graph Paths I",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1723",
-    difficulty: "Medium",
-    concepts: ["Adjacency Matrix", "Matrix Exponentiation"],
-    why: "Count the number of paths of length K between 1 and N using standard matrix multiplication.",
-    tier: "standard"
-  },
-  {
-    name: "Graph Paths II",
-    platform: "CSES",
-    link: "https://cses.fi/problemset/task/1724",
-    difficulty: "Hard",
-    concepts: ["Tropical Semirings", "Min-Plus Exponentiation"],
-    why: "The ultimate implementation sandbox for Min-Plus Matrix Exponentiation to find the shortest path with exactly K edges.",
-    tier: "standard"
-  },
-  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["bitmasks", "divide and conquer", "dp"], tier: "advanced" },
-  { name: "Flights for Regular Customers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/576/D", difficulty: "2700", concepts: ["dp", "matrices"], tier: "advanced" },
-  { name: "Binary Table", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/662/C", difficulty: "2600", concepts: ["bitmasks", "brute force", "divide and conquer"], tier: "advanced" }
+  { name: "Throwing Dice", platform: "CSES", link: "https://cses.fi/problemset/task/1096", difficulty: "—", concepts: [], why: "Six states.", tier: "warmup" },
+  { name: "Okabe and El Psy Kongroo", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/821/E", difficulty: "2100", concepts: ["dp", "matrices"], why: "Different ranges need different matrices.", tier: "standard" },
+  { name: "Magic Gems", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1117/D", difficulty: "2100", concepts: ["dp", "math"], why: "A hidden recurrence.", tier: "standard" },
+  { name: "Flights for Regular Customers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/576/D", difficulty: "2700", concepts: ["dp", "matrices"], why: "Edges appear over time.", tier: "standard" },
+  { name: "Binary Table", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/662/C", difficulty: "2600", concepts: ["bitmasks", "brute force"], why: "The binary table.", tier: "standard" },
+  { name: "New Year and Old Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/750/E", difficulty: "2600", concepts: ["data structures", "divide and conquer"], why: "Automaton matrices in a segment tree.", tier: "standard" },
+  { name: "Addition Robot", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1252/K", difficulty: "2100", concepts: ["data structures", "math"], why: "Two letters, with flips.", tier: "standard" },
+  { name: "Chain Chips", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1814/E", difficulty: "2300", concepts: ["data structures", "dp"], why: "Two states in a segment tree.", tier: "standard" },
+  { name: "Sum the Fibonacci", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/G", difficulty: "2600", concepts: ["bitmasks", "divide and conquer"], why: "All transforms together.", tier: "advanced" },
+  { name: "Chiori and Doll Picking (hard version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1336/E2", difficulty: "3500", concepts: ["bitmasks", "brute force"], why: "Xor basis and counts.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Monotone Queue & Choosing a Speed-Up](/dp/speedups).
 
-## References
-
-1. **cp-algorithms** — [Matrix Exponentiation](https://cp-algorithms.com/algebra/matrix-exponentiation.html)
-2. **Codeforces Blog** — [Fast Walsh-Hadamard Transform](https://codeforces.com/blog/entry/71854)
-3. **USACO Guide** — [Matrix Exponentiation in Graph Paths](https://usaco.guide/plat/matrix-exponentiation)
+**Further reading:** [USACO Guide: Matrix Exponentiation](https://usaco.guide/plat/matrix-expo)

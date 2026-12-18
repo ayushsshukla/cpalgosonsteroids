@@ -1,0 +1,135 @@
+---
+title: "Bitmask DP"
+description: "When you must remember which things are used, put them into the bits of one number"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bitmask DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }, { title: "Bit Operations", href: "/math/bitmask/bit-operations" }]} />
+
+**The problem.** A salesperson wants to visit $n \le 16$ cities, each once, and return home. What is the shortest tour?
+
+There are $n!$ orders: for 16 cities, about $2 \cdot 10^{13}$. Too many.
+
+## What must we remember?
+
+Say we have been in cities A, B, C and D, and are now in D. Does it matter in which *order* we visited A, B and C? Not for the rest of the trip. We only need
+
+- the **set** of visited cities, and
+- the **present** city.
+
+So $dp[S][v]$ = the length of the shortest path that starts at home, visits exactly the cities in $S$, and ends at $v$. There are $2^n \cdot n$ states.
+
+Store the set as a number: bit $i$ is 1 if city $i$ was visited.
+
+```cpp filename="tsp.hpp"
+// Shortest round trip through all cities. d[i][j]: distance. O(2^n n^2) time, O(2^n n) memory.
+ll shortest_tour(const vector<vector<ll>>& d) {
+    int n = d.size();
+    if (n == 1) return 0;
+    const ll INF = LLONG_MAX / 4;
+    vector<vector<ll>> dp(1 << n, vector<ll>(n, INF));
+    dp[1][0] = 0;                                 // start in city 0
+    for (int s = 1; s < 1 << n; s += 2)           // every set contains city 0
+        for (int v = 0; v < n; v++) {
+            if (dp[s][v] >= INF) continue;
+            for (int u = 1; u < n; u++)
+                if (!(s >> u & 1)) dp[s | 1 << u][u] = min(dp[s | 1 << u][u], dp[s][v] + d[v][u]);
+        }
+    ll best = INF;
+    for (int v = 1; v < n; v++) best = min(best, dp.back()[v] + d[v][0]);
+    return best;
+}
+```
+
+Adding a city makes the number larger. So going through $S$ from small to large is a valid order.
+
+## Assignment: one dimension less
+
+**The problem.** Give $n$ tasks to $n$ people. Person $i$ needs time $t_{ij}$ for task $j$. Find the smallest total.
+
+Go through the people in order. Who is next? The number of tasks already given, which is the number of ones in $S$. So the set alone is enough: $dp[S]$, with $O(2^n n)$.
+
+**Remember:** if something follows from the mask, do not store it.
+
+```cpp filename="assignment_mask.hpp"
+// Smallest total if each person gets a different task. t[i][j], n persons <= m tasks. O(2^m m).
+ll assign_tasks(const vector<vector<ll>>& t) {
+    int n = t.size(), m = t[0].size();
+    const ll INF = LLONG_MAX / 4;
+    vector<ll> dp(1 << m, INF);
+    dp[0] = 0;
+    ll best = INF;
+    for (int s = 0; s < 1 << m; s++) {
+        int i = popcount((unsigned)s);            // the next person
+        if (dp[s] >= INF) continue;
+        if (i == n) { best = min(best, dp[s]); continue; }
+        for (int j = 0; j < m; j++) if (!(s >> j & 1)) dp[s | 1 << j] = min(dp[s | 1 << j], dp[s] + t[i][j]);
+    }
+    return best;
+}
+```
+
+(For $n$ up to 500, there is the [Hungarian algorithm](/graphs/flows-matchings/min-cost-flow).)
+
+## Useful patterns
+
+**A pair as the value.** *Elevator:* people with weights, capacity $W$, fewest rides. Let $dp[S]$ = (number of rides, weight in the last ride), and compare pairs. Fewer rides are always better, and with equal rides, less weight is. So the pair replaces an entire dimension.
+
+**Always handle the first missing element.** When forming pairs or groups, the order of the groups does not matter. So let the *lowest* element not in $S$ choose its group. This saves a factor of $n$, and counts each division exactly once.
+
+**Split a set.** $dp[S] = \min_{T \subset S} (dp[S \setminus T] + cost(T))$, by [going through all submasks](/math/bitmask/submask-enumeration): $O(3^n)$, for $n \le 16$.
+
+**Only the present window matters.** If the decision for element $i$ depends only on the last $k$ elements, the mask needs $k$ bits only.
+
+**Small primes.** Numbers up to 60 whose products or gcds matter: the mask holds the prime factors. There are 17 primes below 60.
+
+**Steiner tree.** Connect $k \le 12$ given nodes of a graph as cheaply as possible. $dp[S][v]$: cheapest tree that contains the nodes $S$ and the node $v$. Either merge two trees at $v$ (submasks), or move $v$ along an edge (Dijkstra): $O(3^k n + 2^k m \log n)$.
+
+## What fits?
+
+| $n$ | $2^n \cdot n$ | $2^n \cdot n^2$ | $3^n$ |
+|--|--|--|--|
+| 14 | $2 \cdot 10^5$ | $3 \cdot 10^6$ | $5 \cdot 10^6$ |
+| 16 | $10^6$ | $2 \cdot 10^7$ | $4 \cdot 10^7$ |
+| 18 | $5 \cdot 10^6$ | $8 \cdot 10^7$ | $4 \cdot 10^8$ |
+| 20 | $2 \cdot 10^7$ | $4 \cdot 10^8$ | $3 \cdot 10^9$ |
+| 22 | $9 \cdot 10^7$ | $2 \cdot 10^9$ | – |
+
+Watch the memory too: $2^{20} \cdot 20$ values of 4 bytes are 80 MB.
+
+## Common mistakes
+
+1. **Missing parentheses:** `s & 1 << i == 0` means something else. Write `!(s >> i & 1)`.
+2. **`1 << i` for $i \ge 31$.** Use `1LL << i`.
+3. **A dimension that follows from the mask.**
+4. **Memory.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Hamiltonian Flights", platform: "CSES", link: "https://cses.fi/problemset/task/1690", difficulty: "—", concepts: [], why: "Count paths.", tier: "warmup" },
+  { name: "Elevator Rides", platform: "CSES", link: "https://cses.fi/problemset/task/1653", difficulty: "—", concepts: [], why: "Pairs as values.", tier: "standard" },
+  { name: "Kefa and Dishes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/580/D", difficulty: "1800", concepts: ["bitmasks", "dp"], why: "Order of dishes.", tier: "standard" },
+  { name: "Team Building", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1316/E", difficulty: "2300", concepts: ["bitmasks", "dp"], why: "Sort first, then a small mask.", tier: "standard" },
+  { name: "Little Pony and Harmony Chest", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/453/B", difficulty: "2000", concepts: ["bitmasks", "brute force"], why: "Prime factors as a mask.", tier: "standard" },
+  { name: "Looking for Order", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/8/C", difficulty: "2000", concepts: ["bitmasks", "dp"], why: "The first missing element.", tier: "standard" },
+  { name: "Playlist for Polycarp (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1185/G1", difficulty: "2100", concepts: ["bitmasks", "combinatorics"], why: "The last type belongs to the state.", tier: "standard" },
+  { name: "Happy New Year", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1313/D", difficulty: "2500", concepts: ["bitmasks", "dp"], why: "Windows with up to 8 bits.", tier: "standard" },
+  { name: "A Simple Task", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/11/D", difficulty: "2200", concepts: ["bitmasks", "dp"], why: "Count cycles once.", tier: "standard" },
+  { name: "Keyboard Purchase", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1238/E", difficulty: "2200", concepts: ["bitmasks", "dp"], why: "Cost per prefix of an order.", tier: "standard" },
+  { name: "Helping Hiasat ", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1105/E", difficulty: "2200", concepts: ["bitmasks", "brute force"], why: "Meet in the middle, or a mask with \"most recent\".", tier: "advanced" },
+  { name: "Axis Walking", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/327/E", difficulty: "2300", concepts: ["bitmasks", "combinatorics"], why: "Forbidden sums.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Digit DP](/dp/state-space/digit-dp).
+
+**Further reading:** [USACO Guide: Bitmask DP](https://usaco.guide/gold/dp-bitmasks)

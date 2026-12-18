@@ -1,0 +1,126 @@
+---
+title: "Dijkstra's Algorithm"
+description: "Shortest paths with non-negative weights. Always finish the closest open node, because nothing can improve it"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Dijkstra's Algorithm
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "BFS", href: "/graphs/connectivity/bfs" }, { title: "Binary Heap", href: "/ds/heap/binary-heap" }]} />
+
+**The problem.** A road map with driving times. How long does it take from city $s$ to every other city?
+
+BFS does not work: two short roads can be faster than one long road.
+
+## The idea
+
+Imagine that fire starts at $s$ and runs along all roads at once. It reaches the closest city first, then the second closest, and so on. Dijkstra's algorithm follows the fire from one city to the next.
+
+Keep a tentative distance for every node. Repeat:
+
+1. Among the nodes not finished, take the one with the **smallest** distance $d(v)$.
+2. Its distance is final.
+3. For every road $v \to u$ of length $w$: if $d(v) + w \lt d(u)$, improve $d(u)$.
+
+**Why is it final?** Any other path to $v$ would have to leave the finished part through another open node, whose distance is already at least as large. And the rest of the path cannot make it shorter, **because no edge is negative**.
+
+**Trace.** Edges 1–2 (7), 1–3 (2), 3–2 (3), 2–4 (1), 3–4 (8):
+
+| Finish | $d(2)$ | $d(3)$ | $d(4)$ |
+|--|--|--|--|
+| 1 (0) | 7 | 2 | ∞ |
+| 3 (2) | 5 | 2 | 10 |
+| 2 (5) | 5 | 2 | 6 |
+| 4 (6) | 5 | 2 | 6 |
+
+```cpp filename="dijkstra.hpp"
+// g[v] = {to, weight >= 0}. O((n + m) log n).
+struct Dijkstra {
+    static constexpr ll INF = LLONG_MAX;
+    vector<ll> dist;
+    vector<int> parent;
+    Dijkstra(const vector<vector<pair<int, ll>>>& g, const vector<int>& sources) : dist(g.size(), INF), parent(g.size(), -1) {
+        priority_queue<pair<ll, int>, vector<pair<ll, int>>, greater<>> q;
+        for (int s : sources) q.push({dist[s] = 0, s});
+        while (!q.empty()) {
+            auto [d, v] = q.top();
+            q.pop();
+            if (d > dist[v]) continue;            // an old entry: v was improved later
+            for (auto [u, w] : g[v])
+                if (d + w < dist[u]) { dist[u] = d + w; parent[u] = v; q.push({dist[u], u}); }
+        }
+    }
+    vector<int> path(int t) const {
+        vector<int> p;
+        if (dist[t] == INF) return p;
+        for (; t >= 0; t = parent[t]) p.push_back(t);
+        reverse(p.begin(), p.end());
+        return p;
+    }
+};
+```
+
+The heap may hold several entries for one node. The line with `continue` skips outdated ones. Without it, the algorithm can become very slow.
+
+**Dense graphs.** If $m$ is close to $n^2$, find the minimum with a simple loop: $O(n^2)$, without a heap.
+
+## More than a distance
+
+**Number of shortest paths, fewest edges, largest profit among the shortest.** Store these values with the distance, and update them when $d(v) + w = d(u)$ too. (With edges of length 0, be careful when counting.)
+
+**Is edge $u \to v$ on some shortest path from $s$ to $t$?** Run Dijkstra from $s$, and from $t$ on the reversed graph. The test is $d_s(u) + w + d_t(v) = d_s(t)$. All such edges form a [DAG](/graphs/connectivity/topological-sort). An edge is on *every* shortest path if it is a bridge there.
+
+**Several sources.** Put all of them into the heap with distance 0.
+
+## Change the graph, not the algorithm
+
+Most contest problems are solved by a suitable graph:
+
+| Extra rule | Graph |
+|--|--|
+| one ticket at half price | two layers: before and after using it |
+| at most $k$ free edges | $k + 1$ layers |
+| fuel tank with capacity $C$ | nodes (city, fuel) |
+| changing lines costs time | nodes (station, line) |
+| everyone in group $G$ is connected at cost $c$ | one extra node per group |
+| edges to a whole range of nodes | [segment tree](/ds/segment-tree/applications) over the nodes |
+
+**Other ways to measure a path.** Dijkstra works whenever extending a path never makes it better. Example: "make the largest edge on the path as small as possible" uses $\max(d(v), w)$ in place of $d(v) + w$. The same holds for roads that open at certain times, as long as leaving later never means arriving earlier.
+
+## The k shortest walks
+
+To find the $k$ smallest distances to $t$ (repeating nodes allowed), let each node be finished up to $k$ times. This takes $O(km \log(km))$.
+
+## Common mistakes
+
+1. **Negative edges.** The result is wrong without any warning. Use [Bellman–Ford](/graphs/shortest-paths-mst/bellman-ford).
+2. **`int` overflow.** $10^5$ edges of length $10^9$ add up to $10^{14}$.
+3. **Missing `greater<>`.** By default, the heap returns the *largest* element.
+4. **No check for old entries.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Shortest Routes I", platform: "CSES", link: "https://cses.fi/problemset/task/1671", difficulty: "—", concepts: [], why: "The plain algorithm.", tier: "warmup" },
+  { name: "Dijkstra?", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/20/C", difficulty: "1900", concepts: ["graphs", "shortest paths"], why: "With output of the path.", tier: "warmup" },
+  { name: "Flight Discount", platform: "CSES", link: "https://cses.fi/problemset/task/1195", difficulty: "—", concepts: [], why: "Two layers.", tier: "standard" },
+  { name: "Flight Routes", platform: "CSES", link: "https://cses.fi/problemset/task/1196", difficulty: "—", concepts: [], why: "The k smallest distances.", tier: "standard" },
+  { name: "Investigation", platform: "CSES", link: "https://cses.fi/problemset/task/1202", difficulty: "—", concepts: [], why: "Four values at once.", tier: "standard" },
+  { name: "Visiting Cities", platform: "CSES", link: "https://cses.fi/problemset/task/1203", difficulty: "—", concepts: [], why: "Which nodes are on every shortest path?", tier: "standard" },
+  { name: "Edge Deletion", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1076/D", difficulty: "1800", concepts: ["graphs", "greedy"], why: "The tree of shortest paths.", tier: "standard" },
+  { name: "Legacy", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/786/B", difficulty: "2300", concepts: ["data structures", "graphs"], why: "Edges to ranges of nodes.", tier: "standard" },
+  { name: "Paths and Trees", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/545/E", difficulty: "2000", concepts: ["graphs", "greedy"], why: "Among all shortest-path trees, the lightest.", tier: "standard" },
+  { name: "Indecisive Taxi Fee", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1163/F", difficulty: "3000", concepts: ["data structures", "graphs"], why: "Change one edge per query.", tier: "advanced" },
+  { name: "The Classic Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/464/E", difficulty: "3000", concepts: ["data structures", "graphs"], why: "Distances that are sums of powers of two.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bellman–Ford](/graphs/shortest-paths-mst/bellman-ford).
+
+**Further reading:** [cp-algorithms: Dijkstra on sparse graphs](https://cp-algorithms.com/graph/dijkstra_sparse.html) · [USACO Guide: Shortest Paths](https://usaco.guide/gold/shortest-paths)

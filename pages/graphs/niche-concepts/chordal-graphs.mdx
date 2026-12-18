@@ -1,0 +1,98 @@
+---
+title: "Chordal & Interval Graphs"
+description: "Graphs in which every long cycle has a shortcut. A good order of the nodes makes colouring easy"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Chordal & Interval Graphs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Graph Basics", href: "/graphs/math" }, { title: "Intervals", href: "/ds/geometry-structures/interval-tree" }]} />
+
+**The problem.** Lessons with start and end times. Two lessons at overlapping times need different rooms. How many rooms?
+
+Draw an edge between overlapping lessons. Then we are looking for the smallest number of colours. For general graphs this is very hard. Here it is easy: sort by start time, and give each lesson any free room. Why does that work?
+
+## Chordal graphs
+
+A graph is **chordal** if each cycle of length four or more has a *chord*, an edge between two nodes that are not neighbours on the cycle. Interval graphs are chordal, and so are trees and complete graphs. A cycle of four nodes is not.
+
+**The key.** A graph is chordal exactly if its nodes can be put into an order such that, for each node, its **earlier neighbours are all connected to each other**. (The usual name is *perfect elimination order*, read from back to front.)
+
+For intervals, this is the order by start time: all earlier intervals that overlap the new one contain its start point, so they overlap each other.
+
+## Finding the order
+
+**Maximum cardinality search:** always take the node with the most neighbours that were already taken.
+
+If the graph is chordal, this order has the property. To *test* it: for each node $v$, take its latest earlier neighbour $p$, and check that all other earlier neighbours of $v$ are neighbours of $p$.
+
+```cpp filename="chordal.hpp"
+// An order in which the earlier neighbours of each node form a clique, or an empty vector if g is not chordal.
+// No loops or double edges. O((n + m) log n).
+vector<int> chordal_order(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> cnt(n), time(n, -1), order;
+    vector<vector<int>> bucket(n + 1);
+    for (int v = 0; v < n; v++) bucket[0].push_back(v);
+    for (int top = 0; (int)order.size() < n;) {   // take a node with the most neighbours already taken
+        while (bucket[top].empty()) top--;
+        int v = bucket[top].back();
+        bucket[top].pop_back();
+        if (time[v] >= 0 || cnt[v] != top) continue;                  // an old entry
+        time[v] = order.size();
+        order.push_back(v);
+        for (int u : g[v]) if (time[u] < 0) { bucket[++cnt[u]].push_back(u); top = max(top, cnt[u]); }
+    }
+    vector<vector<int>> sorted = g;
+    for (auto& a : sorted) sort(a.begin(), a.end());
+    for (int v : order) {
+        int p = -1;
+        for (int u : g[v]) if (time[u] < time[v] && (p < 0 || time[u] > time[p])) p = u;
+        for (int u : g[v])
+            if (time[u] < time[v] && u != p && !binary_search(sorted[p].begin(), sorted[p].end(), u)) return {};
+    }
+    return order;
+}
+```
+
+## What it gives you
+
+Go through the nodes in this order. Let $d(v)$ be the number of earlier neighbours.
+
+| Wanted | In a chordal graph |
+|--|--|
+| colouring | give each node the smallest colour free among its earlier neighbours |
+| number of colours | $\max_v (d(v) + 1)$ |
+| largest clique | the same number |
+| number of colourings with $k$ colours | $\prod_v (k - d(v))$, see [Chromatic Polynomial](/math/graph-math/chromatic-polynomial) |
+| largest independent set | go **backwards**; take each node that has no taken neighbour |
+
+In any graph, the number of colours is at least the size of the largest clique. In chordal graphs, they are **equal**. Graphs in which this holds for every part are called *perfect*. Bipartite graphs are also perfect.
+
+## Intervals directly
+
+For intervals you need no graph at all:
+
+- **Fewest rooms:** the largest number of intervals that overlap at one moment. [Sweep](/ds/geometry-structures/sweep-line) over start and end points.
+- **Most lessons in one room:** sort by *end*, and take each one that fits.
+- **Assign rooms:** sort by start and keep the free rooms in a [heap](/ds/heap/binary-heap).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Room Allocation", platform: "CSES", link: "https://cses.fi/problemset/task/1164", difficulty: "—", concepts: [], why: "Colour intervals.", tier: "warmup" },
+  { name: "Movie Festival", platform: "CSES", link: "https://cses.fi/problemset/task/1629", difficulty: "—", concepts: [], why: "The largest independent set.", tier: "warmup" },
+  { name: "Movie Festival II", platform: "CSES", link: "https://cses.fi/problemset/task/1632", difficulty: "—", concepts: [], why: "k rooms.", tier: "standard" },
+  { name: "Chordal Graph Recognition", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/chordal_graph_recognition", difficulty: "—", concepts: [], why: "Order, or a cycle without chords.", tier: "standard" }
+]} />
+## Where to go next
+
+[Planar Graphs](/graphs/niche-concepts/planar-graphs).
+
+**Further reading:** [Wikipedia: Chordal graph](https://en.wikipedia.org/wiki/Chordal_graph) · D. Rose, R. Tarjan, G. Lueker, *Algorithmic Aspects of Vertex Elimination on Graphs*, 1976

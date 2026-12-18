@@ -1,0 +1,12 @@
+{
+  "index": "Overview",
+  "functional-graphs": "Functional Graphs",
+  "tournaments": "Tournaments",
+  "chordal-graphs": "Chordal & Interval Graphs",
+  "planar-graphs": "Planar Graphs",
+  "hamiltonian": "Hamiltonian Paths & Postman Tours",
+  "eulerian": {
+    "title": "Euler Tours →",
+    "href": "/math/graph-math/eulerian-paths"
+  }
+}

@@ -1,0 +1,149 @@
+---
+title: "Bipartite Matching"
+description: "Pair up two groups as well as possible. Augmenting paths, a fast algorithm, and three theorems that surprise"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bipartite Matching
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "DFS", href: "/graphs/connectivity/dfs" }]} />
+
+**The problem.** Applicants and jobs. You know who can do which job. Fill as many jobs as possible. Nobody gets two jobs, no job gets two people.
+
+A set of edges without common nodes is a **matching**.
+
+## Changing your mind
+
+Anna takes the first job she can do. Ben can do only that one. Is Ben out? Not yet: ask Anna whether she can take *another* free job. If she cannot find a free one, maybe the holder of another job can move on.
+
+Such a chain is an **augmenting path**: it starts at a free person, alternates between unused and used edges, and ends at a free job. Swapping used and unused along it gives one more pair.
+
+**If there is no augmenting path, the matching is as large as possible.** (Berge's theorem)
+
+## The simple algorithm
+
+Try to find a place for each person, with a DFS:
+
+```cpp filename="kuhn.hpp"
+// g[a] = list of b's. matchB[b]: partner of b or -1. O(n m), usually much faster.
+struct SimpleMatching {
+    vector<int> matchB;
+    vector<int> seen;
+    int size = 0;
+    SimpleMatching(const vector<vector<int>>& g, int nb) : matchB(nb, -1), seen(nb, -1) {
+        for (int a = 0; a < (int)g.size(); a++) size += place(g, a, a);
+    }
+    bool place(const vector<vector<int>>& g, int a, int round) {
+        for (int b : g[a]) {
+            if (seen[b] == round) continue;       // asked already in this round
+            seen[b] = round;
+            if (matchB[b] < 0 || place(g, matchB[b], round)) { matchB[b] = a; return true; }
+        }
+        return false;
+    }
+};
+```
+
+This is enough up to a few thousand nodes.
+
+## Hopcroft–Karp
+
+Look for **many** shortest augmenting paths at once: a BFS finds the levels, then DFS runs find disjoint paths. Only about $\sqrt n$ rounds are needed: $O(m \sqrt n)$. It is [Dinic's algorithm](/graphs/flows-matchings/max-flow) for this special case.
+
+```cpp filename="hopcroft_karp.hpp"
+struct Matching {
+    const vector<vector<int>>& g;
+    vector<int> A, B, level, next;                // A[a], B[b]: partners or -1
+    int size = 0;
+    Matching(const vector<vector<int>>& g, int nb) : g(g), A(g.size(), -1), B(nb, -1) {
+        while (true) {
+            level.assign(g.size(), -1);
+            next.assign(g.size(), 0);
+            vector<int> q;
+            for (int a = 0; a < (int)g.size(); a++) if (A[a] < 0) { level[a] = 0; q.push_back(a); }
+            bool found = false;
+            for (size_t i = 0; i < q.size(); i++)
+                for (int b : g[q[i]]) {
+                    if (B[b] < 0) found = true;
+                    else if (level[B[b]] < 0) { level[B[b]] = level[q[i]] + 1; q.push_back(B[b]); }
+                }
+            if (!found) return;                   // level[a] >= 0 now marks what is reachable from free a's
+            for (int a = 0; a < (int)g.size(); a++) if (A[a] < 0) size += dfs(a);
+        }
+    }
+    bool dfs(int a) {
+        for (int& i = next[a]; i < (int)g[a].size(); i++) {
+            int b = g[a][i];
+            if (B[b] < 0 || (level[B[b]] == level[a] + 1 && dfs(B[b]))) { A[a] = b; B[b] = a; return true; }
+        }
+        return false;
+    }
+    // Smallest set of nodes that touches every edge (König): {from A, from B}.
+    pair<vector<int>, vector<int>> vertex_cover() const {
+        vector<int> ca, cb;
+        for (int a = 0; a < (int)g.size(); a++) if (level[a] < 0) ca.push_back(a);
+        for (int b = 0; b < (int)B.size(); b++) if (B[b] >= 0 && level[B[b]] >= 0) cb.push_back(b);
+        return {ca, cb};
+    }
+};
+```
+
+## Three theorems
+
+**Hall.** Everyone in $A$ can be matched exactly if **every group** of people in $A$ knows, together, at least as many jobs as the group has members. The number of people left without a job is the largest value of (group size − number of jobs they know). In problems with intervals or other structure, this condition can often be checked with a [segment tree](/ds/segment-tree/applications), without computing a matching.
+
+**Kőnig.** In a *bipartite* graph:
+
+$$\text{largest matching} = \text{smallest vertex cover}$$
+
+A **vertex cover** is a set of nodes that touches every edge. Its complement contains no edge at all: it is an **independent set**. So the largest independent set has $n - \text{matching}$ nodes. These problems are very hard in general graphs, but easy here.
+
+**Dilworth.** Take a DAG that is transitive: $a \to b$ and $b \to c$ imply $a \to c$. The largest set of nodes in which **no two** are comparable has as many nodes as the smallest number of chains that cover everything.
+
+**Covering a DAG with paths.** Every node starts as its own path. Each matched pair ($u$ on the left, $v$ on the right, for an edge $u \to v$) joins two paths. So
+
+$$\text{fewest paths} = n - \text{matching}$$
+
+If paths may share nodes, compute the transitive closure first.
+
+## What becomes a matching?
+
+| Problem | Left | Right |
+|--|--|--|
+| dominoes on a board | black cells | white cells |
+| rooks that do not attack each other | rows | columns |
+| knights that do not attack each other | independent set between the two colours | |
+| fewest rows and columns that cover all marked cells | rows | columns, a vertex cover |
+| tasks in time slots | tasks | slots |
+
+## Common mistakes
+
+1. **The graph is not bipartite.** Then use [general matching](/graphs/flows-matchings/general-matching).
+2. **Kőnig in a general graph.** It is wrong: a triangle has matching 1, and vertex cover 2.
+3. **Clearing `seen` in every round** costs $O(n^2)$. Store the round's number, as above.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "School Dance", platform: "CSES", link: "https://cses.fi/problemset/task/1696", difficulty: "—", concepts: [], why: "Output the pairs.", tier: "warmup" },
+  { name: "Maximize Mex", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1139/E", difficulty: "2400", concepts: ["flows", "graph matchings"], why: "Remove edges one by one: go backwards.", tier: "standard" },
+  { name: "George and Interesting Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/387/D", difficulty: "2200", concepts: ["graph matchings"], why: "Try each centre.", tier: "standard" },
+  { name: "Allowed Letters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1009/G", difficulty: "2400", concepts: ["bitmasks", "flows"], why: "Hall's condition on letters.", tier: "standard" },
+  { name: "Round Marriage", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/981/F", difficulty: "2500", concepts: ["binary search", "graph matchings"], why: "Binary search, with Hall on a circle.", tier: "standard" },
+  { name: "Making It Bipartite", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1630/F", difficulty: "3400", concepts: ["flows", "graph matchings"], why: "A largest antichain.", tier: "standard" },
+  { name: "Matching Reduction", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1721/F", difficulty: "2800", concepts: ["brute force", "constructive algorithms"], why: "Remove nodes using a vertex cover.", tier: "standard" },
+  { name: "Birthday", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/590/E", difficulty: "3200", concepts: ["graph matchings", "strings"], why: "Dilworth on words.", tier: "standard" },
+  { name: "Fishermen", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1728/F", difficulty: "3100", concepts: ["flows", "graph matchings"], why: "Match values in increasing order.", tier: "advanced" },
+  { name: "Good Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1835/F", difficulty: "3500", concepts: ["bitmasks", "dfs and similar"], why: "All about Hall.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Minimum Cut](/graphs/flows-matchings/min-cut).
+
+**Further reading:** [cp-algorithms: Kuhn's algorithm](https://cp-algorithms.com/graph/kuhn_maximum_bipartite_matching.html) · [Codeforces blog: Solving problems with min cut max flow duality](https://codeforces.com/blog/entry/136761)

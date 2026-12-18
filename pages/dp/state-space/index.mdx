@@ -1,0 +1,21 @@
+---
+title: "Bitmasks, Digits & Profiles"
+description: "What if the state is a whole set, a number with 18 digits, or the ragged edge of a half-filled board?"
+---
+
+
+# Bitmasks, Digits & Profiles
+
+Here the state is more than one or two indices. Each technique answers the question "what must I remember?" in a compact way.
+
+| Technique | State | Limits | Page |
+|--|--|--|--|
+| Bitmask DP | a **set**, stored as the bits of a number | $n \le 20$ | [Bitmask DP](/dp/state-space/bitmask-dp) |
+| Digit DP | the position in the number, and whether we are still at the limit | $N \le 10^{18}$ or longer | [Digit DP](/dp/state-space/digit-dp) |
+| Broken profile | the frontier between filled and empty cells | one side $\le 12$ or so | [Broken Profile](/dp/state-space/broken-profile) |
+
+Related pages:
+
+- [Submask Enumeration](/math/bitmask/submask-enumeration): split a set into two parts, $O(3^n)$
+- [SOS DP](/math/bitmask/sos-dp): sums over all subsets, $O(2^n n)$
+- [Meet in the Middle](/math/bitmask/meet-in-middle): $n$ up to 40

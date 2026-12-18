@@ -1,0 +1,95 @@
+---
+title: "Floyd–Warshall"
+description: "All shortest paths at once, in five lines. What the outer loop means, and what else it can do"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Floyd–Warshall
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Dijkstra", href: "/graphs/shortest-paths-mst/dijkstra" }]} />
+
+**The problem.** Find the shortest distance between **every** pair of $n \le 500$ cities.
+
+```cpp filename="floyd.hpp"
+// d[i][j]: length of the edge i -> j, INF if there is none, d[i][i] = 0. Afterwards: shortest distances. O(n^3).
+void floyd_warshall(vector<vector<ll>>& d, ll INF) {
+    int n = d.size();
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+                if (d[i][k] < INF && d[k][j] < INF) d[i][j] = min(d[i][j], d[i][k] + d[k][j]);
+}
+```
+
+## Why it works
+
+Open the cities as *stopovers* one after the other. After step $k$, the table holds
+
+$$d[i][j] = \text{shortest path from } i \text{ to } j \text{ that uses only } 0, \dots, k \text{ as stopovers}$$
+
+When city $k$ is opened, a path either ignores it (the old value) or goes through it once: from $i$ to $k$, then from $k$ to $j$. Both parts use only earlier stopovers.
+
+So **$k$ must be the outermost loop**. With `i, j, k` in this order, the result is wrong.
+
+## What else it can do
+
+**New edges.** When an edge $u$–$v$ of length $w$ is added, update all pairs in $O(n^2)$: go from $i$ to $u$, over the new edge, then from $v$ to $j$.
+
+**Nodes open in a given order.** "Only cities repaired by time $t$ may be used." That is exactly the meaning of the outer loop. Open the cities in order of time, and answer queries in between. Likewise "cities are *removed*": run it backwards.
+
+**Negative edges** are allowed. Afterwards, $d[i][i] \lt 0$ means that $i$ lies on a negative cycle. Values can become huge in this case, so cap them.
+
+**Reachability** (transitive closure): replace minimum and plus by "or" and "and". With [bitsets](/ds/bitwise/bitset-optimizations), $n = 2000$ is possible:
+
+```cpp filename="closure.hpp"
+// reach[i][j]: can j be reached from i? O(n^3 / 64).
+template <size_t N>
+void transitive_closure(vector<bitset<N>>& reach) {
+    int n = reach.size();
+    for (int k = 0; k < n; k++)
+        for (int i = 0; i < n; i++)
+            if (reach[i][k]) reach[i] |= reach[k];
+}
+```
+
+**Smallest largest edge:** use `min(d[i][j], max(d[i][k], d[k][j]))`.
+
+**The path itself.** Store `next[i][j]`, the first node on the way. If the path through $k$ is better, set `next[i][j] = next[i][k]`.
+
+**Shortest cycle in an undirected graph.** Before opening $k$, look at all pairs $i, j \lt k$: a cycle whose largest node is $k$ has length $d[i][j] + w(i, k) + w(k, j)$.
+
+## When to use something else
+
+| Situation | Better |
+|--|--|
+| few edges, $n$ in the thousands | [Dijkstra](/graphs/shortest-paths-mst/dijkstra) from every node |
+| all edges equal | [BFS](/graphs/connectivity/bfs) from every node: $O(nm)$ |
+| a tree | [LCA](/graphs/trees/lca) |
+
+## Common mistakes
+
+1. **The loop order.**
+2. **Infinity plus infinity** overflows. Use about `1e18`, or check as above.
+3. **Several edges between the same cities.** Keep the shortest when reading the input.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Shortest Routes II", platform: "CSES", link: "https://cses.fi/problemset/task/1672", difficulty: "—", concepts: [], why: "The plain algorithm.", tier: "warmup" },
+  { name: "Greg and Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/295/B", difficulty: "1700", concepts: ["dp", "graphs"], why: "Cities removed one by one.", tier: "standard" },
+  { name: "Roads in Berland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/25/C", difficulty: "1900", concepts: ["graphs", "shortest paths"], why: "Add roads.", tier: "standard" },
+  { name: "Anna, Svyatoslav and Maps", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1204/C", difficulty: "1700", concepts: ["dp", "graphs"], why: "Shorten a path, keeping it forced.", tier: "standard" },
+  { name: "String Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/33/B", difficulty: "1800", concepts: ["shortest paths"], why: "Letters as nodes.", tier: "standard" },
+  { name: "K-th Path", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1196/F", difficulty: "2200", concepts: ["brute force", "constructive algorithms"], why: "Only a few edges matter.", tier: "standard" }
+]} />
+## Where to go next
+
+[Minimum Spanning Trees](/graphs/shortest-paths-mst/mst).
+
+**Further reading:** [cp-algorithms: Floyd-Warshall](https://cp-algorithms.com/graph/all-pair-shortest-path-floyd-warshall.html)

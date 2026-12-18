@@ -1,0 +1,103 @@
+---
+title: "Planar Graphs"
+description: "Graphs that can be drawn without crossings have few edges, and their cuts are shortest paths in another graph"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Planar Graphs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Graph Basics", href: "/graphs/math" }, { title: "Dijkstra", href: "/graphs/shortest-paths-mst/dijkstra" }]} />
+
+A graph is **planar** if it can be drawn in the plane so that no edges cross. Maps and grids are planar.
+
+## Euler's formula
+
+A connected planar drawing with $V$ nodes, $E$ edges and $F$ faces (the outside counts as one) satisfies
+
+$$V - E + F = 2$$
+
+With $C$ components, the right side is $1 + C$.
+
+**Why?** Start with a tree: $E = V - 1$, $F = 1$. Every further edge splits one face into two, so $E$ and $F$ both grow by one.
+
+**There are few edges.** Each face has at least three sides, and each edge has two sides, so $3F \le 2E$. Put into the formula, for $V \ge 3$:
+
+$$E \le 3V - 6 \qquad \text{and without triangles:} \quad E \le 2V - 4$$
+
+So $K_5$ (5 nodes, 10 edges > 9) and $K_{3,3}$ (6 nodes, 9 edges > 8) are not planar. By Kuratowski's theorem, every graph that is not planar contains one of these two, possibly with extra nodes on the edges.
+
+For contests this means:
+
+- If a planar graph is given, $E = O(V)$. If the input has more than $3V - 6$ edges, it is not planar.
+- There is always a node with degree at most 5.
+- Four colours are enough. Two are enough exactly if it is bipartite.
+
+## Counting faces or components
+
+In a grid, count what is easy and compute the rest. The number of components of a *forest* is $V - E$. With cycles: $C = V - E + F - 1$. So "how many connected regions are in this rectangle of the grid?" is answered with [prefix sums](/ds/basic/prefix-difference) of nodes, edges and inner faces.
+
+```cpp filename="grid_components.hpp"
+// Components of '1' cells in sub-rectangles, for grids whose '1' regions contain no cycles at all (no 2x2 block, no ring).
+// Build O(h w), query O(1): nodes minus edges.
+struct ForestGrid {
+    vector<vector<int>> node, right, down;        // 2D prefix sums
+    ForestGrid(const vector<string>& a) {
+        int h = a.size(), w = a[0].size();
+        node = right = down = vector<vector<int>>(h + 1, vector<int>(w + 1));
+        auto on = [&](int i, int j) { return i < h && j < w && a[i][j] == '1'; };
+        for (int i = 0; i < h; i++) for (int j = 0; j < w; j++) {
+            auto put = [&](vector<vector<int>>& p, int x) { p[i + 1][j + 1] = p[i][j + 1] + p[i + 1][j] - p[i][j] + x; };
+            put(node, on(i, j));
+            put(right, on(i, j) && on(i, j + 1));
+            put(down, on(i, j) && on(i + 1, j));
+        }
+    }
+    static int sum(const vector<vector<int>>& p, int r1, int c1, int r2, int c2) {           // [r1, r2) x [c1, c2)
+        return r1 >= r2 || c1 >= c2 ? 0 : p[r2][c2] - p[r1][c2] - p[r2][c1] + p[r1][c1];
+    }
+    int components(int r1, int c1, int r2, int c2) const {
+        return sum(node, r1, c1, r2, c2) - sum(right, r1, c1, r2, c2 - 1) - sum(down, r1, c1, r2 - 1, c2);
+    }
+};
+```
+
+## The dual graph
+
+Put a node into every face. For every edge of the original, connect the faces on its two sides. This is the **dual graph**, and it is planar too.
+
+| Original | Dual |
+|--|--|
+| cut | cycle |
+| cycle | cut |
+| spanning tree | the edges *not* in it form a spanning tree |
+
+**A minimum cut becomes a shortest path.** To separate the left side of a grid from the right, find a wall from top to bottom: the cheapest path through the faces. [Dijkstra](/graphs/shortest-paths-mst/dijkstra) does it in $O(n \log n)$, where a flow would be far too slow.
+
+Likewise, "the fewest walls to remove, or to build, between two areas" often is a 0-1 BFS on cells.
+
+## Finding the faces
+
+Given a drawing with coordinates: sort the edges around every node [by angle](/math/geometry/polar-sort). Start with a directed edge $u \to v$. At $v$, continue with the next edge clockwise after $v \to u$. Repeat until you are back. Each directed edge belongs to exactly one face, so all faces are found in $O(E \log E)$. The face with negative [area](/math/geometry/polygon-area) is the outside.
+
+## Testing planarity
+
+There are linear-time algorithms, but they are long and almost never needed. For up to a few hundred nodes, use the bound $E \le 3V - 6$ first. If a **Hamiltonian cycle** is known, it is simple: every other edge lies inside or outside, and crossing edges must be on different sides. That is [2-SAT](/graphs/connectivity/two-sat), or just a test for two colours.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Ring Road 2", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/27/D", difficulty: "2200", concepts: ["2-sat", "dfs and similar"], why: "Inside or outside: two colours.", tier: "standard" },
+  { name: "A Colourful Prospect", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/933/C", difficulty: "2700", concepts: ["geometry", "graphs"], why: "Regions formed by circles: Euler's formula.", tier: "standard" },
+  { name: "Cactus Wall", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1749/E", difficulty: "2400", concepts: ["constructive algorithms", "dfs and similar"], why: "Block all paths: a shortest path through the cells.", tier: "standard" }
+]} />
+## Where to go next
+
+[Hamiltonian Paths](/graphs/niche-concepts/hamiltonian).
+
+**Further reading:** [cp-algorithms: Finding faces of a planar graph](https://cp-algorithms.com/geometry/planar.html) · [Wikipedia: Dual graph](https://en.wikipedia.org/wiki/Dual_graph)

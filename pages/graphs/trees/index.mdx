@@ -1,0 +1,65 @@
+---
+title: "Trees"
+description: "Connected, without cycles. Between two nodes there is exactly one path, and that makes hard problems easy"
+---
+
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Trees
+
+A **tree** has $n$ nodes, $n - 1$ edges, and exactly **one** simple path between any two nodes. Any two of "connected", "no cycles", "$n - 1$ edges" imply the third.
+
+Choose any node as the **root**. Now every other node has a *parent*, and every node has a *subtree*. Most tree algorithms start with that.
+
+```cpp filename="rooted.hpp"
+// Parent, depth, subtree size and an order in which parents come before children. No recursion. O(n).
+struct RootedTree {
+    vector<int> parent, depth, size, order;
+    RootedTree(const vector<vector<int>>& g, int root = 0) : parent(g.size(), -1), depth(g.size()), size(g.size(), 1) {
+        order.push_back(root);
+        for (size_t i = 0; i < order.size(); i++)
+            for (int v = order[i]; int u : g[v])
+                if (u != parent[v]) { parent[u] = v; depth[u] = depth[v] + 1; order.push_back(u); }
+        for (size_t i = order.size(); i-- > 1;) size[parent[order[i]]] += size[order[i]];
+    }
+};
+```
+
+Going through `order` backwards handles all children before their parent. That replaces most recursive functions, and a path with $10^6$ nodes is no problem.
+
+## Reading order
+
+| | Page | Question | Level |
+|--|--|--|--|
+| 1 | [Diameter & Centres](/graphs/trees/diameter) | what is the longest path? where is the middle? | easy |
+| 2 | [Tree DP](/dp/classical-dimensions/tree-dp), [Rerooting](/dp/classical-dimensions/rerooting) | best choice in each subtree; answer for every root | easy to medium |
+| 3 | [Lowest Common Ancestor](/graphs/trees/lca) | distance between two nodes | medium |
+| 4 | [Euler Tour & HLD](/ds/graph-structures/hld) | subtrees and paths as ranges of an array | hard |
+| 5 | [Small to Large](/ds/dsu/dsu-on-trees) | merge sets along the tree | medium |
+| 6 | [Centroid Decomposition](/ds/graph-structures/centroid) | all paths with a property | hard |
+| 7 | [Tree Hashing](/graphs/trees/tree-hashing) | do two trees have the same shape? | medium |
+| 8 | [Virtual Trees](/ds/graph-structures/virtual-trees) | many queries with few nodes each | hard |
+
+## Which tool?
+
+| Wanted | Tool |
+|--|--|
+| something about each subtree | one DFS, or Euler tour and a [Fenwick tree](/ds/fenwick/classic-bit) |
+| sum on a path, no updates | prefix sums from the root, and LCA |
+| path queries with updates | HLD |
+| count pairs of nodes by their distance | centroids |
+| distinct values in every subtree | small to large |
+| the tree itself changes | [link-cut tree](/ds/graph-structures/link-cut-tree) |
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subordinates", platform: "CSES", link: "https://cses.fi/problemset/task/1674", difficulty: "—", concepts: [], why: "Sizes of subtrees.", tier: "warmup" },
+  { name: "Tree Matching", platform: "CSES", link: "https://cses.fi/problemset/task/1130", difficulty: "—", concepts: [], why: "A first tree DP.", tier: "standard" },
+  { name: "Maximum White Subtree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1324/F", difficulty: "1800", concepts: ["dfs and similar", "dp"], why: "An answer for every node.", tier: "standard" },
+  { name: "Xenia and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/342/E", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Blocks or centroids.", tier: "standard" },
+  { name: "Weights Division (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1399/E1", difficulty: "2000", concepts: ["data structures", "dfs and similar"], why: "Greedy with edges counted by paths.", tier: "standard" }
+]} />
+## Where to go next
+
+[Diameter & Centres](/graphs/trees/diameter).

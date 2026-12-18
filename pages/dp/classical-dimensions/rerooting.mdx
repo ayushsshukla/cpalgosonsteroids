@@ -1,0 +1,139 @@
+---
+title: "Rerooting"
+description: "You have a tree DP for one root. Get the answer for every root in the same time"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Rerooting
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Tree DP", href: "/dp/classical-dimensions/tree-dp" }]} />
+
+**The problem.** For **every** node, compute the sum of its distances to all others.
+
+For one root this is a simple [tree DP](/dp/classical-dimensions/tree-dp). Doing it for each root takes $O(n^2)$.
+
+## Move the root by one step
+
+Let $S(v)$ be the sum of distances from $v$. Move from $v$ to a child $c$. All $size(c)$ nodes below $c$ come one step nearer. The other $n - size(c)$ move one step away:
+
+$$S(c) = S(v) - size(c) + (n - size(c))$$
+
+So compute $S(root)$ once, then go from the root downwards: $O(n)$.
+
+```cpp filename="distance_sums.hpp"
+// For each node the sum of distances to all others. O(n).
+vector<ll> distance_sums(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> par(n, -1), order{0};
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    vector<ll> size(n, 1), S(n);
+    for (int i = n - 1; i > 0; i--) {
+        int v = order[i];
+        size[par[v]] += size[v];
+        S[0] += size[v];                          // each edge counts for all nodes below it
+    }
+    for (int i = 1; i < n; i++) S[order[i]] = S[par[order[i]]] + n - 2 * size[order[i]];
+    return S;
+}
+```
+
+## The general method
+
+Not every DP has such a neat formula. In general, look at an edge $p$–$v$ with $p$ above. It has two sides:
+
+- $down[v]$: the answer for the part **below**, the usual tree DP
+- $up[v]$: the answer for the part **above**, that is, for $p$ as root if $v$'s branch is missing
+
+Then the answer for $v$ as the root combines $down$ of all children **and** $up[v]$.
+
+To compute $up[c]$ for a child $c$ of $v$: combine $up[v]$ and $down$ of all **other** children. "All except one" for every child: use **prefix and suffix** combinations, as the operation may not have an inverse (a maximum, for example).
+
+```cpp filename="rerooting.hpp"
+// Answer for every root. O(n) combinations.
+//   combine(a, b): joins the contributions of two branches; identity e
+//   lift(x, v):    turns the joined branches below v into the contribution that v gives to its parent
+// Result: for each v the joined contribution of all its branches.
+template <class T, class Combine, class Lift>
+vector<T> reroot(const vector<vector<int>>& g, T e, Combine combine, Lift lift) {
+    int n = g.size();
+    vector<int> par(n, -1), order{0};
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    vector<T> down(n, e), up(n, e), res(n, e);    // down[v], up[v]: contribution to v's parent / from v's parent
+    vector<T> joined(n, e);
+    for (int i = n - 1; i >= 0; i--) {
+        int v = order[i];
+        down[v] = lift(joined[v], v);
+        if (par[v] >= 0) joined[par[v]] = combine(joined[par[v]], down[v]);
+    }
+    for (int v : order) {
+        vector<int> ch;
+        for (int u : g[v]) if (u != par[v]) ch.push_back(u);
+        int k = ch.size();
+        vector<T> suffix(k + 1, e);
+        for (int i = k - 1; i >= 0; i--) suffix[i] = combine(down[ch[i]], suffix[i + 1]);
+        T prefix = up[v];
+        for (int i = 0; i < k; i++) {             // everything at v except the branch of ch[i]
+            up[ch[i]] = lift(combine(prefix, suffix[i + 1]), v);
+            prefix = combine(prefix, down[ch[i]]);
+        }
+        res[v] = prefix;
+    }
+    return res;
+}
+```
+
+**Example: the farthest distance from every node.** Combine is the maximum, $e = 0$, and lift adds 1:
+
+```cpp
+auto far = reroot<int>(g, 0, [](int a, int b) { return max(a, b); }, [](int x, int) { return x + 1; });
+```
+
+**Example: number of connected parts containing $v$,** modulo $p$: combine is the product, $e = 1$, and lift is $x + 1$. (Division would fail if a factor is 0 modulo $p$. Prefix and suffix do not.)
+
+**Example: best node weight sum.** For "each node has a value": use the node's number in `lift`, such as $x + value_v$.
+
+## When to use it
+
+- "For **every** node $v$, …" with a quantity that is easy for one root.
+- "Choose the root so that … is best."
+- Sums or extreme values over all paths that *start* at $v$.
+
+For *pairs* at distance exactly $k$ in large trees, use [centroids](/ds/graph-structures/centroid).
+
+## Edges with directions
+
+"How many edges must be turned around so that everything can be reached from $v$?" An edge costs 0 in its own direction and 1 against it. Going from $v$ to $c$ changes only this one edge: $f(c) = f(v) \pm 1$.
+
+## Common mistakes
+
+1. **Dividing or subtracting** if the operation has no inverse. For maxima, you can also keep the largest two.
+2. **Including the child's own branch** in its `up`.
+3. **A star with $10^5$ leaves:** a loop over all others for every child takes $O(n^2)$. That is why prefix and suffix are needed.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Tree Distances II", platform: "CSES", link: "https://cses.fi/problemset/task/1133", difficulty: "—", concepts: [], why: "The formula with sizes.", tier: "warmup" },
+  { name: "Tree Distances I", platform: "CSES", link: "https://cses.fi/problemset/task/1132", difficulty: "—", concepts: [], why: "The farthest node.", tier: "warmup" },
+  { name: "Maximum White Subtree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1324/F", difficulty: "1800", concepts: ["dfs and similar", "dp"], why: "A maximum that can be cut off at 0.", tier: "standard" },
+  { name: "Choosing Capital for Treeland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/219/D", difficulty: "1700", concepts: ["dfs and similar", "dp"], why: "Directed edges.", tier: "standard" },
+  { name: "Tree with Maximum Cost", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1092/F", difficulty: "1900", concepts: ["dfs and similar", "dp"], why: "Sums with weights.", tier: "standard" },
+  { name: "Tree Painting", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1187/E", difficulty: "2100", concepts: ["dfs and similar", "dp"], why: "Choose the best start.", tier: "standard" },
+  { name: "0-1-Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1156/D", difficulty: "2200", concepts: ["dfs and similar", "divide and conquer"], why: "Two kinds of edges, with directions.", tier: "standard" },
+  { name: "Preorder Test", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/627/D", difficulty: "2600", concepts: ["binary search", "dfs and similar"], why: "Binary search, choose the root well.", tier: "standard" },
+  { name: "Road Improvement", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/543/D", difficulty: "2300", concepts: ["dp", "trees"], why: "Products without division.", tier: "standard" },
+  { name: "Labeling the Tree with Distances", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1794/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Hashes when the root moves.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bitmasks, Digits & Profiles](/dp/state-space).
+
+**Further reading:** [USACO Guide: DP on Trees, Solving For All Roots](https://usaco.guide/gold/all-roots)

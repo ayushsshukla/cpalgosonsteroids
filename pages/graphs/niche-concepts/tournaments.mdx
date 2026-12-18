@@ -1,0 +1,91 @@
+---
+title: "Tournaments"
+description: "Everybody plays everybody, without draws. The score list alone tells a surprising amount"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Tournaments
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Strong Components", href: "/graphs/connectivity/scc" }]} />
+
+$n$ players, and every two play one game. Draw an arrow from the winner to the loser. This directed graph, with exactly one edge between any two nodes, is a **tournament**.
+
+## Four facts
+
+**1. There is always a path that visits all nodes.** Insert the players one after another. A new player $v$ is put in front of the first player that $v$ beats (or at the end). The player before has beaten $v$, so the chain stays intact.
+
+```cpp filename="tournament_path.hpp"
+// Order p with beats(p[i], p[i+1]) for all i. Only O(n log n) questions.
+template <class Beats>
+vector<int> hamiltonian_path(int n, Beats beats) {
+    vector<int> p;
+    for (int v = 0; v < n; v++) {
+        int lo = -1, hi = p.size();               // p[lo] beats v (or lo = -1); v beats p[hi] (or hi = end)
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (beats(p[mid], v)) lo = mid; else hi = mid;
+        }
+        p.insert(p.begin() + hi, v);
+    }
+    return p;
+}
+```
+
+**2. Strong components form a line.** Every component has arrows to all later ones. If the tournament is strongly connected (and $n \ge 3$), it even has a *cycle* through all nodes.
+
+**3. The scores show the components.** Sort the players by number of wins, lowest first: $s_1 \le s_2 \le \dots \le s_n$. The first $k$ players play $\binom k2$ games among themselves, so
+
+$$s_1 + \dots + s_k \ge \binom k2$$
+
+**Equality** means that they win no other game. So exactly there, one component ends and another begins. No graph search is needed: $O(n \log n)$ from the degrees alone.
+
+```cpp filename="tournament_scc.hpp"
+// Component numbers of a tournament from the number of wins. Larger number = stronger. O(n log n).
+vector<int> tournament_components(const vector<int>& wins) {
+    int n = wins.size(), k = 0;
+    vector<int> id(n), comp(n);
+    iota(id.begin(), id.end(), 0);
+    sort(id.begin(), id.end(), [&](int a, int b) { return wins[a] < wins[b]; });
+    ll sum = 0;
+    for (ll i = 0; i < n; i++) {
+        comp[id[i]] = k;
+        sum += wins[id[i]];
+        if (sum == (i + 1) * i / 2) k++;
+    }
+    return comp;
+}
+```
+
+**4. Which score lists are possible?** Exactly those with the inequality above for every $k$, and equality for $k = n$ (Landau, 1953).
+
+## Counting
+
+**Cycles of three.** If three players do *not* form a cycle, exactly one of them beats both others. So
+
+$$\text{3-cycles} = \binom n3 - \sum_v \binom{s_v}{2}$$
+
+**If there is any cycle, there is one of length three.** Take a shortest cycle; a longer one always has a shortcut.
+
+**Who can still win?** If $a$ can reach everyone along arrows, there is a knockout schedule in which $a$ wins. These are the players of the strongest component.
+
+**A king** is a player who beats everyone directly or by way of one other player. The player with the most wins is always one.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Two Houses", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1498/E", difficulty: "2200", concepts: ["brute force", "graphs"], why: "Scores decide about reachability.", tier: "standard" },
+  { name: "Cycle", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/117/C", difficulty: "2000", concepts: ["dfs and similar", "graphs"], why: "Find a 3-cycle.", tier: "standard" },
+  { name: "Invertation in Tournament", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1268/D", difficulty: "3200", concepts: ["brute force", "divide and conquer"], why: "Change one node to connect everything.", tier: "standard" },
+  { name: "Baby Ehab's Hyper Apartment", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1514/E", difficulty: "2700", concepts: ["binary search", "graphs"], why: "An interactive path and reachability.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Chordal Graphs](/graphs/niche-concepts/chordal-graphs).
+
+**Further reading:** [Wikipedia: Tournament](https://en.wikipedia.org/wiki/Tournament_(graph_theory))

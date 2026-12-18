@@ -1,0 +1,118 @@
+---
+title: "Grid DP"
+description: "Count and optimise paths on a board, with two travellers at once, and find the largest square"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Grid DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** A robot stands in the top left corner of a board and moves only right or down. Some cells are blocked. In how many ways can it reach the bottom right corner?
+
+It enters cell $(r, c)$ from above or from the left:
+
+$$ways[r][c] = ways[r-1][c] + ways[r][c-1]$$
+
+Blocked cells have 0. Go row by row. One array is enough: before the update, `ways[c]` holds the value from above, and `ways[c-1]` already the one from the left.
+
+```cpp filename="grid_paths.hpp"
+// Number of right/down paths through '.' cells, modulo p. O(h w) time, O(w) memory.
+ll grid_paths(const vector<string>& a, ll p) {
+    vector<ll> ways(a[0].size());
+    ways[0] = 1 % p;
+    for (auto& row : a)
+        for (size_t c = 0; c < row.size(); c++)
+            ways[c] = row[c] == '#' ? 0 : (ways[c] + (c ? ways[c - 1] : 0)) % p;
+    return ways.back();
+}
+```
+
+For "cheapest path", replace the sum by a minimum. If moves in **all four** directions are allowed, there is no order to follow: use [BFS or Dijkstra](/graphs/shortest-paths-mst).
+
+## Huge boards, few blocked cells
+
+On a board of $10^5 \times 10^5$ without blocks, the number of paths is $\binom{h + w - 2}{h - 1}$. With $k \le 2000$ blocked cells, sort them and let $f(i)$ be the number of paths to block $i$ that hit **no earlier block**. Subtract those that hit block $j$ first:
+
+$$f(i) = paths(\text{start} \to i) - \sum_{j \lt i} f(j) \cdot paths(j \to i)$$
+
+Treat the target as the last block: $O(k^2)$. "Sort by the *first* bad event" is a useful idea in [counting](/math/combinatorics/lattice-paths).
+
+## Two travellers
+
+**The problem.** Two people walk from one corner to the opposite one and collect coins. Every coin counts once. What is the largest total?
+
+Finding the best path and then the second best is **wrong**. Move both *at the same time*. After $t$ steps, each is on the diagonal $r + c = t$. So the state is $(t, r_1, r_2)$: $O(n^3)$.
+
+```cpp filename="two_walkers.hpp"
+// Largest total on two right/down paths from top left to bottom right; a shared cell counts once. O((h+w) h^2).
+ll two_walkers(const vector<vector<ll>>& a) {
+    int h = a.size(), w = a[0].size();
+    const ll BAD = LLONG_MIN / 4;
+    vector<vector<ll>> dp(h + 1, vector<ll>(h + 1, BAD));             // indices shifted by 1
+    dp[1][1] = a[0][0];
+    for (int t = 1; t <= h + w - 2; t++) {
+        vector<vector<ll>> next(h + 1, vector<ll>(h + 1, BAD));
+        for (int r1 = max(0, t - w + 1); r1 <= min(t, h - 1); r1++)
+            for (int r2 = r1; r2 <= min(t, h - 1); r2++) {            // by symmetry r1 <= r2
+                ll best = max({dp[r1 + 1][r2 + 1], dp[r1][r2 + 1], dp[r1][r2], r1 < r2 ? dp[r1 + 1][r2] : BAD});
+                if (best == BAD) continue;
+                next[r1 + 1][r2 + 1] = best + a[r1][t - r1] + (r1 != r2 ? a[r2][t - r2] : 0);
+            }
+        dp = next;
+    }
+    return dp[h][h];
+}
+```
+
+"There and back" is the same problem: walk the way back in reverse. For more than two travellers, use [minimum cost flow](/graphs/flows-matchings/min-cost-flow).
+
+## The largest square
+
+Find the largest square of free cells. Let $s[r][c]$ be the side of the largest square whose **bottom right corner** is this cell:
+
+$$s[r][c] = 1 + \min(s[r-1][c],\; s[r][c-1],\; s[r-1][c-1])$$
+
+if the cell is free, otherwise 0. The sum of all $s$ is the **number** of free squares.
+
+For the largest **rectangle**, go row by row. Keep, for every column, the number of free cells upwards. Each row is then "the largest rectangle in a histogram", solved with a [monotone stack](/ds/basic/stacks).
+
+## Going down with a range
+
+"From row to row, you may move sideways by up to $d$." The minimum over a window of the previous row: use a [monotone queue](/dp/speedups). If any distance is allowed at a price per step, sweep twice: once from the left, once from the right.
+
+## Filling a board
+
+If it is not a path but a *tiling* or a *pattern* that has to fit across neighbouring cells, the state is an entire row or its frontier. See [Broken Profile](/dp/state-space/broken-profile).
+
+## Common mistakes
+
+1. **A blocked start or end.**
+2. **Rows and columns swapped.**
+3. **Greedy for two travellers.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Grid Paths I", platform: "CSES", link: "https://cses.fi/problemset/task/1638", difficulty: "—", concepts: [], why: "Count with blocks.", tier: "warmup" },
+  { name: "Grid Paths II", platform: "CSES", link: "https://cses.fi/problemset/task/1078", difficulty: "—", concepts: [], why: "Few blocked cells on a big board.", tier: "standard" },
+  { name: "Minimal Grid Path", platform: "CSES", link: "https://cses.fi/problemset/task/3359", difficulty: "—", concepts: [], why: "The smallest string, diagonal by diagonal.", tier: "standard" },
+  { name: "Gerald and Giant Chess", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/559/C", difficulty: "2200", concepts: ["combinatorics", "dp"], why: "The same idea, with more cells.", tier: "standard" },
+  { name: "The least round way", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/2/B", difficulty: "2000", concepts: ["dp", "math"], why: "Factors 2 and 5 separately.", tier: "standard" },
+  { name: "Rarity and New Dress", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1393/D", difficulty: "2100", concepts: ["dfs and similar", "dp"], why: "Rhombuses in place of squares.", tier: "standard" },
+  { name: "Relay Race", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/213/C", difficulty: "2000", concepts: ["dp"], why: "Two travellers.", tier: "standard" },
+  { name: "Working out", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/429/B", difficulty: "1600", concepts: ["dp"], why: "Two paths that meet once.", tier: "standard" },
+  { name: "Star sky", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/835/C", difficulty: "1600", concepts: ["dp", "implementation"], why: "Prefix sums over a third dimension.", tier: "standard" },
+  { name: "Maximum path", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/762/D", difficulty: "2300", concepts: ["dp", "greedy"], why: "Three rows, unusual moves.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Interval DP](/dp/classical-dimensions/interval-dp).
+
+**Further reading:** [USACO Guide: Paths on Grids](https://usaco.guide/gold/paths-grids)

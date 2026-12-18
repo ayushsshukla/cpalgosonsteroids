@@ -1,0 +1,10 @@
+{
+  "index": "Overview",
+  "bfs": "Breadth-First Search",
+  "dfs": "Depth-First Search",
+  "topological-sort": "Topological Order",
+  "bridges": "Bridges & Cut Vertices",
+  "scc": "Strongly Connected Components",
+  "two-sat": "2-SAT",
+  "block-cut-tree": "Block-Cut Tree"
+}

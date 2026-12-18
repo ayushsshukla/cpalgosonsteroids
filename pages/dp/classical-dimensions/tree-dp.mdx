@@ -1,0 +1,129 @@
+---
+title: "Tree DP"
+description: "Ask the children, combine their answers, pass one answer up. With states per node and a knapsack on a tree"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Tree DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Trees", href: "/graphs/trees" }, { title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** A company is planning a party. Everyone has a fun value. Nobody wants to be there with their direct boss. Whom should you invite?
+
+The bosses form a tree. Cut at the root: each child's subtree is a separate, smaller company. But the decision about the root influences its children. So we need **two** answers for each node:
+
+- $no[v]$ = best total in the subtree of $v$, if $v$ is **not** invited
+- $yes[v]$ = best total, if $v$ **is** invited
+
+$$yes[v] = fun_v + \sum_{c} no[c] \qquad\qquad no[v] = \sum_{c} \max(no[c],\, yes[c])$$
+
+The answer is $\max(no[root], yes[root])$.
+
+```cpp filename="party.hpp"
+// Largest total value of nodes without two neighbours. O(n).
+ll best_party(const vector<vector<int>>& g, const vector<ll>& fun) {
+    vector<ll> yes = fun, no(g.size());
+    auto dfs = [&](auto&& self, int v, int p) -> void {
+        for (int c : g[v]) if (c != p) {
+            self(self, c, v);
+            yes[v] += no[c];
+            no[v] += max(no[c], yes[c]);
+        }
+    };
+    dfs(dfs, 0, -1);
+    return max(yes[0], no[0]);
+}
+```
+
+**The recipe:** what does the *parent* need to know about the subtree? That is the state.
+
+## Typical states
+
+| Problem | States for a node |
+|--|--|
+| no two neighbours | taken, not taken |
+| largest matching | free, or matched with a child |
+| every node or a neighbour is chosen | chosen; covered by a child; waits for the parent |
+| cut into parts with sum at least $S$ | number of parts done, size of the open part |
+| longest path through a node | longest arm downwards |
+
+**Longest path:** a path has a highest node. There, two arms from different children meet. So keep the longest arm, and update the answer with (longest + second longest).
+
+## Knapsack on a tree
+
+**The problem.** Choose exactly $k$ nodes so that the sum is as large as possible, where a node can be chosen only if its parent is.
+
+Let $dp[v][j]$ be the best value with $j$ nodes from the subtree of $v$. Merging a child $c$ means distributing $j$ between what has been done so far and the child: two nested loops.
+
+That looks like $O(n k^2)$. But limit the loops to the **actual sizes** of the subtrees. Then the total is only $O(n^2)$:
+
+<Callout type="proof" title="Why only O(n²)?">
+Merging parts with $a$ and $b$ nodes costs $a \cdot b$ steps. Charge each step to a pair (node from the first part, node from the second part). The two nodes of a pair are merged only once, at their lowest common ancestor. There are $n^2/2$ pairs. If the sizes are cut off at $k$ as well, the total is $O(nk)$.
+</Callout>
+
+```cpp filename="tree_knapsack.hpp"
+// best[j]: largest sum of exactly j nodes that form a connected part containing node 0. O(n * k) in total.
+vector<ll> tree_knapsack(const vector<vector<int>>& g, const vector<ll>& value, int k) {
+    auto dfs = [&](auto&& self, int v, int p) -> vector<ll> {
+        vector<ll> dp{0, value[v]};               // 0 nodes, or just v
+        for (int c : g[v]) if (c != p) {
+            auto sub = self(self, c, v);
+            vector<ll> next(min<size_t>(dp.size() + sub.size() - 1, k + 1), LLONG_MIN);
+            next[0] = 0;
+            for (size_t i = 1; i < dp.size(); i++)                    // i >= 1: v itself is taken
+                for (size_t j = 0; j < sub.size() && i + j < next.size(); j++)
+                    next[i + j] = max(next[i + j], dp[i] + sub[j]);
+            dp = next;
+        }
+        return dp;
+    };
+    return dfs(dfs, 0, -1);
+}
+```
+
+## Depth as a dimension
+
+If the second dimension is a *depth* rather than a size, the table of a node is as long as its subtree is **deep**. Take over the table of the deepest child as it is, shifted by one, and add only the short ones. Every node belongs to exactly one "long path", so the total is $O(n)$. This is called *long-path decomposition*. For sets and maps, use [small to large](/ds/dsu/dsu-on-trees).
+
+## Counting
+
+Number of ways to choose nodes without neighbours: the same two states, with products in place of sums, and sums in place of maxima. For the number of connected parts containing $v$: $\prod_c (1 + f(c))$.
+
+## Deep trees
+
+With $n = 10^6$ on a path, the recursion is a million levels deep. Use an [order of the nodes](/graphs/trees) and go backwards through it.
+
+## Common mistakes
+
+1. **Loops up to $k$ rather than up to the subtree size.** This is the difference between $O(n^2)$ and $O(n^3)$.
+2. **Overwriting the table while merging.** Use a new one, or go from large to small.
+3. **Forgetting the parent** in the recursion: an endless loop.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Subordinates", platform: "CSES", link: "https://cses.fi/problemset/task/1674", difficulty: "—", concepts: [], why: "Count.", tier: "warmup" },
+  { name: "Tree Matching", platform: "CSES", link: "https://cses.fi/problemset/task/1130", difficulty: "—", concepts: [], why: "Two states.", tier: "warmup" },
+  { name: "Parsa's Humongous Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1528/A", difficulty: "1600", concepts: ["dfs and similar", "divide and conquer"], why: "Only the extreme values matter.", tier: "standard" },
+  { name: "Garland", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/767/C", difficulty: "2000", concepts: ["dfs and similar", "graphs"], why: "Cut into three equal parts.", tier: "standard" },
+  { name: "Zero Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/274/B", difficulty: "1800", concepts: ["dfs and similar", "dp"], why: "Two counters.", tier: "standard" },
+  { name: "Distance in Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/161/D", difficulty: "1800", concepts: ["dfs and similar", "dp"], why: "Pairs at distance k.", tier: "standard" },
+  { name: "Appleman and Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/461/B", difficulty: "2000", concepts: ["dfs and similar", "dp"], why: "Count the cuts.", tier: "standard" },
+  { name: "The Fair Nut and the Best Path", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/A", difficulty: "1800", concepts: ["data structures", "dp"], why: "The longest path, with fuel.", tier: "standard" },
+  { name: "Karen and Supermarket", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/815/C", difficulty: "2400", concepts: ["brute force", "dp"], why: "Knapsack with two states.", tier: "standard" },
+  { name: "Paint the Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1223/E", difficulty: "2100", concepts: ["dp", "sortings"], why: "Sort the children by their gain.", tier: "standard" },
+  { name: "Vladislav and a Great Legend", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1097/G", difficulty: "3000", concepts: ["combinatorics", "dp"], why: "Virtual paths and powers.", tier: "advanced" },
+  { name: "Diameter Cuts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1499/F", difficulty: "2400", concepts: ["combinatorics", "dfs and similar"], why: "Depth as a dimension.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Rerooting](/dp/classical-dimensions/rerooting).
+
+**Further reading:** [USACO Guide: DP on Trees](https://usaco.guide/gold/dp-trees) · [Codeforces blog: Collection of little techniques](https://codeforces.com/blog/entry/100910)

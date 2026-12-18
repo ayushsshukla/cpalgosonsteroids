@@ -1,0 +1,121 @@
+---
+title: "Broken Profile"
+description: "Fill a board cell by cell and remember only the ragged border between finished and open cells"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Broken Profile
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Bitmask DP", href: "/dp/state-space/bitmask-dp" }, { title: "Grid DP", href: "/dp/classical-dimensions/grid-dp" }]} />
+
+**The problem.** In how many ways can a board with 10 rows and 1000 columns be covered with dominoes ($1 \times 2$ tiles)?
+
+## What must we remember?
+
+Fill the board column by column. When a column is finished, some tiles stick out into the next one. Nothing else matters for the rest: a mask with one bit per row.
+
+From column to column there would be $2^{10} \times 2^{10}$ transitions. It can be done more simply.
+
+## Cell by cell
+
+Go through the cells one at a time. At every moment, the border between finished and unfinished cells is a ragged line across the board: the **profile**. For each of the $h$ rows, it contains one cell: the next one not visited in this row. Store one bit for each: is this cell **already covered**?
+
+At cell $(r, c)$:
+
+- **Covered already** (by a tile from the left or from above): nothing to do. The bit now stands for cell $(r, c + 1)$, which is free: set it to 0.
+- **Free:** place a tile
+  - to the **right**: it covers $(r, c+1)$. Set the bit to 1.
+  - **down**: allowed if $(r+1, c)$ exists and is free. Set the bit of row $r + 1$ to 1, and our own to 0.
+
+There are only two options per cell. In total $O(h \cdot w \cdot 2^h)$.
+
+```cpp filename="domino.hpp"
+// Number of domino tilings of an h x w board, modulo p. O(h w 2^h): let h be the smaller side.
+ll domino_tilings(int h, int w, ll p) {
+    if (h > w) swap(h, w);
+    vector<ll> dp(1 << h), next;
+    dp[0] = 1 % p;
+    for (int c = 0; c < w; c++)
+        for (int r = 0; r < h; r++) {
+            next.assign(1 << h, 0);
+            auto add = [&](int s, ll x) { next[s] = (next[s] + x) % p; };
+            for (int s = 0; s < 1 << h; s++) {
+                if (!dp[s]) continue;
+                int me = 1 << r, below = 2 << r;
+                if (s & me) add(s ^ me, dp[s]);                       // covered already
+                else {
+                    add(s | me, dp[s]);                               // a tile to the right
+                    if (r + 1 < h && !(s & below)) add(s | below, dp[s]);                    // a tile downwards
+                }
+            }
+            swap(dp, next);
+        }
+    return dp[0];                                 // nothing sticks out at the end
+}
+```
+
+## What goes into the profile?
+
+Always ask: *which finished cells does a future cell still have to see?*
+
+| Problem | Per cell of the profile |
+|--|--|
+| dominoes | covered? |
+| no two neighbours chosen | chosen? |
+| kings that do not attack each other | chosen? (plus the cell diagonally before) |
+| colour a board, neighbours differ | colour: $k^h$ states |
+| no $2 \times 2$ block of one colour | colour, plus the corner |
+| larger tiles | how many cells are already covered to the right |
+
+**Blocked cells** are easy: they must not be covered, and their bit is reset.
+
+**Few valid states.** With "no two neighbours", only Fibonacci-many masks are possible: for $h = 20$, about 18,000 in place of a million. Store the states in a hash map.
+
+## Very long boards
+
+If $w$ is up to $10^{18}$ and $h \le 6$: the transition from column to column is always the same, so it is a matrix. Use [matrix powers](/math/linear-algebra/matrix-exponentiation). Or compute some first values and [find the recurrence](/math/sequences/recurrence-guess).
+
+## Connectivity in the profile
+
+**The problem.** Count closed loops that visit every free cell exactly once.
+
+Now the profile must also know which open ends belong **together**, or we would close small loops too early. Ends that belong together are nested like brackets, as lines cannot cross. So store for each place: nothing, `(` or `)`. That is 3 values per place, and only few patterns are valid (Motzkin numbers).
+
+At every cell, look at what comes in from the left and from above:
+
+| Comes in | Do |
+|--|--|
+| nothing | start a new pair: `(` downwards, `)` to the right |
+| one line | continue it downwards or to the right |
+| `(` and `(` | join them; the partner of the inner one changes from `)` to `(` |
+| `)` and `)` | join them; the partner of the inner one changes from `(` to `)` |
+| `)` and `(` | join them, both partners stay |
+| `(` and `)` | this closes a loop: only allowed in the last cell |
+
+This is called **plug DP**. For areas in place of lines ("colour the board so that both colours are connected"), store the number of the component for every cell of the profile, and renumber them after each step.
+
+## Common mistakes
+
+1. **The mask along the longer side.**
+2. **Forgetting the reset at the end of a column,** if the profile has an extra place for the corner.
+3. **Memory:** keep only two layers.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Counting Tilings", platform: "CSES", link: "https://cses.fi/problemset/task/2181", difficulty: "—", concepts: [], why: "Dominoes.", tier: "warmup" },
+  { name: "Guards In The Storehouse", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/845/F", difficulty: "2500", concepts: ["bitmasks", "dp"], why: "Cameras: two counters in addition.", tier: "standard" },
+  { name: "Compatible Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/165/E", difficulty: "2200", concepts: ["bitmasks", "brute force"], why: "Compare: a problem for sums over subsets.", tier: "standard" },
+  { name: "Clear The Matrix", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/903/F", difficulty: "2200", concepts: ["bitmasks", "dp"], why: "A narrow board with several tiles.", tier: "standard" }
+]} />
+## Where to go next
+
+[Matrices & Transforms](/dp/algebraic-structural).
+
+**Further reading:** [cp-algorithms: Broken Profile](https://cp-algorithms.com/dynamic_programming/profile-dynamics.html) · [OI Wiki: Plug DP](https://oi-wiki.org/dp/plug/)

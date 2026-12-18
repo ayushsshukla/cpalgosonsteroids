@@ -1,0 +1,164 @@
+---
+title: "General Matching"
+description: "Form pairs when there are no two sides. Odd cycles are the difficulty, and shrinking them is the solution"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# General Matching
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Bipartite Matching", href: "/graphs/flows-matchings/bipartite-matching" }]} />
+
+**The problem.** $n$ students shall work in pairs. You know who gets along with whom. How many pairs are possible?
+
+There are no "two sides" here, so the graph need not be bipartite.
+
+## What goes wrong
+
+[Augmenting paths](/graphs/flows-matchings/bipartite-matching) still are the key: a matching is largest exactly if there is none. But *finding* them is harder.
+
+In the search, nodes are "outer" (reached by an even number of steps from a free node) or "inner" (odd). In a bipartite graph, a node can only be one of them. With an **odd cycle**, a node can be reached in both ways, depending on the direction around the cycle. A simple search picks one, and may miss the only path.
+
+## Edmonds' idea: shrink the flower
+
+When the search finds an edge between two *outer* nodes of the same tree, an odd cycle is closed: a **blossom**. Each of its nodes can be reached in both parities, so all of them behave like outer nodes. Shrink the whole cycle into one node, and continue.
+
+An augmenting path through the shrunken node can always be unfolded: go around the cycle in the direction that has the right parity.
+
+In code, nothing is really shrunk. Each node knows the **base** of its blossom: the node where the path from the root enters the cycle.
+
+```cpp filename="blossom.hpp"
+// Largest matching in any graph. mate[v]: partner or -1. O(n^3), usually much faster.
+struct GeneralMatching {
+    int n, size = 0;
+    const vector<vector<int>>& g;
+    vector<int> mate, parent, base;
+    GeneralMatching(const vector<vector<int>>& g) : n(g.size()), g(g), mate(n, -1) {
+        for (int v = 0; v < n; v++) if (mate[v] < 0)                  // greedy start: saves most of the work
+            for (int u : g[v]) if (u != v && mate[u] < 0) { mate[v] = u; mate[u] = v; size++; break; }
+        for (int v = 0; v < n; v++) if (mate[v] < 0) size += augment(v);
+    }
+    int meet(int a, int b) const {                // the base where the two paths to the root meet
+        vector<char> mark(n);
+        while (true) {
+            a = base[a];
+            mark[a] = 1;
+            if (mate[a] < 0) break;               // the root
+            a = parent[mate[a]];
+        }
+        while (true) {
+            b = base[b];
+            if (mark[b]) return b;
+            b = parent[mate[b]];
+        }
+    }
+    void walk(int v, int b, int child, vector<char>& in) {            // mark the blossom from v up to the base b
+        while (base[v] != b) {
+            in[base[v]] = in[base[mate[v]]] = 1;
+            parent[v] = child;
+            child = mate[v];
+            v = parent[child];
+        }
+    }
+    bool augment(int root) {
+        parent.assign(n, -1);
+        base.resize(n);
+        iota(base.begin(), base.end(), 0);
+        vector<char> outer(n);
+        vector<int> q{root};
+        outer[root] = 1;
+        for (size_t i = 0; i < q.size(); i++) {
+            int v = q[i];
+            for (int u : g[v]) {
+                if (base[v] == base[u] || mate[v] == u) continue;
+                if (u == root || (mate[u] >= 0 && parent[mate[u]] >= 0)) {                // u is outer: a blossom
+                    int b = meet(v, u);
+                    vector<char> in(n);
+                    walk(v, b, u, in);
+                    walk(u, b, v, in);
+                    for (int x = 0; x < n; x++) if (in[base[x]]) {
+                        base[x] = b;
+                        if (!outer[x]) { outer[x] = 1; q.push_back(x); }
+                    }
+                } else if (parent[u] < 0) {
+                    parent[u] = v;
+                    if (mate[u] < 0) {            // free: swap along the path
+                        while (u >= 0) { int p = parent[u], next = mate[p]; mate[u] = p; mate[p] = u; u = next; }
+                        return true;
+                    }
+                    outer[mate[u]] = 1;
+                    q.push_back(mate[u]);
+                }
+            }
+        }
+        return false;
+    }
+};
+```
+
+## How large is it? The Tutte–Berge formula
+
+Remove a set $U$ of nodes. Every remaining component with an **odd** number of nodes must leave one node over, or match it to a node of $U$. So
+
+$$\text{largest matching} = \min_U \; \tfrac12 \bigl( n + |U| - odd(G - U) \bigr)$$
+
+In particular (Tutte): everyone gets a partner exactly if for **every** $U$ at most $|U|$ odd components remain.
+
+This is useful for a *formula* in special graphs, in place of an algorithm. In a connected graph **without claws** (no node with three neighbours that are not connected to each other) and with an even $n$, for example, everyone gets a partner.
+
+## Only the size: a determinant
+
+Write a matrix with $t_{ij} = x_{ij}$ and $t_{ji} = -x_{ij}$ for each edge $i$–$j$ with $i \lt j$, and 0 elsewhere. Put **random** numbers modulo a large prime for the $x_{ij}$. Then, with a very high probability,
+
+$$\text{size of the largest matching} = \tfrac12 \, \text{rank}$$
+
+That is $O(n^3)$ with plain [elimination](/math/linear-algebra/gaussian-elimination), and much shorter than the code above. You do not get the pairs directly.
+
+```cpp filename="tutte_rank.hpp"
+// Size of the largest matching; wrong (too small) with a tiny probability. O(n^3).
+int matching_size(int n, const vector<pair<int, int>>& edges) {
+    const ll p = 1'000'000'007;
+    static mt19937_64 rng(chrono::steady_clock::now().time_since_epoch().count());
+    vector<vector<ll>> a(n, vector<ll>(n));
+    for (auto [u, v] : edges) if (u != v) { ll x = rng() % (p - 1) + 1; a[u][v] = x; a[v][u] = p - x; }
+    auto inverse = [&](ll b) { ll r = 1; for (ll e = p - 2; e; e /= 2, b = b * b % p) if (e & 1) r = r * b % p; return r; };
+    int rank = 0;
+    for (int c = 0; c < n; c++) {
+        int i = rank;
+        while (i < n && !a[i][c]) i++;
+        if (i == n) continue;
+        swap(a[i], a[rank]);
+        ll inv = inverse(a[rank][c]);
+        for (int r = rank + 1; r < n; r++) if (a[r][c]) {
+            ll f = (p - a[r][c]) * inv % p;
+            for (int j = c; j < n; j++) a[r][j] = (a[r][j] + f * a[rank][j]) % p;
+        }
+        rank++;
+    }
+    return rank / 2;
+}
+```
+
+## Hidden matchings
+
+- **Choose edges so that each node has degree 0 or 2, or at most 2.** Replace nodes by small gadgets, then match.
+- **Split a connected graph into paths of two edges.** No matching needed: if the number of edges is even, a DFS pairs them.
+- **Game:** two players take turns moving a token to a node not visited before. The first player wins exactly if the start node is in *every* largest matching.
+- **Chinese postman:** double the cheapest paths between nodes of odd degree. This needs a matching with *costs*; for up to about 20 odd nodes, use a [bitmask DP](/dp/state-space/bitmask-dp).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Matching on General Graph", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/general_matching", difficulty: "—", concepts: [], why: "The blossom algorithm.", tier: "standard" },
+  { name: "Wizard's Tour", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/858/F", difficulty: "2300", concepts: ["constructive algorithms", "dfs and similar"], why: "Pair neighbouring edges with a DFS, no matching needed.", tier: "standard" }
+]} />
+## Where to go next
+
+[Special Graphs](/graphs/niche-concepts).
+
+**Further reading:** J. Edmonds, *Paths, Trees, and Flowers*, 1965 · [Wikipedia: Blossom algorithm](https://en.wikipedia.org/wiki/Blossom_algorithm) · [Wikipedia: Tutte–Berge formula](https://en.wikipedia.org/wiki/Tutte%E2%80%93Berge_formula)

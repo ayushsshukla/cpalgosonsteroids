@@ -1,0 +1,96 @@
+---
+title: "Directed Spanning Trees"
+description: "The cheapest set of one-way roads that reaches every city from the capital. Choose greedily, then repair cycles"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Directed Spanning Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-expert">Expert</span>
+</div>
+
+<Prerequisites items={[{ title: "Minimum Spanning Trees", href: "/graphs/shortest-paths-mst/mst" }, { title: "Meldable Heaps", href: "/ds/heap/meldable-heap" }]} />
+
+**The problem.** All roads are one-way. Choose roads of the smallest total price such that **every** city can be reached from the root $r$.
+
+Kruskal does not work here, since the cut property does not hold for directed edges.
+
+## The idea
+
+Every city except $r$ needs exactly **one** incoming road. So let each choose the **cheapest** one. If the result has no cycle, it is a tree, and cannot be beaten.
+
+If there is a cycle, it has to be broken: some city on it must take a different incoming road. Which one, and which road?
+
+**The trick of Chu, Liu and Edmonds:**
+
+1. For every city $v$, let $\min(v)$ be the price of its cheapest incoming road. Pay it. Lower the price of *all* roads into $v$ by $\min(v)$. A road's new price now says how much *more* it costs than the cheapest one.
+2. Shrink each cycle into a single city.
+3. Repeat on the smaller graph.
+
+If later a road of reduced price $p$ leads into the shrunken cycle at city $v$, it replaces the road chosen by $v$. The total rises by exactly $p$. All other cities of the cycle keep their roads.
+
+Each round takes $O(m)$ and removes at least one node: $O(nm)$.
+
+```cpp filename="directed_mst.hpp"
+struct Arc { int u, v; ll w; };
+// Cheapest set of arcs through which r reaches all nodes; -1 if impossible. Weights may be negative if you change the -1. O(nm).
+ll directed_mst(int n, vector<Arc> arcs, int r) {
+    ll total = 0;
+    while (true) {
+        vector<ll> best(n, LLONG_MAX);
+        vector<int> from(n, -1), id(n, -1), seen(n, -1);
+        for (auto& a : arcs) if (a.u != a.v && a.v != r && a.w < best[a.v]) { best[a.v] = a.w; from[a.v] = a.u; }
+        for (int v = 0; v < n; v++) if (v != r) { if (from[v] < 0) return -1; total += best[v]; }
+        int k = 0;
+        for (int s = 0; s < n; s++) {             // find cycles among the chosen arcs
+            int v = s;
+            while (v != r && seen[v] < 0 && id[v] < 0) { seen[v] = s; v = from[v]; }
+            if (v != r && seen[v] == s && id[v] < 0) {                // v is on a new cycle
+                for (int u = from[v]; u != v; u = from[u]) id[u] = k;
+                id[v] = k++;
+            }
+        }
+        if (!k) return total;
+        for (int v = 0; v < n; v++) if (id[v] < 0) id[v] = k++;
+        for (auto& a : arcs) { if (a.v != r) a.w -= best[a.v]; a.u = id[a.u]; a.v = id[a.v]; }
+        n = k;
+        r = id[r];
+    }
+}
+```
+
+**Example.** Root 1. Roads 1→2 (10), 1→3 (12), 2→3 (1), 3→2 (2). The cheapest incoming ones are 3→2 (2) and 2→3 (1): a cycle, 3 paid. The reduced prices are 1→2: 8 and 1→3: 11. After shrinking, the cheapest road into the cycle costs 8. In total 11: roads 1→2 and 2→3.
+
+## Faster
+
+For each component, keep the incoming roads in a [meldable heap](/ds/heap/meldable-heap) that supports "subtract from all". Shrinking means merging heaps and merging in a [DSU](/ds/dsu/classic). Total: $O(m \log n)$. To output the chosen roads, record the order of shrinking and undo it backwards. Library Checker has a problem for testing this version.
+
+## No root given
+
+Add a new node 0 with a road of a huge price $M$ to every city. The tree from 0 uses as few of these as possible. If it uses just one, its end is the best root.
+
+## If all edges cost the same
+
+Then any tree from a BFS will do. And if you need the cheapest edges *among shortest paths*, each node chooses its incoming edge on its own: there can be no cycle, as distances increase along the way.
+
+## Common mistakes
+
+1. **Directions.** "Everyone reaches $r$" is the same problem with all edges reversed.
+2. **Forgetting to reduce the weights** when shrinking.
+3. **Nodes that cannot be reached** from $r$.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Directed MST", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/directedmst", difficulty: "—", concepts: [], why: "Large: the version with heaps, and output of the tree.", tier: "standard" },
+  { name: "Road Repairs", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/240/E", difficulty: "2800", concepts: ["dfs and similar", "graphs"], why: "Costs 0 and 1, with output.", tier: "standard" },
+  { name: "Paths and Trees", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/545/E", difficulty: "2000", concepts: ["graphs", "greedy"], why: "Compare: cheapest tree among shortest paths.", tier: "standard" }
+]} />
+## Where to go next
+
+[Trees](/graphs/trees).
+
+**Further reading:** [Wikipedia: Edmonds' algorithm](https://en.wikipedia.org/wiki/Edmonds%27_algorithm) · J. Edmonds, *Optimum Branchings*, 1967

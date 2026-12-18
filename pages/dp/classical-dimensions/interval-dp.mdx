@@ -1,0 +1,121 @@
+---
+title: "Interval DP"
+description: "Short pieces first, then longer ones made from them. For merging, cutting, brackets and games at both ends"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Interval DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** Piles of sand stand in a row. You may merge two *neighbouring* piles. The cost is the size of the new pile. What is the cheapest way to get a single pile?
+
+## Think of the last step
+
+At the end, two piles were merged: one made from $l..m$, the other from $m+1..r$. Both parts were built independently. So
+
+$$dp[l][r] = \min_{l \le m \lt r} \bigl( dp[l][m] + dp[m+1][r] \bigr) + sum(l, r)$$
+
+A longer interval needs shorter ones. So the outer loop goes over the **length**.
+
+```cpp filename="merge_piles.hpp"
+// Cheapest way to merge neighbouring piles into one. O(n^3).
+ll merge_piles(const vector<ll>& a) {
+    int n = a.size();
+    vector<ll> p(n + 1);
+    partial_sum(a.begin(), a.end(), p.begin() + 1);
+    vector<vector<ll>> dp(n, vector<ll>(n));      // dp[i][i] = 0
+    for (int len = 2; len <= n; len++)
+        for (int l = 0; l + len <= n; l++) {
+            int r = l + len - 1;
+            dp[l][r] = LLONG_MAX;
+            for (int m = l; m < r; m++) dp[l][r] = min(dp[l][r], dp[l][m] + dp[m + 1][r]);
+            dp[l][r] += p[r + 1] - p[l];
+        }
+    return dp[0][n - 1];
+}
+```
+
+$n = 500$ is fine. For $n = 5000$, use [Knuth's optimization](/math/optimization/knuth-optimization): $O(n^2)$.
+
+## What splits the interval?
+
+This is the question to ask. The answer differs:
+
+**The last step.** As above.
+
+**The last element.** *Balloons:* bursting balloon $m$ brings $a_{m-1} a_m a_{m+1}$ points with its *present* neighbours. If you think about the *first* balloon burst, the two sides are not independent, because they become neighbours. Think about the **last** one: while it stands, left and right do not influence each other.
+
+$$dp[l][r] = \max_{l \lt m \lt r} \bigl( dp[l][m] + dp[m][r] + a_l\, a_m\, a_r \bigr) \quad \text{(borders } l, r \text{ still standing)}$$
+
+```cpp filename="balloons.hpp"
+// Largest score for bursting all balloons; missing neighbours count as 1. O(n^3).
+ll burst_balloons(vector<ll> a) {
+    a.insert(a.begin(), 1);
+    a.push_back(1);
+    int n = a.size();
+    vector<vector<ll>> dp(n, vector<ll>(n));
+    for (int len = 2; len < n; len++)
+        for (int l = 0; l + len < n; l++)
+            for (int m = l + 1; m < l + len; m++)
+                dp[l][l + len] = max(dp[l][l + len], dp[l][m] + dp[m][l + len] + a[l] * a[m] * a[l + len]);
+    return dp[0][n - 1];
+}
+```
+
+**The partner of the first element.** *Bracket sequences, matching pairs:* the first element is either alone, or has its partner at $m$. Then "inside" $(l+1..m-1)$ and "after" $(m+1..r)$ are independent.
+
+**Both ends.** *Games:* two players take a number from the left or right end. Let $dp[l][r]$ be the score of the player to move minus the other's:
+
+$$dp[l][r] = \max(a_l - dp[l+1][r],\;\; a_r - dp[l][r-1])$$
+
+This takes just $O(n^2)$, since there is no split.
+
+**Equal ends.** *Painting a row:* paint a strip with one stroke, then paint over parts of it. If $s_l = s_r$, the last cell is painted for free together with the first: $dp[l][r] = dp[l][r-1]$. Otherwise split.
+
+## More information in the state
+
+"Remove groups of equal neighbours; a group of $k$ brings $k^2$ points." To know how large the group at the left end becomes, add a dimension: $k$ = number of elements equal to $a_l$ that are already attached to its left. If your interval DP does not work out, ask: *what does the outside need to know about the inside?*
+
+## Circles
+
+If the piles stand in a circle, write the array twice and take the best of all $n$ windows of length $n$.
+
+## Memory and speed
+
+- Only half the table is used ($l \le r$).
+- $dp[l][r]$ depends on entries in the same row and column. For good cache use, let $l$ run from $n$ down to 1, and $r$ upwards from $l$. It is also a valid order.
+- $n^3/6$ steps: for $n = 1000$, that is about $1.7 \cdot 10^8$.
+
+## Common mistakes
+
+1. **Loops over $l$ and $r$ in plain order,** so that longer intervals come before shorter ones.
+2. **Parts that are not independent.** Then split differently.
+3. **Empty intervals** ($l \gt r$): give them the value 0 by a table with one extra row and column.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Removal Game", platform: "CSES", link: "https://cses.fi/problemset/task/1097", difficulty: "—", concepts: [], why: "Both ends.", tier: "warmup" },
+  { name: "The Sports Festival", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1509/C", difficulty: "1800", concepts: ["dp", "greedy"], why: "Sort, then grow an interval.", tier: "standard" },
+  { name: "Zuma", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/607/B", difficulty: "1900", concepts: ["dp"], why: "Remove palindromes.", tier: "standard" },
+  { name: "Clear the String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1132/F", difficulty: "2000", concepts: ["dp"], why: "Remove groups of equal letters.", tier: "standard" },
+  { name: "Coloring Brackets", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/149/D", difficulty: "1900", concepts: ["dp"], why: "Brackets with colours.", tier: "standard" },
+  { name: "Flood Fill", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1114/D", difficulty: "1900", concepts: ["dp"], why: "Grow a component.", tier: "standard" },
+  { name: "XOR-pyramid", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/983/B", difficulty: "1800", concepts: ["dp"], why: "Xor over intervals.", tier: "standard" },
+  { name: "Knuth Division", platform: "CSES", link: "https://cses.fi/problemset/task/2088", difficulty: "—", concepts: [], why: "Then with the optimization.", tier: "standard" },
+  { name: "Recovering BST", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1025/D", difficulty: "2100", concepts: ["brute force", "dp"], why: "Search trees with a condition.", tier: "standard" },
+  { name: "Vasya and Binary String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1107/E", difficulty: "2400", concepts: ["dp"], why: "Groups, with an extra dimension.", tier: "advanced" },
+  { name: "Mission Impassable", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/150/D", difficulty: "2600", concepts: ["dp", "strings"], why: "What remains can be removed.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Tree DP](/dp/classical-dimensions/tree-dp).
+
+**Further reading:** [USACO Guide: Range DP](https://usaco.guide/gold/dp-ranges)

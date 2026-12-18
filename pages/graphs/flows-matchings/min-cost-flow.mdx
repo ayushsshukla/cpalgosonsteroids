@@ -1,0 +1,175 @@
+---
+title: "Minimum Cost Flow & Assignment"
+description: "Among all ways to send the flow, the cheapest. Plus the Hungarian algorithm for assignments"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Minimum Cost Flow & Assignment
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Maximum Flow", href: "/graphs/flows-matchings/max-flow" }, { title: "Bellman\u2013Ford", href: "/graphs/shortest-paths-mst/bellman-ford" }]} />
+
+**The problem.** Transport $k$ packets from $s$ to $t$. Each road has a capacity and a **cost per packet**. What is the lowest total cost?
+
+## The idea
+
+Always send the next unit along the **cheapest** path with free capacity. As in [maximum flow](/graphs/flows-matchings/max-flow), backward edges allow undoing: sending a unit back along an edge of cost $c$ costs $-c$, because you get the money back.
+
+**Why is greedy right here?** A flow is as cheap as possible for its amount exactly if the residual network has **no negative cycle**. Adding flow along a *shortest* path never creates one.
+
+It also follows that each further unit costs at least as much as the one before. So the cost is **convex** in the amount of flow. That is what makes the [aliens trick](/math/optimization/aliens-trick) work on such problems.
+
+## Fast shortest paths in spite of negative edges
+
+Backward edges have negative cost, which [Dijkstra](/graphs/shortest-paths-mst/dijkstra) does not allow. Use **potentials**: give each node a number $h(v)$ and calculate with the cost
+
+$$c'(u, v) = c(u, v) + h(u) - h(v)$$
+
+This changes all paths from $s$ to $t$ by the same amount, so the shortest one stays the shortest. If $h(v)$ is the distance from the previous round, then all $c'$ are $\ge 0$, also for the new backward edges.
+
+At the start: if there are negative costs, compute $h$ with Bellman–Ford. Otherwise $h = 0$.
+
+```cpp filename="min_cost_flow.hpp"
+struct MinCostFlow {
+    struct Edge { int to; ll cap, cost; };
+    vector<Edge> e;
+    vector<vector<int>> g;
+    MinCostFlow(int n) : g(n) {}
+    int add(int u, int v, ll cap, ll cost) {
+        g[u].push_back(e.size()); e.push_back({v, cap, cost});
+        g[v].push_back(e.size()); e.push_back({u, 0, -cost});
+        return (int)e.size() - 2;
+    }
+    // Send up to `limit` units. {flow, cost}. No negative cycles at the start. O(paths * m log n).
+    // With only_profitable, stop as soon as another unit would cost more than 0.
+    pair<ll, ll> run(int s, int t, ll limit = LLONG_MAX, bool only_profitable = false) {
+        int n = g.size();
+        const ll INF = LLONG_MAX / 4;
+        vector<ll> h(n, INF), d(n);
+        vector<int> by(n);
+        h[s] = 0;                                 // Bellman-Ford; stops after one round if no cost is negative
+        for (bool again = true; again;) {
+            again = false;
+            for (int v = 0; v < n; v++) if (h[v] < INF)
+                for (int id : g[v]) if (e[id].cap && h[v] + e[id].cost < h[e[id].to]) { h[e[id].to] = h[v] + e[id].cost; again = true; }
+        }
+        ll flow = 0, cost = 0;
+        while (flow < limit) {
+            fill(d.begin(), d.end(), INF);
+            priority_queue<pair<ll, int>, vector<pair<ll, int>>, greater<>> q;
+            q.push({d[s] = 0, s});
+            while (!q.empty()) {
+                auto [x, v] = q.top();
+                q.pop();
+                if (x > d[v]) continue;
+                for (int id : g[v]) {
+                    int u = e[id].to;
+                    if (!e[id].cap) continue;
+                    ll y = x + e[id].cost + h[v] - h[u];
+                    if (y < d[u]) { d[u] = y; by[u] = id; q.push({y, u}); }
+                }
+            }
+            if (d[t] >= INF) break;
+            for (int v = 0; v < n; v++) if (d[v] < INF) h[v] += d[v];
+            if (only_profitable && h[t] > 0) break;                   // h[t] is the true price of the next unit
+            ll f = limit - flow;
+            for (int v = t; v != s; v = e[by[v] ^ 1].to) f = min(f, e[by[v]].cap);
+            for (int v = t; v != s; v = e[by[v] ^ 1].to) { e[by[v]].cap -= f; e[by[v] ^ 1].cap += f; }
+            flow += f;
+            cost += f * h[t];
+        }
+        return {flow, cost};
+    }
+};
+```
+
+**Largest profit:** use the cost $-\text{profit}$. Decide whether you want the *maximum flow* of largest profit or just the largest profit. In the second case, set `only_profitable`.
+
+## Models
+
+| Situation | Network |
+|--|--|
+| assignment | source → people (1, 0), people → tasks (1, cost), tasks → sink (1, 0) |
+| each further item of a kind costs more (convex) | several parallel edges with rising cost |
+| buy today, store, sell later | a chain of days, with storage costs between them |
+| choose $k$ disjoint paths with the largest total | split nodes: capacity 1, cost $-$value |
+| choose intervals so that at most $k$ overlap | nodes are times; interval $[l, r)$ is an edge $l \to r$ with capacity 1; send $k$ units |
+
+If the costs are **concave** (the first units are expensive, later ones cheap), this does not work: the flow would use the cheap edges first.
+
+## The assignment problem
+
+$n$ people, $n$ tasks, and a full table of costs. Minimum cost flow works, but the **Hungarian algorithm** is shorter and faster, at $O(n^2 m)$. It adds one person after the other, searching for the cheapest alternating path, with potentials for rows and columns.
+
+```cpp filename="hungarian.hpp"
+// a[i][j]: cost of row i in column j, n <= m, may be negative. {total, column of each row}. O(n^2 m).
+pair<ll, vector<int>> assignment(const vector<vector<ll>>& a) {
+    int n = a.size(), m = a[0].size();
+    vector<ll> u(n + 1), v(m + 1);                // potentials
+    vector<int> p(m + 1), way(m + 1);             // p[j]: row in column j (1-based, 0 = free)
+    for (int i = 1; i <= n; i++) {
+        vector<ll> best(m + 1, LLONG_MAX);
+        vector<char> used(m + 1);
+        int j0 = 0;
+        p[0] = i;
+        do {                                      // Dijkstra over the columns
+            used[j0] = 1;
+            int i0 = p[j0], j1 = 0;
+            ll delta = LLONG_MAX;
+            for (int j = 1; j <= m; j++) if (!used[j]) {
+                ll c = a[i0 - 1][j - 1] - u[i0] - v[j];
+                if (c < best[j]) { best[j] = c; way[j] = j0; }
+                if (best[j] < delta) { delta = best[j]; j1 = j; }
+            }
+            for (int j = 0; j <= m; j++)
+                if (used[j]) { u[p[j]] += delta; v[j] -= delta; } else if (best[j] != LLONG_MAX) best[j] -= delta;
+            j0 = j1;
+        } while (p[j0]);
+        for (; j0; j0 = way[j0]) p[j0] = p[way[j0]];                  // swap along the path
+    }
+    vector<int> col(n);
+    ll total = 0;
+    for (int j = 1; j <= m; j++) if (p[j]) { col[p[j] - 1] = j - 1; total += a[p[j] - 1][j - 1]; }
+    return {total, col};
+}
+```
+
+The potentials are useful by themselves: $u_i + v_j \le a_{ij}$ for all cells, with equality in the chosen ones. They are the solution of the *dual* problem.
+
+## How large can it be?
+
+The algorithm needs one shortest path per augmentation, so at most as many as units of flow. Typical limits are a flow of up to some thousand with about $10^4$ edges. If the flow is large but the network has a special shape (a line, a tree), look for a **greedy algorithm with undo** based on a [heap](/ds/heap/binary-heap), or for [slope trick](/math/optimization/slope-trick).
+
+## Common mistakes
+
+1. **Negative cycles at the start.** Then the method is wrong. Send flow along all negative edges first and correct it, as with lower bounds.
+2. **Updating potentials of unreachable nodes** with infinity.
+3. **Confusing** "cheapest maximum flow" with "cheapest flow of any size".
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Parcel Delivery", platform: "CSES", link: "https://cses.fi/problemset/task/2121", difficulty: "—", concepts: [], why: "Exactly k units.", tier: "warmup" },
+  { name: "Task Assignment", platform: "CSES", link: "https://cses.fi/problemset/task/2129", difficulty: "—", concepts: [], why: "Assignment.", tier: "warmup" },
+  { name: "Distinct Routes II", platform: "CSES", link: "https://cses.fi/problemset/task/2130", difficulty: "—", concepts: [], why: "k paths.", tier: "standard" },
+  { name: "Almost Permutation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/863/F", difficulty: "2200", concepts: ["flows"], why: "Squares: convex costs by parallel edges.", tier: "standard" },
+  { name: "Build String", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/237/E", difficulty: "2000", concepts: ["flows", "graphs"], why: "Letters to strings.", tier: "standard" },
+  { name: "Petya and Pipes", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/362/E", difficulty: "2300", concepts: ["flows", "graphs"], why: "Widening pipes: two edges each.", tier: "standard" },
+  { name: "Gang Up", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1187/G", difficulty: "2500", concepts: ["flows", "graphs"], why: "Convex costs over time.", tier: "standard" },
+  { name: "Binary Tree on Plane", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/277/E", difficulty: "2400", concepts: ["flows", "trees"], why: "Build a cheapest binary tree.", tier: "standard" },
+  { name: "Deciphering", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/491/C", difficulty: "2300", concepts: ["flows", "graph matchings"], why: "Letters to letters.", tier: "standard" },
+  { name: "Assignment Problem", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/assignment", difficulty: "—", concepts: [], why: "Hungarian.", tier: "standard" },
+  { name: "Machine Programming", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/164/C", difficulty: "2400", concepts: ["flows", "graphs"], why: "Intervals on k machines.", tier: "advanced" },
+  { name: "Red-Blue Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1288/F", difficulty: "2900", concepts: ["constructive algorithms", "flows"], why: "Lower bounds and costs.", tier: "advanced" },
+  { name: "Incorrect Flow", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/708/D", difficulty: "2900", concepts: ["flows"], why: "Change capacities for a price.", tier: "advanced" }
+]} />
+## Where to go next
+
+[General Matching](/graphs/flows-matchings/general-matching).
+
+**Further reading:** [cp-algorithms: Minimum-cost flow](https://cp-algorithms.com/graph/min_cost_flow.html) · [cp-algorithms: Hungarian algorithm](https://cp-algorithms.com/graph/hungarian-algorithm.html)

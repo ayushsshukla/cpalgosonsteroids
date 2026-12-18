@@ -1,0 +1,121 @@
+---
+title: "Functional Graphs"
+description: "Every node points to exactly one other. Follow the arrows and you always end in a circle"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Functional Graphs
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "DFS", href: "/graphs/connectivity/dfs" }, { title: "Binary Lifting", href: "/graphs/trees/lca" }]} />
+
+**The problem.** Every planet has one teleporter, which leads to one fixed planet. Where are you after $10^{18}$ jumps?
+
+Each node $v$ has exactly one outgoing edge, $v \to f(v)$. Such a graph describes *any* process in which the next state depends only on the present one.
+
+## The shape
+
+Follow the arrows from any node. There are only $n$ nodes, so some node must come again. From then on, you go around in a circle.
+
+So each component consists of **one cycle**, with **trees** that lead into it. The way of a node looks like the Greek letter ρ: a tail, then a loop.
+
+## Many steps
+
+Use [binary lifting](/graphs/trees/lca): $jump[k][v]$ is where you are after $2^k$ steps. $10^{18}$ steps need 60 levels. With only one query, or if there is little memory, find the cycle and use the remainder.
+
+## Full structure
+
+Remove nodes without incoming edges again and again, as in [topological sorting](/graphs/connectivity/topological-sort). What remains are exactly the cycles. Then go through the removed nodes backwards to find distances to the cycle.
+
+```cpp filename="functional.hpp"
+// Structure of the graph v -> f[v]. Build O(n).
+struct FunctionalGraph {
+    vector<int> f, cycle, pos, tail, root;        // cycle[v]: number of the cycle v ends in; root[v]: its first node on the cycle
+    vector<vector<int>> cycles;                   // tail[v]: steps until the cycle; pos: position on it (for cycle nodes)
+    FunctionalGraph(const vector<int>& f) : f(f), cycle(f.size(), -1), pos(f.size(), -1), tail(f.size()), root(f.size()) {
+        int n = f.size();
+        vector<int> in(n), order;
+        for (int u : f) in[u]++;
+        for (int v = 0; v < n; v++) if (!in[v]) order.push_back(v);
+        for (size_t i = 0; i < order.size(); i++) if (--in[f[order[i]]] == 0) order.push_back(f[order[i]]);
+        for (int v = 0; v < n; v++) if (in[v] && cycle[v] < 0) {      // not removed: on a cycle
+            cycles.push_back({});
+            for (int u = v; cycle[u] < 0; u = f[u]) {
+                cycle[u] = cycles.size() - 1;
+                pos[u] = cycles.back().size();
+                root[u] = u;
+                cycles.back().push_back(u);
+            }
+        }
+        for (size_t i = order.size(); i-- > 0;) {
+            int v = order[i], u = f[v];
+            cycle[v] = cycle[u];
+            tail[v] = tail[u] + 1;
+            root[v] = root[u];
+        }
+    }
+    // Node after k steps, for k >= tail[v]. O(1).
+    int after(int v, ll k) const {
+        auto& c = cycles[cycle[v]];
+        return c[(pos[root[v]] + k - tail[v]) % c.size()];
+    }
+    int distinct(int v) const { return tail[v] + cycles[cycle[v]].size(); }                  // different nodes on the way
+    // Fewest steps from a to b, or -1, if b is on a cycle.
+    int steps_to_cycle_node(int a, int b) const {
+        if (tail[b] || cycle[a] != cycle[b]) return -1;
+        int len = cycles[cycle[b]].size();
+        return tail[a] + (pos[b] - pos[root[a]] + len) % len;
+    }
+};
+```
+
+If $b$ is in a *tree*, then $a$ must lie in the subtree below $b$. Use binary lifting: after $tail(a) - tail(b)$ steps, are we at $b$?
+
+## Without memory: Floyd's trick
+
+If $f$ can be computed, but there are too many states to store them: let a tortoise make one step at a time, and a hare two. They meet on the cycle. Then set one back to the start, and let both make single steps. They meet again at the **first node of the cycle**. This is the basis of [Pollard's rho method](/math/number-theory/pollard-rho).
+
+## If f is one-to-one
+
+Then there are no tails, only cycles: a [permutation](/math/algebra/cycle-decomposition).
+
+## DP on functional graphs
+
+"Choose as many nodes as possible, no two joined by an edge." First do a tree DP on the tails. Then treat each cycle: cut it at one edge and solve it twice, once for each state of the first node. The same works for undirected graphs with exactly $n$ edges per connected component (*pseudotrees*).
+
+## Where they hide
+
+- Each person loves, gives to, or watches **one** other person.
+- A robot on a grid with arrows.
+- $x \to (ax + b) \bmod m$: random number generators.
+- "The next position after $i$ from where …": jumps to the right. Then it is a tree, and you can also use [blocks](/ds/sqrt/sqrt-decomposition) when the arrows change.
+- "Connect $i$ and $f(i)$": each component has exactly one cycle.
+
+## Common mistakes
+
+1. **Taking $k \bmod \text{cycle length}$ without subtracting the tail** first.
+2. **Too few levels** for binary lifting: $10^{18} \lt 2^{60}$.
+3. **Loops $f(v) = v$** are cycles of length 1.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Planets Queries I", platform: "CSES", link: "https://cses.fi/problemset/task/1750", difficulty: "—", concepts: [], why: "Binary lifting.", tier: "warmup" },
+  { name: "Planets Queries II", platform: "CSES", link: "https://cses.fi/problemset/task/1160", difficulty: "—", concepts: [], why: "From a to b.", tier: "standard" },
+  { name: "Planets Cycles", platform: "CSES", link: "https://cses.fi/problemset/task/1751", difficulty: "—", concepts: [], why: "Number of different nodes.", tier: "standard" },
+  { name: "Mouse Hunt", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1027/D", difficulty: "1700", concepts: ["dfs and similar", "graphs"], why: "The cheapest node on each cycle.", tier: "standard" },
+  { name: "Directed Roads", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/711/D", difficulty: "1900", concepts: ["combinatorics", "dfs and similar"], why: "Colour the edges of components with one cycle.", tier: "standard" },
+  { name: "Robots on a Grid", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1335/F", difficulty: "2200", concepts: ["data structures", "dfs and similar"], why: "Robots on a grid.", tier: "standard" },
+  { name: "Roads in the Kingdom", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/835/F", difficulty: "2500", concepts: ["dfs and similar", "dp"], why: "Remove one edge of the cycle.", tier: "standard" },
+  { name: "Koxia and Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1770/D", difficulty: "2000", concepts: ["constructive algorithms", "data structures"], why: "Count choices per component.", tier: "standard" }
+]} />
+## Where to go next
+
+[Tournaments](/graphs/niche-concepts/tournaments).
+
+**Further reading:** [USACO Guide: Introduction to Functional Graphs](https://usaco.guide/silver/func-graphs)

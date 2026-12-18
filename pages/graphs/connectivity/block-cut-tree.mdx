@@ -1,0 +1,119 @@
+---
+title: "Block-Cut Tree"
+description: "Any connected graph is a tree of well-connected pieces. Then path questions become tree questions"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Block-Cut Tree
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Bridges & Cut Vertices", href: "/graphs/connectivity/bridges" }, { title: "LCA", href: "/graphs/trees/lca" }]} />
+
+**The problem.** For many queries $(a, b, c)$: is there a path from $a$ to $b$ that avoids city $c$?
+
+On a tree, this would be easy: does $c$ lie on the path? So let us turn the graph into a tree.
+
+## Blocks
+
+A **block** (biconnected component) is a largest part of the graph that stays connected no matter which *single node* is removed. In a block with at least three nodes, any two nodes lie on a common cycle. A bridge with its two ends is also a block.
+
+Unlike the components without [bridges](/graphs/connectivity/bridges), blocks **share nodes**: two blocks can meet in one node, and that is a cut vertex. Every *edge* belongs to exactly one block.
+
+## The tree
+
+Make a new graph:
+
+- a **round** node for every original node
+- a **square** node for every block
+- an edge between a block and each node in it
+
+This graph is a tree (for a connected graph). It is called the block-cut tree, or *round-square tree*.
+
+**The key fact.** Node $c$ lies on **every** simple path from $a$ to $b$ exactly if $c$ is a round node on the tree path between $a$ and $b$.
+
+So the question above is answered by comparing distances: $d(a, c) + d(c, b) = d(a, b)$ in the tree means that $c$ cannot be avoided.
+
+## Building it
+
+In the DFS for cut vertices, keep a stack of nodes. When the child $u$ of $v$ is finished and $low(u) \ge in(v)$, a block is complete: it consists of everything on the stack down to $u$, together with $v$. The node $v$ stays on the stack, since it may belong to other blocks.
+
+```cpp filename="block_cut.hpp"
+// Nodes 0..n-1 are round, n.. are blocks. tree: adjacency lists of the forest. O(n + m).
+struct BlockCutTree {
+    int n;
+    vector<vector<int>> tree;
+    BlockCutTree(const vector<vector<int>>& g) : n(g.size()), tree(g.size()) {
+        vector<int> in(n), low(n), stack;
+        int timer = 0;
+        auto dfs = [&](auto&& self, int v) -> void {
+            in[v] = low[v] = ++timer;
+            stack.push_back(v);
+            for (int u : g[v]) {
+                if (in[u]) { low[v] = min(low[v], in[u]); continue; }
+                self(self, u);
+                low[v] = min(low[v], low[u]);
+                if (low[u] < in[v]) continue;
+                int b = tree.size();              // a new block: v and everything down to u
+                tree.push_back({});
+                auto link = [&](int x) { tree[b].push_back(x); tree[x].push_back(b); };
+                while (true) {
+                    int x = stack.back();
+                    stack.pop_back();
+                    link(x);
+                    if (x == u) break;
+                }
+                link(v);
+            }
+        };
+        for (int v = 0; v < n; v++) if (!in[v]) { dfs(dfs, v); stack.clear(); }
+    }
+    bool is_cut(int v) const { return tree[v].size() > 1; }
+};
+```
+
+(Here the parent need not be skipped: going back to it gives `in[v]` of the parent, which does not change `low[u] >= in[v]`.)
+
+There are at most $n - 1$ blocks, so the tree has fewer than $2n$ nodes.
+
+## What to do with it
+
+**How many nodes lie on at least one simple path from $a$ to $b$?** All nodes of all blocks on the tree path. Give a block the weight (its size) and each round node the weight $-1$. Then the sum over the path counts each node once.
+
+**Summed over all pairs** $(a, b)$: look at each node of the tree, and count the pairs whose path uses it. That is a simple tree DP.
+
+**The smallest value on any simple path from $a$ to $b$, with updates.** A block stores the minimum of its nodes. To make an update cheap, a block keeps only the values of its **children** in a multiset, and the parent node is looked at separately. Then use [HLD](/ds/graph-structures/hld).
+
+**Cactus graphs.** If each edge lies on at most one cycle, each block is a cycle or a single edge. Tree DPs carry over: at a square node, handle the cycle.
+
+## Bridge tree or block-cut tree?
+
+| The question is about … | Use |
+|--|--|
+| removing an **edge**, paths without common edges | [bridge tree](/graphs/connectivity/bridges) |
+| removing a **node**, *simple* paths | block-cut tree |
+
+## Common mistakes
+
+1. **Arrays of size $n$.** The tree has up to $2n$ nodes.
+2. **Popping $v$ as well.** It must stay on the stack.
+3. **Nodes without edges** belong to no block here.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Forbidden Cities", platform: "CSES", link: "https://cses.fi/problemset/task/1705", difficulty: "—", concepts: [], why: "Exactly the problem above.", tier: "standard" },
+  { name: "Edge Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1763/F", difficulty: "3000", concepts: ["data structures", "dfs and similar"], why: "Count edges on simple paths.", tier: "standard" },
+  { name: "Tourists", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/487/E", difficulty: "3200", concepts: ["data structures", "dfs and similar"], why: "Minimum on simple paths, with updates.", tier: "advanced" },
+  { name: "Hyperspace Highways", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1045/C", difficulty: "2300", concepts: ["dfs and similar", "graphs"], why: "Distances when blocks are complete.", tier: "advanced" },
+  { name: "Biconnected Components", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/biconnected_components", difficulty: "—", concepts: [], why: "Test your code.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Shortest Paths & Spanning Trees](/graphs/shortest-paths-mst).
+
+**Further reading:** [USACO Guide: BCC](https://usaco.guide/adv/BCC-2CC)

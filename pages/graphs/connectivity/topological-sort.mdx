@@ -1,0 +1,109 @@
+---
+title: "Topological Order"
+description: "Put tasks into an order that respects all dependencies, then run a DP along it"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Topological Order
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "DFS", href: "/graphs/connectivity/dfs" }]} />
+
+**The problem.** There are courses and rules such as "take A before B". Find an order that satisfies all rules, or say that there is none.
+
+Draw an edge $A \to B$ for each rule. We are looking for an order of the nodes in which **every edge points forward**.
+
+## Kahn's method
+
+Which course can come first? One without open requirements, that is, with no incoming edges.
+
+1. Count the incoming edges of every node.
+2. Put all nodes with count 0 into a queue.
+3. Take one out and write it down. Lower the count of each successor by one. If it reaches 0, add it to the queue.
+
+If nodes are left over at the end, each of them waits for another one that is left over. So there is a **cycle**, and no order exists. Otherwise the order is correct.
+
+```cpp filename="topo.hpp"
+// Nodes in topological order; shorter than n if there is a cycle. O(n + m).
+vector<int> topological_order(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> in(n), order;
+    for (auto& a : g) for (int u : a) in[u]++;
+    for (int v = 0; v < n; v++) if (!in[v]) order.push_back(v);
+    for (size_t i = 0; i < order.size(); i++)     // the list is its own queue
+        for (int u : g[order[i]]) if (--in[u] == 0) order.push_back(u);
+    return order;
+}
+```
+
+**The smallest order alphabetically?** Replace the queue by a [priority queue](/ds/heap/binary-heap).
+
+**Is the order unique?** Exactly if the queue never holds more than one node. Equivalently: neighbours in the order are always connected by an edge.
+
+**With DFS:** write a node down when you *leave* it, then reverse the list.
+
+## DP on a graph without cycles
+
+A directed graph without cycles is called a **DAG**. In a topological order, everything that leads to $v$ comes before $v$. So a DP from left to right always finds its inputs ready.
+
+| Question | $dp[v]$ | From the edges $u \to v$ |
+|--|--|--|
+| how many paths from $s$ to $v$? | number | $\sum dp[u]$ |
+| longest path to $v$ | length | $\max(dp[u] + w)$ |
+| shortest path, negative weights allowed | length | $\min(dp[u] + w)$ |
+
+```cpp filename="dag_dp.hpp"
+// Number of paths from s to each node, modulo p. Empty if there is a cycle. O(n + m).
+vector<ll> count_paths(const vector<vector<int>>& g, int s, ll p) {
+    auto order = topological_order(g);
+    if (order.size() != g.size()) return {};
+    vector<ll> dp(g.size());
+    dp[s] = 1 % p;
+    for (int v : order) for (int u : g[v]) dp[u] = (dp[u] + dp[v]) % p;
+    return dp;
+}
+```
+
+Longest paths are very hard in general graphs, but easy here. In fact, **every DP is a DP on a DAG**: states are nodes, transitions are edges.
+
+## Graphs with cycles
+
+Shrink each [strong component](/graphs/connectivity/scc) to a single node. The result is always a DAG.
+
+## Hidden dependencies
+
+Often nobody speaks of an order:
+
+- "Put boxes into each other", "longest increasing …": $A \to B$ if $A$ fits into $B$.
+- "Words are sorted in an unknown alphabet": the first letters that differ give an edge.
+- "Find numbers so that $a_i \lt a_j$ for the given pairs": the position in the order.
+- "Assign directions to edges so that there is no cycle": direct each from earlier to later.
+
+## Common mistakes
+
+1. **Edges the wrong way round.** "A needs B" means $B \to A$.
+2. **Not checking for a cycle.**
+3. **Starting the path DP at nodes before $s$:** they should keep the value 0, or infinity for minima.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Course Schedule", platform: "CSES", link: "https://cses.fi/problemset/task/1679", difficulty: "—", concepts: [], why: "Kahn.", tier: "warmup" },
+  { name: "Longest Flight Route", platform: "CSES", link: "https://cses.fi/problemset/task/1680", difficulty: "—", concepts: [], why: "Longest path, with output.", tier: "standard" },
+  { name: "Game Routes", platform: "CSES", link: "https://cses.fi/problemset/task/1681", difficulty: "—", concepts: [], why: "Number of paths.", tier: "standard" },
+  { name: "Fox And Names", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/510/C", difficulty: "1600", concepts: ["dfs and similar", "graphs"], why: "An unknown alphabet.", tier: "standard" },
+  { name: "Directing Edges", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1385/E", difficulty: "2000", concepts: ["constructive algorithms", "dfs and similar"], why: "Direct the remaining edges.", tier: "standard" },
+  { name: "Substring", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/919/D", difficulty: "1700", concepts: ["dfs and similar", "dp"], why: "Count letters along a path.", tier: "standard" },
+  { name: "Andrew and Taxi", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1100/E", difficulty: "2200", concepts: ["binary search", "dfs and similar"], why: "Binary search, then a topological check.", tier: "standard" },
+  { name: "Course Schedule II", platform: "CSES", link: "https://cses.fi/problemset/task/1757", difficulty: "—", concepts: [], why: "A special order: think backwards.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Strong Components](/graphs/connectivity/scc).
+
+**Further reading:** [cp-algorithms: Topological Sorting](https://cp-algorithms.com/graph/topological-sort.html) · [USACO Guide: Topological Sort](https://usaco.guide/gold/toposort)

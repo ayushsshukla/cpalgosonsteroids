@@ -1,0 +1,27 @@
+---
+title: "Special Graphs"
+description: "When the graph has a special shape, hard problems become easy. How to recognise these shapes"
+---
+
+
+# Special Graphs
+
+Many problems are very hard for general graphs: longest paths, colouring, independent sets. But graphs in problems often have a **special shape**, and then there is a simple solution. So always ask: *what is special about this graph?*
+
+| Shape | How to recognise it | What becomes easy |
+|--|--|--|
+| [Functional graph](/graphs/niche-concepts/functional-graphs) | every node has exactly one outgoing edge | where am I after $10^{18}$ steps? |
+| [Tree](/graphs/trees) | connected, $n - 1$ edges | nearly everything |
+| [DAG](/graphs/connectivity/topological-sort) | no directed cycle | longest path, counting paths |
+| [Bipartite](/graphs/flows-matchings/bipartite-matching) | two colours are enough | largest independent set |
+| [Tournament](/graphs/niche-concepts/tournaments) | one directed edge between any two nodes | a path through all nodes always exists |
+| [Chordal](/graphs/niche-concepts/chordal-graphs) | intervals; cycles have shortcuts | colouring, largest clique |
+| [Planar](/graphs/niche-concepts/planar-graphs) | a map, a grid, no crossings | few edges; cuts become shortest paths |
+| [Cactus](/graphs/connectivity/block-cut-tree) | every edge on at most one cycle | tree DP with small changes |
+
+Two classic questions about tours:
+
+| Question | Difficulty |
+|--|--|
+| use every **edge** once | easy: [Euler tours](/math/graph-math/eulerian-paths) |
+| visit every **node** once | very hard: [Hamiltonian paths](/graphs/niche-concepts/hamiltonian) |

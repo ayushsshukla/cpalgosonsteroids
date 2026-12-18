@@ -1,0 +1,14 @@
+{
+  "index": "Overview",
+  "bitmask-dp": "Bitmask DP",
+  "digit-dp": "Digit DP",
+  "broken-profile": "Broken Profile",
+  "submasks": {
+    "title": "Submask Enumeration →",
+    "href": "/math/bitmask/submask-enumeration"
+  },
+  "sos": {
+    "title": "SOS DP →",
+    "href": "/math/bitmask/sos-dp"
+  }
+}

@@ -1,0 +1,144 @@
+---
+title: "Maximum Flow"
+description: "Push water through pipes, and allow yourself to change your mind. From the basic idea to Dinic's algorithm"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Maximum Flow
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "BFS", href: "/graphs/connectivity/bfs" }, { title: "DFS", href: "/graphs/connectivity/dfs" }]} />
+
+**The problem.** Water flows from a source $s$ through pipes to a sink $t$. Every pipe has a direction and a **capacity**, the most it can carry per second. At every other node, as much flows in as out. How much can arrive at $t$?
+
+## First idea, and why it fails
+
+Find a path from $s$ to $t$ with free capacity, and fill it. Repeat.
+
+Take the pipes $s \to a$, $s \to b$, $a \to b$, $a \to t$, $b \to t$, each with capacity 1. If the first path is $s \to a \to b \to t$, then no second path is left: $s \to b$ is free, but $b \to t$ is full. Result 1. But 2 is possible: $s \to a \to t$ and $s \to b \to t$.
+
+## The right idea: undo
+
+When sending $f$ units through $u \to v$, also open a pipe **back**, $v \to u$, with capacity $f$. Sending something through it means: *send less through the original pipe*.
+
+In the example: $s \to b \to a \to t$ now is a path, with $b \to a$ undoing the bad decision. Result 2.
+
+The network with remaining and backward capacities is called the **residual network**. If it has no path from $s$ to $t$ any more, the flow is as large as possible.
+
+**Proof in short.** Let $S$ be the nodes that can still be reached from $s$. All pipes leaving $S$ are full, and all pipes entering it are empty. So the flow equals the total capacity of the pipes leaving $S$. And no flow can exceed that, because everything must leave $S$. This also proves
+
+$$\text{maximum flow} = \text{minimum cut}$$
+
+More on this: [Minimum Cut](/graphs/flows-matchings/min-cut).
+
+## Dinic's algorithm
+
+Choosing paths carelessly can take very long. Dinic's algorithm works in rounds:
+
+1. A **BFS** from $s$ gives each node its level (distance in edges).
+2. **DFS** runs send flow, but only along edges from a level to the *next* one, until no such path is left. If an edge leads nowhere, it is skipped for the rest of the round.
+
+After each round, the distance from $s$ to $t$ has grown. So there are fewer than $n$ rounds.
+
+```cpp filename="max_flow.hpp"
+struct MaxFlow {
+    struct Edge { int to; ll cap; };              // cap: what is still free
+    vector<Edge> e;                               // edge i and its backward edge i ^ 1
+    vector<vector<int>> g;
+    vector<int> level, next;
+    MaxFlow(int n) : g(n) {}
+    int add(int u, int v, ll cap, ll back = 0) {  // returns the number of the edge. Undirected: back = cap
+        g[u].push_back(e.size()); e.push_back({v, cap});
+        g[v].push_back(e.size()); e.push_back({u, back});
+        return (int)e.size() - 2;
+    }
+    bool bfs(int s, int t) {
+        level.assign(g.size(), -1);
+        level[s] = 0;
+        vector<int> q{s};
+        for (size_t i = 0; i < q.size(); i++)
+            for (int id : g[q[i]]) if (e[id].cap > 0 && level[e[id].to] < 0) { level[e[id].to] = level[q[i]] + 1; q.push_back(e[id].to); }
+        return level[t] >= 0;
+    }
+    ll dfs(int v, int t, ll limit) {
+        if (v == t) return limit;
+        ll sent = 0;
+        for (int& i = next[v]; i < (int)g[v].size(); i++) {           // next[v]: earlier edges are used up
+            int id = g[v][i], u = e[id].to;
+            if (level[u] != level[v] + 1 || e[id].cap == 0) continue;
+            ll f = dfs(u, t, min(limit - sent, e[id].cap));
+            e[id].cap -= f;
+            e[id ^ 1].cap += f;
+            sent += f;
+            if (sent == limit) break;             // do not advance: this edge may have capacity left
+        }
+        return sent;
+    }
+    ll run(int s, int t) {
+        ll flow = 0;
+        while (bfs(s, t)) { next.assign(g.size(), 0); flow += dfs(s, t, LLONG_MAX); }
+        return flow;
+    }
+    ll flow_on(int id) const { return e[id ^ 1].cap; }                // for edges added with back = 0
+    bool source_side(int v) const { return level[v] >= 0; }           // after run: one side of a minimum cut
+};
+```
+
+**Running time.** $O(n^2 m)$ in theory, but in practice far faster: networks with some thousand nodes and $10^5$ edges are no problem. If all capacities are 1: $O(m \sqrt m)$. For [matching](/graphs/flows-matchings/bipartite-matching): $O(m \sqrt n)$.
+
+If capacities are integers, there is always a maximum flow with **integers** on all edges. That is why flow can solve yes/no problems.
+
+## Building networks
+
+| Situation | Trick |
+|--|--|
+| several sources or sinks | one super source with edges to all of them |
+| a **node** has a limit $c$ | split it: $v_{in} \to v_{out}$ with capacity $c$ |
+| undirected edge | capacity in both directions |
+| paths without common edges | all capacities 1 |
+| paths without common nodes | also split nodes, with capacity 1 |
+| no limit | a large number |
+| things in rows and columns | one node per row, one per column, an edge per cell |
+
+**Example.** Each of 100 workers can do at most 3 tasks, and each task needs 2 workers. Edges: source → worker (3), worker → task (1) if suitable, task → sink (2). All tasks can be done if the flow is $2 \times$ the number of tasks.
+
+## Lower bounds
+
+"At least $l$ and at most $r$ units through $u \to v$." Send $l$ units by force. This leaves $u$ with $l$ too few and $v$ with $l$ too many. Give the edge capacity $r - l$. Add a new source $S$ with an edge $S \to v$ (capacity $l$) and a new sink $T$ with $u \to T$ (capacity $l$). If there are an original source and sink, also add $t \to s$ without limit. A valid flow exists exactly if the maximum flow from $S$ to $T$ fills all edges from $S$.
+
+## Reading the solution
+
+- Flow through an edge: the capacity of its backward edge.
+- The paths: start at $s$, follow edges with flow, reduce them by 1, and repeat.
+
+## Common mistakes
+
+1. **`break` after advancing `next`.** Then an edge with free capacity is lost, and the algorithm becomes slow.
+2. **Forgetting to split nodes** when nodes have limits.
+3. **Infinity too small,** or sums of infinities that overflow.
+4. **Writing it from scratch in a contest.** Use a [tested version](/reference/templates).
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Download Speed", platform: "CSES", link: "https://cses.fi/problemset/task/1694", difficulty: "—", concepts: [], why: "The plain algorithm.", tier: "warmup" },
+  { name: "Distinct Routes", platform: "CSES", link: "https://cses.fi/problemset/task/1711", difficulty: "—", concepts: [], why: "Paths without common edges, with output.", tier: "standard" },
+  { name: "Delivery Bears", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/653/D", difficulty: "2200", concepts: ["binary search", "flows"], why: "Binary search plus flow.", tier: "standard" },
+  { name: "Soldier and Traveling", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/546/E", difficulty: "2100", concepts: ["flows", "graphs"], why: "Soldiers move to neighbouring cities.", tier: "standard" },
+  { name: "Petya and Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1082/G", difficulty: "2400", concepts: ["flows", "graphs"], why: "Choose with costs: a cut.", tier: "standard" },
+  { name: "Array and Operations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/498/C", difficulty: "2100", concepts: ["flows", "graph matchings"], why: "Prime factors as a network.", tier: "standard" },
+  { name: "Matching on Bipartite Graph", platform: "Library Checker", link: "https://judge.yosupo.jp/problem/bipartitematching", difficulty: "—", concepts: [], why: "Large and fast.", tier: "standard" },
+  { name: "Special Edges", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1383/F", difficulty: "3200", concepts: ["flows", "graphs"], why: "One flow, many small changes.", tier: "advanced" },
+  { name: "Captain America", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/704/D", difficulty: "3100", concepts: ["flows", "greedy"], why: "Lower and upper bounds.", tier: "advanced" },
+  { name: "Maximum Flow", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/843/E", difficulty: "3000", concepts: ["flows", "graphs"], why: "Lower bounds, and a minimum.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Bipartite Matching](/graphs/flows-matchings/bipartite-matching).
+
+**Further reading:** [cp-algorithms: Dinic's algorithm](https://cp-algorithms.com/graph/dinic.html) · [cp-algorithms: Flows with demands](https://cp-algorithms.com/graph/flow_with_demands.html) · [USACO Guide: Max Flow](https://usaco.guide/adv/max-flow)

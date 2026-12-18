@@ -1,0 +1,142 @@
+---
+title: "Minimum Cut & Modelling"
+description: "Every thing goes to one of two sides, and some combinations cost a penalty. How to draw the network"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Minimum Cut & Modelling
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Maximum Flow", href: "/graphs/flows-matchings/max-flow" }]} />
+
+**The problem.** The police want to block all routes from the bank $s$ to the harbour $t$. Each road has a cost to close. What is the cheapest way?
+
+A **cut** divides the nodes into a side $S$ with $s$ and a side $T$ with $t$. Its price is the total capacity of the edges from $S$ to $T$. The famous theorem:
+
+$$\text{cheapest cut} = \text{maximum flow}$$
+
+To find the cut itself: after the flow, $S$ is the set of nodes that can be reached from $s$ through edges with free capacity. Its outgoing edges are the ones to close.
+
+## The second meaning: decisions
+
+Here is why cuts are so powerful. Let each node stand for a **decision**: side $S$ = "yes", side $T$ = "no". A minimum cut finds the best way to decide *everything at once*, if costs have these forms:
+
+| Cost | Edge |
+|--|--|
+| $c$ if $x$ = no | $s \to x$ with capacity $c$ |
+| $c$ if $x$ = yes | $x \to t$ with capacity $c$ |
+| $c$ if $x$ = yes **and** $y$ = no | $x \to y$ with capacity $c$ |
+| $x$ = yes **forces** $y$ = yes | $x \to y$ with capacity ∞ |
+| $c$ if $x$ and $y$ are different | $x \to y$ and $y \to x$, both with $c$ |
+
+<Callout type="warning" title="What cannot be expressed">
+"Costs $c$ if $x$ and $y$ are **equal**" does not fit. Sometimes it helps to swap the meaning of yes and no for some nodes. That works if the conflict graph is bipartite. Otherwise the problem is hard in general.
+</Callout>
+
+## Projects and machines
+
+**The problem.** Project $i$ brings profit $p_i$, but needs certain machines. Machine $j$ costs $c_j$, and can be used for all projects once it is bought. What is the largest gain?
+
+Turn profit into cost: start with $\sum p_i$ and *lose* $p_i$ for each project not done.
+
+- $s \to$ project $i$, capacity $p_i$: lost if the answer is "no"
+- machine $j \to t$, capacity $c_j$: paid if "yes"
+- project $i \to$ machine $j$, capacity ∞: the project forces the machine
+
+$$\text{answer} = \sum p_i - \text{minimum cut}$$
+
+```cpp filename="closure.hpp"
+// Choose a set of nodes such that for each edge (a, b): if a is chosen, so is b. Largest total value (values may be negative).
+// Returns {value, chosen?}. Uses MaxFlow from the previous page.
+pair<ll, vector<char>> best_closure(const vector<ll>& value, const vector<pair<int, int>>& needs) {
+    int n = value.size();
+    ll positive = 0, INF = 1;
+    for (ll v : value) INF += abs(v);
+    MaxFlow f(n + 2);
+    for (int i = 0; i < n; i++) {
+        if (value[i] > 0) { f.add(n, i, value[i]); positive += value[i]; }
+        else f.add(i, n + 1, -value[i]);
+    }
+    for (auto [a, b] : needs) f.add(a, b, INF);
+    ll best = positive - f.run(n, n + 1);
+    vector<char> chosen(n);
+    for (int i = 0; i < n; i++) chosen[i] = f.source_side(i);
+    return {best, chosen};
+}
+```
+
+This general form, "choose a set that is closed under *needs*", covers very many problems. For example, "choose a subgraph with the most (edges − nodes)": edges are projects, nodes are machines.
+
+## More than two options
+
+A variable with the values $1, \dots, k$ becomes a **chain** $s \to x_1 \to x_2 \to \dots \to x_{k-1} \to t$. Cutting edge number $i$ means "value $i$", and its capacity is the cost of this value. Infinite edges backwards make sure that only one is cut. Edges between two chains express costs such as $|x - y|$.
+
+## Smallest cut without s and t
+
+"Remove the cheapest set of edges so that an undirected graph falls apart *anywhere*." Fix any node as $s$ and try all others as $t$: $n - 1$ flows. The **Stoer–Wagner** algorithm does it without flows in $O(n^3)$:
+
+```cpp filename="stoer_wagner.hpp"
+// Cheapest cut that splits an undirected graph (n >= 2) into two non-empty parts. w[i][j]: weight, symmetric. O(n^3).
+ll global_min_cut(vector<vector<ll>> w) {
+    ll best = LLONG_MAX;
+    for (int n = w.size(); n > 1; n--) {
+        vector<ll> d(n);                          // how strongly is each node tied to the nodes added so far?
+        vector<char> in(n);
+        int s = 0, t = 0;
+        for (int i = 0; i < n; i++) {
+            int v = -1;
+            for (int u = 0; u < n; u++) if (!in[u] && (v < 0 || d[u] > d[v])) v = u;
+            in[v] = 1;
+            s = t;
+            t = v;
+            if (i + 1 < n) for (int u = 0; u < n; u++) if (!in[u]) d[u] += w[v][u];
+        }
+        best = min(best, d[t]);                   // the cheapest cut between s and t cuts off t alone
+        for (int u = 0; u < n; u++) if (u != s) w[s][u] = w[u][s] += w[t][u];                // merge t into s
+        w[s][s] = 0;
+        for (int u = 0; u < n; u++) swap(w[t][u], w[n - 1][u]);
+        for (int u = 0; u < n; u++) swap(w[u][t], w[u][n - 1]);
+        w.pop_back();
+        for (auto& row : w) row.pop_back();
+    }
+    return best;
+}
+```
+
+**Minimum cuts between all pairs.** There are only $n - 1$ really different ones. $n - 1$ flows build a **Gomory–Hu tree**, in which the smallest edge on the path $a$–$b$ is the minimum cut of $a$ and $b$.
+
+## Cut vertices in place of edges
+
+"Remove the fewest *nodes*": split each node into $v_{in} \to v_{out}$ with capacity 1 (or its price). Original edges get capacity ∞.
+
+## Common mistakes
+
+1. **The direction of forced edges.** $x \to y$ with ∞ forbids ($x \in S$, $y \in T$). Say it aloud: "$x$ yes and $y$ no is impossible."
+2. **Forgetting the constant** $\sum p_i$.
+3. **An infinite answer:** a cut of at least INF means the conditions contradict each other.
+4. **The edges of the cut** go from a reachable to an unreachable node. Not every full edge is in the cut.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Police Chase", platform: "CSES", link: "https://cses.fi/problemset/task/1695", difficulty: "—", concepts: [], why: "Output the cut.", tier: "warmup" },
+  { name: "Petya and Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1082/G", difficulty: "2400", concepts: ["flows", "graphs"], why: "Edges need their nodes.", tier: "standard" },
+  { name: "Strange Set", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1473/F", difficulty: "2700", concepts: ["flows", "math"], why: "Closure with fewer edges.", tier: "standard" },
+  { name: "Zoning Restrictions", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1146/G", difficulty: "2700", concepts: ["dp", "flows"], why: "Heights of buildings, with penalties.", tier: "standard" },
+  { name: "Biologist", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/311/E", difficulty: "2300", concepts: ["flows"], why: "Change sides for a price, please groups.", tier: "standard" },
+  { name: "Card Game", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/808/F", difficulty: "2400", concepts: ["binary search", "flows"], why: "Sums that are prime: swap one side.", tier: "standard" },
+  { name: "Pumping Stations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/343/E", difficulty: "2900", concepts: ["brute force", "dfs and similar"], why: "All pairs: Gomory\u2013Hu.", tier: "advanced" },
+  { name: "Nanami's Power Plant", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/434/D", difficulty: "2900", concepts: ["flows"], why: "Chains of values.", tier: "advanced" },
+  { name: "Goods transportation", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/724/E", difficulty: "2900", concepts: ["dp", "flows"], why: "The cut as a DP.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Minimum Cost Flow](/graphs/flows-matchings/min-cost-flow).
+
+**Further reading:** [USACO Guide: Min Cut](https://usaco.guide/adv/min-cut) · [cp-algorithms: Edmonds-Karp and min-cut](https://cp-algorithms.com/graph/edmonds_karp.html)

@@ -1,0 +1,127 @@
+---
+title: "Bridges & Cut Vertices"
+description: "Which road, if closed, cuts the country in two? One DFS with one extra number per node"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bridges & Cut Vertices
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "DFS", href: "/graphs/connectivity/dfs" }]} />
+
+**The problem.** Cities are connected by two-way roads. Which roads are critical, so that closing *one* of them separates some cities from others?
+
+Such an edge is a **bridge**. A node whose removal splits the graph is a **cut vertex** (or articulation point).
+
+## The slow way
+
+Delete each edge in turn and test connectivity: $O(m(n + m))$.
+
+## The idea
+
+Run a DFS. In an undirected graph there are only tree edges and [back edges](/graphs/connectivity/dfs), and back edges go straight up.
+
+Take a tree edge from $p$ down to $v$. When is it a bridge? If *nothing* in the subtree of $v$ has a back edge that leads above this edge. Then the subtree hangs on this one edge.
+
+Define
+
+$$low(v) = \text{the smallest entry time that the subtree of } v \text{ can reach with one back edge}$$
+
+It is the minimum of
+
+- $in(v)$ itself
+- $in(u)$ for each back edge $v \to u$
+- $low(c)$ for each child $c$
+
+**Edge $p \to v$ is a bridge** if $low(v) \gt in(p)$.
+
+**Node $p$ is a cut vertex** if it has a child $v$ with $low(v) \ge in(p)$. Here reaching $p$ itself does not help, as $p$ is being removed. The **root** is special: it is a cut vertex exactly if it has at least two children.
+
+**Example.** Edges 1–2, 2–3, 3–1, 3–4. DFS from 1: in = 1, 2, 3, 4. From 3 there is a back edge to 1, so low(3) = low(2) = 1. Node 4 has no back edge, so low(4) = 4 > in(3) = 3. Only 3–4 is a bridge, and 3 is a cut vertex.
+
+```cpp filename="bridges.hpp"
+// Undirected graph, parallel edges allowed. O(n + m).
+struct Bridges {
+    vector<vector<pair<int, int>>> g;             // {neighbour, number of the edge}
+    vector<int> in, low, comp;                    // comp[v]: component after removing all bridges
+    vector<char> is_bridge, is_cut;
+    int timer = 0, k = 0;
+    Bridges(int n, const vector<pair<int, int>>& edges)
+        : g(n), in(n), low(n), comp(n, -1), is_bridge(edges.size()), is_cut(n) {
+        for (int i = 0; i < (int)edges.size(); i++) {
+            g[edges[i].first].push_back({edges[i].second, i});
+            g[edges[i].second].push_back({edges[i].first, i});
+        }
+        for (int v = 0; v < n; v++) if (!in[v]) dfs(v, -1);
+        for (int v = 0; v < n; v++) if (comp[v] < 0) {                // flood fill without bridges
+            vector<int> st{v};
+            comp[v] = k;
+            while (!st.empty()) {
+                int x = st.back();
+                st.pop_back();
+                for (auto [u, id] : g[x]) if (!is_bridge[id] && comp[u] < 0) { comp[u] = k; st.push_back(u); }
+            }
+            k++;
+        }
+    }
+    void dfs(int v, int from) {                   // from: the edge we came through, not the node
+        in[v] = low[v] = ++timer;
+        int children = 0;
+        for (auto [u, id] : g[v]) {
+            if (id == from) continue;
+            if (in[u]) { low[v] = min(low[v], in[u]); continue; }
+            dfs(u, id);
+            children++;
+            low[v] = min(low[v], low[u]);
+            if (low[u] > in[v]) is_bridge[id] = 1;
+            if (from >= 0 && low[u] >= in[v]) is_cut[v] = 1;
+        }
+        if (from < 0 && children > 1) is_cut[v] = 1;
+    }
+};
+```
+
+## The bridge tree
+
+Remove all bridges. What remains are components in which any two nodes are connected by *two* paths without a common edge. Shrink each component (`comp`) to a node. The bridges now form a **tree**.
+
+In this tree, many questions are easy:
+
+- **Which edges must every path from $a$ to $b$ use?** Those on the tree path between their components. Their number is a distance: use [LCA](/graphs/trees/lca).
+- **Smallest number of new edges that make all bridges disappear?** Count the leaves $\ell$ of the tree: $\lceil \ell / 2 \rceil$ (for a connected graph with at least one bridge).
+- **Can all roads be made one-way so that everyone still reaches everyone?** Exactly if there are no bridges. Direct tree edges down and back edges up.
+
+## Other ways to see it
+
+- A bridge is an edge that lies on **no cycle**.
+- If each edge is given a random 64-bit number such that the xor around each node is 0, then bridges have the number 0. This trick extends to *pairs* of edges whose removal splits the graph: they have equal numbers.
+
+## Common mistakes
+
+1. **Skipping the parent by node,** not by edge. With two parallel edges, neither is a bridge.
+2. **`low[v] = min(low[v], low[u])` for back edges.** For bridges it happens to work; for cut vertices it is wrong. Use `in[u]`.
+3. **The root** needs its own rule for cut vertices.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Necessary Roads", platform: "CSES", link: "https://cses.fi/problemset/task/2076", difficulty: "—", concepts: [], why: "Bridges.", tier: "warmup" },
+  { name: "Necessary Cities", platform: "CSES", link: "https://cses.fi/problemset/task/2077", difficulty: "—", concepts: [], why: "Cut vertices.", tier: "warmup" },
+  { name: "Strongly Connected Edges", platform: "CSES", link: "https://cses.fi/problemset/task/2177", difficulty: "—", concepts: [], why: "Direct the edges.", tier: "standard" },
+  { name: "We Need More Bosses", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1000/E", difficulty: "2100", concepts: ["dfs and similar", "graphs"], why: "The diameter of the bridge tree.", tier: "standard" },
+  { name: "Pursuit For Artifacts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/652/E", difficulty: "2300", concepts: ["dfs and similar", "dsu"], why: "Follow the tree from a to b.", tier: "standard" },
+  { name: "Tourist Reform", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/732/F", difficulty: "2300", concepts: ["dfs and similar", "graphs"], why: "Keep the largest component reachable.", tier: "standard" },
+  { name: "Bertown roads", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/118/E", difficulty: "2000", concepts: ["dfs and similar", "graphs"], why: "Bridges and directions.", tier: "standard" },
+  { name: "Break Up", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/700/C", difficulty: "2600", concepts: ["dfs and similar", "graphs"], why: "Remove two edges.", tier: "advanced" },
+  { name: "Case of Computer Network", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/555/E", difficulty: "2800", concepts: ["dfs and similar", "graphs"], why: "Paths that force directions.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Block-Cut Tree](/graphs/connectivity/block-cut-tree) does the same for cut vertices.
+
+**Further reading:** [cp-algorithms: Finding bridges](https://cp-algorithms.com/graph/bridge-searching.html) · [cp-algorithms: Finding articulation points](https://cp-algorithms.com/graph/cutpoints.html)

@@ -1,0 +1,35 @@
+---
+title: "Shortest Paths & Spanning Trees"
+description: "Two kinds of questions about weighted graphs: the cheapest way from A to B, and the cheapest way to connect all"
+---
+
+
+# Shortest Paths & Spanning Trees
+
+**Shortest path:** the cheapest way from $A$ to $B$.
+**Minimum spanning tree:** the cheapest set of edges that connects *everything*.
+
+These are different problems. A spanning tree does not contain the shortest paths in general.
+
+## Which algorithm for shortest paths?
+
+| Edges | Algorithm | Time |
+|--|--|--|
+| all equal, or 0 and 1 | [BFS](/graphs/connectivity/bfs) | $O(n + m)$ |
+| $\ge 0$ | [Dijkstra](/graphs/shortest-paths-mst/dijkstra) | $O(m \log n)$ |
+| may be negative | [Bellman–Ford](/graphs/shortest-paths-mst/bellman-ford) | $O(nm)$ |
+| no cycles in the graph | [DP in topological order](/graphs/connectivity/topological-sort) | $O(n + m)$ |
+| all pairs, $n \le 500$ | [Floyd–Warshall](/graphs/shortest-paths-mst/floyd-warshall) | $O(n^3)$ |
+| exactly $k$ edges | [matrix power](/math/graph-math/walk-counting) | $O(n^3 \log k)$ |
+
+## Spanning trees
+
+| Graph | Algorithm |
+|--|--|
+| undirected | [Kruskal, Prim, Borůvka](/graphs/shortest-paths-mst/mst) |
+| directed, from a root | [Chu–Liu/Edmonds](/graphs/shortest-paths-mst/directed-mst) |
+| edges change over time | [Dynamic MST](/ds/dynamic-connectivity/dynamic-mst) |
+
+## Where to go next
+
+Start with [Dijkstra](/graphs/shortest-paths-mst/dijkstra). Afterwards, go on to [Trees](/graphs/trees).

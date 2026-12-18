@@ -1,0 +1,130 @@
+---
+title: "DP on Two Strings"
+description: "Common subsequence, edit distance, pattern matching. All are paths through one table"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# DP on Two Strings
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** How similar are two texts? Find the longest sequence of letters that appears in both, in the same order. For `LOVE` and `MOVIE` it is `OVE`, with length 3.
+
+## The table
+
+State: $dp[i][j]$ = the answer for the first $i$ letters of $a$ and the first $j$ letters of $b$.
+
+Look at the **last** letters:
+
+- $a_i = b_j$: match them. $dp[i][j] = dp[i-1][j-1] + 1$
+- otherwise, one of them is not used: $dp[i][j] = \max(dp[i-1][j],\; dp[i][j-1])$
+
+| | | M | O | V | I | E |
+|--|--|--|--|--|--|--|
+| | 0 | 0 | 0 | 0 | 0 | 0 |
+| **L** | 0 | 0 | 0 | 0 | 0 | 0 |
+| **O** | 0 | 0 | 1 | 1 | 1 | 1 |
+| **V** | 0 | 0 | 1 | 2 | 2 | 2 |
+| **E** | 0 | 0 | 1 | 2 | 2 | **3** |
+
+```cpp filename="lcs.hpp"
+// A longest common subsequence. O(n m) time and memory.
+string lcs(const string& a, const string& b) {
+    int n = a.size(), m = b.size();
+    vector<vector<int>> dp(n + 1, vector<int>(m + 1));
+    for (int i = 1; i <= n; i++)
+        for (int j = 1; j <= m; j++)
+            dp[i][j] = a[i - 1] == b[j - 1] ? dp[i - 1][j - 1] + 1 : max(dp[i - 1][j], dp[i][j - 1]);
+    string s;
+    for (int i = n, j = m; i && j;) {             // walk back
+        if (a[i - 1] == b[j - 1]) { s += a[i - 1]; i--; j--; }
+        else if (dp[i - 1][j] >= dp[i][j - 1]) i--; else j--;
+    }
+    reverse(s.begin(), s.end());
+    return s;
+}
+```
+
+## Edit distance
+
+Change $a$ into $b$ with as few steps as possible: insert, delete or replace a letter.
+
+$$dp[i][j] = \min \begin{cases} dp[i-1][j] + 1 & \text{delete } a_i \\ dp[i][j-1] + 1 & \text{insert } b_j \\ dp[i-1][j-1] + [a_i \ne b_j] & \text{replace, or keep} \end{cases}$$
+
+Start: $dp[i][0] = i$ and $dp[0][j] = j$.
+
+If only the number is needed, two rows are enough:
+
+```cpp filename="edit_distance.hpp"
+// O(n m) time, O(m) memory.
+int edit_distance(const string& a, const string& b) {
+    vector<int> dp(b.size() + 1);
+    iota(dp.begin(), dp.end(), 0);
+    for (size_t i = 1; i <= a.size(); i++) {
+        int diagonal = dp[0];                     // dp[i-1][j-1]
+        dp[0] = i;
+        for (size_t j = 1; j <= b.size(); j++) {
+            int above = dp[j];
+            dp[j] = min({above + 1, dp[j - 1] + 1, diagonal + (a[i - 1] != b[j - 1])});
+            diagonal = above;
+        }
+    }
+    return dp[b.size()];
+}
+```
+
+## It is always a path
+
+Draw the table as a grid. A step right, down or diagonal costs something. The answer is a shortest (or longest) path from the corner to the opposite one. Seen like this, variations are easy:
+
+| Problem | Change |
+|--|--|
+| longest common **substring** (connected) | if letters differ, $dp = 0$; the answer is the largest entry |
+| find $a$ somewhere inside of $b$, with few errors | $dp[0][j] = 0$: starting is free |
+| shortest string containing both | $n + m - lcs$ |
+| longest palindromic subsequence | LCS of $s$ and reversed $s$ |
+| how often does $t$ occur in $s$ as a subsequence? | add: $dp[i][j] = dp[i-1][j] + [s_i = t_j]\, dp[i-1][j-1]$ |
+| only few differences, at most $k$ | compute only cells near the diagonal: $O(nk)$ |
+
+## Can it be faster?
+
+In general, no method is known that is much faster than $O(nm)$, and there are reasons to believe that none exists. But:
+
+- **Bits:** 64 cells at once, $O(nm/64)$. See [bitsets](/ds/bitwise/bitset-optimizations).
+- **One string is short** (say 1000) and the other is long ($10^6$): swap value and state. $pos[i][k]$ = the earliest position in $b$ at which the first $i$ letters of $a$ have a common subsequence of length $k$. Use a "next occurrence" table.
+- **No repeated letters:** it is a [LIS](/dp/foundations/lis).
+
+## Patterns with * and ?
+
+`?` stands for one letter, `*` for any text. For `*`: either it stands for nothing ($dp[i-1][j]$), or it takes one more letter ($dp[i][j-1]$).
+
+## Common mistakes
+
+1. **Indices.** $dp[i][j]$ talks about *lengths*, so letters are at `a[i-1]`.
+2. **Memory.** $5000 \times 5000$ `int` values take 100 MB.
+3. **Mixing up substring and subsequence.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Edit Distance", platform: "CSES", link: "https://cses.fi/problemset/task/1639", difficulty: "—", concepts: [], why: "The table.", tier: "warmup" },
+  { name: "Longest Common Subsequence", platform: "CSES", link: "https://cses.fi/problemset/task/3403", difficulty: "—", concepts: [], why: "With output.", tier: "warmup" },
+  { name: "Catching Cheaters", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1446/B", difficulty: "1800", concepts: ["dp", "strings"], why: "Score of two substrings.", tier: "standard" },
+  { name: "Two Bracket Sequences", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1272/F", difficulty: "2200", concepts: ["dp", "strings"], why: "Shortest bracket string containing both.", tier: "standard" },
+  { name: "Substring and Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/163/A", difficulty: "1700", concepts: ["dp"], why: "Count pairs.", tier: "standard" },
+  { name: "Lucky Common Subsequence", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/346/B", difficulty: "2000", concepts: ["dp", "strings"], why: "Avoid a third string as well.", tier: "standard" },
+  { name: "Flood Fill", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1114/D", difficulty: "1900", concepts: ["dp"], why: "Intervals in place of strings.", tier: "standard" },
+  { name: "Bracket Substring", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1015/F", difficulty: "2300", concepts: ["dp", "strings"], why: "A pattern inside of bracket strings.", tier: "standard" },
+  { name: "Longest Array Deconstruction", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1575/L", difficulty: "2100", concepts: ["data structures", "divide and conquer"], why: "A subsequence as a condition on points.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Grids, Intervals & Trees](/dp/classical-dimensions).
+
+**Further reading:** [USACO Guide: Paths on grids, LCS](https://usaco.guide/gold/paths-grids)

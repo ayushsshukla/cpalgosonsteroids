@@ -1,0 +1,120 @@
+---
+title: "Diameter, Centre & Centroid"
+description: "The longest path in a tree, found with two searches, and two different kinds of \"middle\""
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Diameter, Centre & Centroid
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "BFS", href: "/graphs/connectivity/bfs" }]} />
+
+**The problem.** A tree of roads. Which two cities are farthest apart?
+
+Trying every pair takes $O(n^2)$. Two BFS runs are enough.
+
+## Two searches
+
+1. Start at *any* node $x$. Find the node $a$ farthest from it.
+2. Find the node $b$ farthest from $a$.
+
+The path from $a$ to $b$ is a longest path, the **diameter**.
+
+**Why is $a$ an end of a longest path?** Make a model of the tree from strings, and hold it up at $x$. Let $u$–$v$ be a longest path, and look at where the path from $x$ to $a$ leaves it. From that point, $a$ is at least as far as $u$ and $v$, since $a$ is the farthest of all. So one of the ends can be replaced by $a$ without making the path shorter.
+
+This needs edge lengths $\ge 0$. With negative lengths, use a [DP](/dp/classical-dimensions/tree-dp): for each node, add the two longest arms that go down.
+
+```cpp filename="diameter.hpp"
+// {length, nodes of a longest path}. g[v] = {neighbour, length >= 0}. O(n).
+pair<ll, vector<int>> tree_diameter(const vector<vector<pair<int, ll>>>& g) {
+    vector<ll> d(g.size());
+    vector<int> par(g.size());
+    auto farthest = [&](int s) {
+        vector<int> order{s};
+        par[s] = -1;
+        d[s] = 0;
+        int best = s;
+        for (size_t i = 0; i < order.size(); i++) {
+            int v = order[i];
+            if (d[v] > d[best]) best = v;
+            for (auto [u, w] : g[v]) if (u != par[v]) { par[u] = v; d[u] = d[v] + w; order.push_back(u); }
+        }
+        return best;
+    };
+    int a = farthest(0), b = farthest(a);
+    vector<int> path;
+    for (int v = b; v >= 0; v = par[v]) path.push_back(v);
+    return {d[b], path};
+}
+```
+
+## Useful facts
+
+- **The farthest node from any $v$ is an end of the diameter** ($a$ or $b$). So the largest distance from $v$ is $\max(d(v, a), d(v, b))$. Three BFS runs give it for all nodes.
+- **All diameters share the same middle.**
+- **Joining two trees by an edge.** The new diameter has its ends among the four old ends. So if trees grow by adding leaves or by merging, the diameter can be updated with a few [distance queries](/graphs/trees/lca).
+- The same holds for *sets* of nodes: the farthest pair of a union has its ends among the four ends. So a [segment tree](/ds/segment-tree/applications) can store diameters.
+
+## The centre
+
+The **centre** is the middle of the diameter: the node whose farthest node is as near as possible. With unit edges, there are one or two centres. Put a fire station there if the *worst* case counts.
+
+Another way to find it: remove all leaves at the same time, again and again, until one or two nodes are left.
+
+## The centroid
+
+The **centroid** is a node whose removal leaves no part with more than $n/2$ nodes. There are one or two. It is also the node with the smallest **sum** of distances to all others. Put a warehouse there if the *total* counts.
+
+```cpp filename="centroid.hpp"
+// One or two centroids. O(n).
+vector<int> centroids(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> par(n, -1), size(n, 1), order{0}, res;
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : g[order[i]]) if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    for (int i = n - 1; i >= 0; i--) {
+        int v = order[i], largest = n;
+        for (int u : g[v]) if (u != par[v]) size[v] += size[u];
+        largest = n - size[v];                    // the part above v
+        for (int u : g[v]) if (u != par[v]) largest = max(largest, size[u]);
+        if (2 * largest <= n) res.push_back(v);
+    }
+    return res;
+}
+```
+
+**Centre and centroid are different nodes** in general. Think of a long path with a big star at one end: the centre is in the middle of the path, and the centroid is in the star.
+
+Repeatedly removing centroids leads to [centroid decomposition](/ds/graph-structures/centroid).
+
+## Common mistakes
+
+1. **Two searches in a general graph.** This works for trees only.
+2. **Edges or nodes?** A path with $k$ nodes has $k - 1$ edges.
+3. **Confusing centre and centroid.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Tree Diameter", platform: "CSES", link: "https://cses.fi/problemset/task/1131", difficulty: "—", concepts: [], why: "Two searches.", tier: "warmup" },
+  { name: "Finding a Centroid", platform: "CSES", link: "https://cses.fi/problemset/task/2079", difficulty: "—", concepts: [], why: "Sizes of subtrees.", tier: "warmup" },
+  { name: "Tree Distances I", platform: "CSES", link: "https://cses.fi/problemset/task/1132", difficulty: "—", concepts: [], why: "The farthest node from each.", tier: "standard" },
+  { name: "Tree Tag", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1404/B", difficulty: "1900", concepts: ["dfs and similar", "dp"], why: "Who catches whom?", tier: "standard" },
+  { name: "Three Paths on a Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1294/F", difficulty: "2000", concepts: ["dfs and similar", "dp"], why: "Three nodes: two are the ends.", tier: "standard" },
+  { name: "Book of Evil", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/337/D", difficulty: "2000", concepts: ["dfs and similar", "divide and conquer"], why: "Nodes close to all marked ones.", tier: "standard" },
+  { name: "Link Cut Centroids", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1406/C", difficulty: "1700", concepts: ["constructive algorithms", "dfs and similar"], why: "Move one leaf to fix the centroid.", tier: "standard" },
+  { name: "Centroids", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/708/C", difficulty: "2300", concepts: ["data structures", "dfs and similar"], why: "Which node can become a centroid?", tier: "standard" },
+  { name: "Expected diameter of a tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/804/D", difficulty: "2500", concepts: ["binary search", "brute force"], why: "The expected diameter after joining two trees.", tier: "standard" },
+  { name: "New Year Tree", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/379/F", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Leaves are added one by one.", tier: "advanced" },
+  { name: "Dynamic Diameter", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1192/B", difficulty: "—", concepts: ["data structures", "dfs and similar"], why: "A diameter with changing weights.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Lowest Common Ancestor](/graphs/trees/lca).
+
+**Further reading:** [USACO Guide: Solving for all roots](https://usaco.guide/gold/all-roots)

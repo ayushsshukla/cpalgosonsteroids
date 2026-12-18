@@ -1,0 +1,146 @@
+---
+title: "Breadth-First Search"
+description: "Explore a graph ring by ring. The first visit to a node is along a shortest path"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Breadth-First Search
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Storing a Graph", href: "/graphs/math" }, { title: "Queues", href: "/ds/basic/queues" }]} />
+
+Drop a stone into water. A ring spreads out: first the points at distance 1, then distance 2, and so on. **BFS** does this in a graph.
+
+**The problem.** Find the smallest number of edges from $s$ to every other node.
+
+## The method
+
+1. Put $s$ into a [queue](/ds/basic/queues), with distance 0.
+2. Take the first node $v$ out of the queue. For each neighbour that has no distance yet, set its distance to $d(v) + 1$ and put it at the end of the queue.
+3. Repeat until the queue is empty.
+
+**Why is it right?** The queue always holds nodes of distance $d$ first, followed by nodes of distance $d + 1$. So nodes are taken out in order of distance, and a node gets its distance from the closest possible neighbour.
+
+**Trace.** Edges 1–2, 1–3, 2–4, 3–4, 4–5, start at 1:
+
+| Take out | New nodes | Queue afterwards |
+|--|--|--|
+| 1 (distance 0) | 2, 3 get 1 | 2, 3 |
+| 2 (1) | 4 gets 2 | 3, 4 |
+| 3 (1) | none | 4 |
+| 4 (2) | 5 gets 3 | 5 |
+| 5 (3) | none | – |
+
+```cpp filename="bfs.hpp"
+// Distances in edges from any of the sources; -1 if unreachable. parent[v]: the node before v on a shortest path. O(n + m).
+struct BFS {
+    vector<int> dist, parent;
+    BFS(const vector<vector<int>>& g, const vector<int>& sources) : dist(g.size(), -1), parent(g.size(), -1) {
+        queue<int> q;
+        for (int s : sources) if (dist[s] < 0) { dist[s] = 0; q.push(s); }
+        while (!q.empty()) {
+            int v = q.front();
+            q.pop();
+            for (int u : g[v]) if (dist[u] < 0) { dist[u] = dist[v] + 1; parent[u] = v; q.push(u); }
+        }
+    }
+    vector<int> path(int t) const {               // from the nearest source to t
+        vector<int> p;
+        if (dist[t] < 0) return p;
+        for (int v = t; v >= 0; v = parent[v]) p.push_back(v);
+        reverse(p.begin(), p.end());
+        return p;
+    }
+};
+```
+
+Each node enters the queue once, and each edge is looked at once from each end: $O(n + m)$.
+
+## Grids
+
+A grid is a graph whose nodes are cells. You do not need to build adjacency lists: use direction arrays.
+
+```cpp filename="grid_bfs.hpp"
+// Steps from (sr, sc) to each cell, moving up, down, left, right on cells that are not '#'. -1 if unreachable.
+vector<vector<int>> grid_bfs(const vector<string>& a, int sr, int sc) {
+    int h = a.size(), w = a[0].size();
+    vector<vector<int>> d(h, vector<int>(w, -1));
+    queue<pair<int, int>> q;
+    d[sr][sc] = 0;
+    q.push({sr, sc});
+    while (!q.empty()) {
+        auto [r, c] = q.front();
+        q.pop();
+        for (auto [dr, dc] : {pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            int x = r + dr, y = c + dc;
+            if (x < 0 || y < 0 || x >= h || y >= w || a[x][y] == '#' || d[x][y] >= 0) continue;
+            d[x][y] = d[r][c] + 1;
+            q.push({x, y});
+        }
+    }
+    return d;
+}
+```
+
+## Three useful variations
+
+**Several sources.** "How far is each house from the *nearest* shop?" Put all shops into the queue at the start, with distance 0. One BFS is enough.
+
+**States in place of nodes.** "You can break one wall." A node is then (cell, wall broken yet?). The graph has twice as many nodes, and the BFS stays the same. Many puzzles work like this: a *state* is everything you need to know to continue.
+
+**Edges of length 0 or 1.** Use a [deque](/ds/basic/deque). Put a neighbour at the **front** if the edge costs 0, and at the **back** if it costs 1. Then the deque stays sorted by distance.
+
+```cpp filename="bfs01.hpp"
+// g[v] = {to, 0 or 1}. Distances from s; INT_MAX if unreachable. O(n + m).
+vector<int> bfs01(const vector<vector<pair<int, int>>>& g, int s) {
+    vector<int> d(g.size(), INT_MAX);
+    vector<char> done(g.size());
+    deque<int> q{s};
+    d[s] = 0;
+    while (!q.empty()) {
+        int v = q.front();
+        q.pop_front();
+        if (done[v]) continue;                    // a node can be in the deque twice
+        done[v] = 1;
+        for (auto [u, w] : g[v])
+            if (d[v] + w < d[u]) { d[u] = d[v] + w; w ? q.push_back(u) : q.push_front(u); }
+    }
+    return d;
+}
+```
+
+For other weights, use [Dijkstra](/graphs/shortest-paths-mst/dijkstra).
+
+## Two colours
+
+Can the nodes be coloured with two colours such that neighbours differ? Colour by the parity of the BFS distance, then check every edge. This works exactly if the graph has **no cycle of odd length**. Such graphs are called *bipartite*.
+
+## Common mistakes
+
+1. **Marking a node when it leaves the queue** rather than when it enters. Then it can enter many times, and the running time explodes.
+2. **Rows and columns swapped** in grids.
+3. **BFS on edges with different weights.** Wrong results.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Message Route", platform: "CSES", link: "https://cses.fi/problemset/task/1667", difficulty: "—", concepts: [], why: "BFS with the path.", tier: "warmup" },
+  { name: "Labyrinth", platform: "CSES", link: "https://cses.fi/problemset/task/1193", difficulty: "—", concepts: [], why: "On a grid.", tier: "warmup" },
+  { name: "Monsters", platform: "CSES", link: "https://cses.fi/problemset/task/1194", difficulty: "—", concepts: [], why: "Two searches: you and the monsters.", tier: "standard" },
+  { name: "Building Teams", platform: "CSES", link: "https://cses.fi/problemset/task/1668", difficulty: "—", concepts: [], why: "Two colours.", tier: "standard" },
+  { name: "Knight Moves Grid", platform: "CSES", link: "https://cses.fi/problemset/task/3217", difficulty: "—", concepts: [], why: "Other moves.", tier: "standard" },
+  { name: "Swap Game", platform: "CSES", link: "https://cses.fi/problemset/task/1670", difficulty: "—", concepts: [], why: "The nodes are arrangements of a board.", tier: "standard" },
+  { name: "Labyrinth", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1063/B", difficulty: "1800", concepts: ["graphs", "shortest paths"], why: "Edges of length 0 and 1.", tier: "standard" },
+  { name: "Three States", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/590/C", difficulty: "2200", concepts: ["dfs and similar", "graphs"], why: "Three searches that meet.", tier: "standard" },
+  { name: "Super Jaber", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1301/F", difficulty: "2600", concepts: ["dfs and similar", "graphs"], why: "Colours as extra nodes, multi-source.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Depth-First Search](/graphs/connectivity/dfs).
+
+**Further reading:** [cp-algorithms: Breadth First Search](https://cp-algorithms.com/graph/breadth-first-search.html) · [USACO Guide: BFS](https://usaco.guide/gold/unweighted-shortest-paths)

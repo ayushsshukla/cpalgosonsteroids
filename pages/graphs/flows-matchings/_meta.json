@@ -1,0 +1,8 @@
+{
+  "index": "Overview",
+  "max-flow": "Maximum Flow",
+  "bipartite-matching": "Bipartite Matching",
+  "min-cut": "Minimum Cut & Modelling",
+  "min-cost-flow": "Minimum Cost Flow & Assignment",
+  "general-matching": "General Matching"
+}

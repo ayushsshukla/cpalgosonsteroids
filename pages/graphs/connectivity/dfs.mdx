@@ -1,0 +1,136 @@
+---
+title: "Depth-First Search"
+description: "Go as deep as you can, then step back. Components, cycles, and the DFS tree that later pages build on"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Depth-First Search
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Storing a Graph", href: "/graphs/math" }]} />
+
+You are in a maze with a ball of thread. Follow a corridor as far as it goes. If you get stuck or come to a place you know, go back along the thread to the last junction with an untried corridor. That is **DFS**. The thread is the recursion stack.
+
+```cpp
+void dfs(int v) {
+    seen[v] = true;
+    for (int u : g[v])
+        if (!seen[u]) dfs(u);
+}
+```
+
+It visits everything that can be reached from $v$, in $O(n + m)$.
+
+## Connected components
+
+Start a DFS at each node that has not been visited. Each start finds one complete component.
+
+```cpp filename="components.hpp"
+// comp[v]: number of the component of v, 0..k-1. Undirected graph. O(n + m).
+pair<int, vector<int>> components(const vector<vector<int>>& g) {
+    int n = g.size(), k = 0;
+    vector<int> comp(n, -1), stack;
+    for (int s = 0; s < n; s++) {
+        if (comp[s] >= 0) continue;
+        stack.push_back(s);                       // an own stack: no danger from deep recursion
+        comp[s] = k;
+        while (!stack.empty()) {
+            int v = stack.back();
+            stack.pop_back();
+            for (int u : g[v]) if (comp[u] < 0) { comp[u] = k; stack.push_back(u); }
+        }
+        k++;
+    }
+    return {k, comp};
+}
+```
+
+If edges are only *added*, a [union-find](/ds/dsu/classic) is better.
+
+## Times, and the DFS tree
+
+Give each node two numbers: `in` when the DFS enters it, and `out` when it leaves.
+
+The edges through which new nodes are found form a tree. What about the others?
+
+| Edge $v \to u$, when looked at | State of $u$ | Name |
+|--|--|--|
+| $u$ not visited | new | tree edge |
+| $u$ entered, not left yet | an ancestor of $v$ | **back edge** |
+| $u$ left already | descendant or other branch | forward or cross edge |
+
+Two facts that everything else is built on:
+
+1. **$u$ is in the subtree of $v$** exactly if `in[v] <= in[u]` and `out[u] <= out[v]`.
+2. **In an undirected graph there are only tree edges and back edges.** An edge between two different branches is impossible: the DFS would have used it to get to the other branch.
+
+So an undirected graph is a tree with some extra edges that go *straight up*. That makes many problems easy.
+
+## Finding a cycle
+
+**Directed graph:** there is a cycle exactly if there is a back edge. Use three colours: white (new), grey (on the current path), black (finished). An edge to a grey node closes a cycle.
+
+**Undirected graph:** an edge to a visited node that is not the one you came from closes a cycle.
+
+```cpp filename="find_cycle.hpp"
+// Nodes of some cycle of a directed graph in order, or empty if there is none. O(n + m).
+vector<int> directed_cycle(const vector<vector<int>>& g) {
+    int n = g.size();
+    vector<int> colour(n), path, cycle;
+    auto dfs = [&](auto&& self, int v) -> bool {
+        colour[v] = 1;                            // grey
+        path.push_back(v);
+        for (int u : g[v]) {
+            if (colour[u] == 1) {                 // back edge: the cycle is the end of the path, from u on
+                cycle.assign(find(path.begin(), path.end(), u), path.end());
+                return true;
+            }
+            if (!colour[u] && self(self, u)) return true;
+        }
+        colour[v] = 2;                            // black
+        path.pop_back();
+        return false;
+    };
+    for (int v = 0; v < n; v++) if (!colour[v] && dfs(dfs, v)) break;
+    return cycle;
+}
+```
+
+With **two** colours only, this would be wrong in directed graphs: an edge to a *finished* node is not a cycle.
+
+## BFS or DFS?
+
+| Task | Use |
+|--|--|
+| shortest paths (equal edges) | BFS |
+| what is reachable, components | either |
+| cycles, orders, bridges, subtrees | DFS |
+
+## Common mistakes
+
+1. **Stack overflow.** On a path with $10^6$ nodes, the recursion is $10^6$ levels deep. Codeforces allows this with its 256 MB stack; on other judges or your own computer, it may crash. Use `ulimit -s unlimited` locally, or your own stack.
+2. **Parallel edges in undirected graphs.** "Not the node I came from" ignores a second edge to the parent, which *is* a cycle. Remember the *number of the edge* instead.
+3. **Resetting `seen`** between test cases.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Counting Rooms", platform: "CSES", link: "https://cses.fi/problemset/task/1192", difficulty: "—", concepts: [], why: "Components of a grid.", tier: "warmup" },
+  { name: "Building Roads", platform: "CSES", link: "https://cses.fi/problemset/task/1666", difficulty: "—", concepts: [], why: "Connect the components.", tier: "warmup" },
+  { name: "Round Trip", platform: "CSES", link: "https://cses.fi/problemset/task/1669", difficulty: "—", concepts: [], why: "A cycle in an undirected graph.", tier: "standard" },
+  { name: "Round Trip II", platform: "CSES", link: "https://cses.fi/problemset/task/1678", difficulty: "—", concepts: [], why: "A cycle in a directed graph.", tier: "standard" },
+  { name: "Cover it!", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1176/E", difficulty: "1700", concepts: ["dfs and similar", "dsu"], why: "Two colours by depth.", tier: "standard" },
+  { name: "Mahmoud and Ehab and the bipartiteness", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/862/B", difficulty: "1300", concepts: ["dfs and similar", "graphs"], why: "Count possible edges between two colours.", tier: "standard" },
+  { name: "Ehab's Last Corollary", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1364/D", difficulty: "2100", concepts: ["constructive algorithms", "dfs and similar"], why: "A cycle or an independent set from the DFS tree.", tier: "standard" },
+  { name: "Ehab's Last Theorem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1325/F", difficulty: "2500", concepts: ["constructive algorithms", "dfs and similar"], why: "The same idea, with a guarantee.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Topological Order](/graphs/connectivity/topological-sort) or [Bridges](/graphs/connectivity/bridges).
+
+**Further reading:** [cp-algorithms: Depth First Search](https://cp-algorithms.com/graph/depth-first-search.html) · [Codeforces blog: The DFS tree and its applications](https://codeforces.com/blog/entry/68138)

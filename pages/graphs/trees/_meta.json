@@ -1,0 +1,22 @@
+{
+  "index": "Overview",
+  "diameter": "Diameter, Centre & Centroid",
+  "lca": "Lowest Common Ancestor",
+  "tree-hashing": "Tree Hashing",
+  "tree-dp": {
+    "title": "Tree DP →",
+    "href": "/dp/classical-dimensions/tree-dp"
+  },
+  "hld": {
+    "title": "Heavy-Light Decomposition →",
+    "href": "/ds/graph-structures/hld"
+  },
+  "centroid": {
+    "title": "Centroid Decomposition →",
+    "href": "/ds/graph-structures/centroid"
+  },
+  "virtual-trees": {
+    "title": "Virtual Trees →",
+    "href": "/ds/graph-structures/virtual-trees"
+  }
+}

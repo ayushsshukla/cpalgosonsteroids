@@ -1,0 +1,163 @@
+---
+title: "What Is Dynamic Programming?"
+description: "From a slow recursion to a fast table, and a recipe for finding the state yourself"
+---
+
+import { Callout } from '../../../components/Callout'
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# What Is Dynamic Programming?
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-beginner">Beginner</span>
+</div>
+
+<Prerequisites items={[{ title: "Complexity", href: "/ds/foundations/complexity" }]} />
+
+**The problem.** You have coins of 1, 3 and 4. What is the smallest number of coins that make up 6?
+
+Always taking the largest coin gives $4 + 1 + 1$: three coins. But $3 + 3$ needs only two. So greedy is wrong, and we have to try.
+
+## Ask a smaller question
+
+Look at the **last** coin. It is 1, 3 or 4. Before it, the sum was 5, 3 or 2. So if we knew the best answers for 5, 3 and 2, we would be done:
+
+$$best(6) = 1 + \min\bigl(best(5),\; best(3),\; best(2)\bigr)$$
+
+In general, with $best(0) = 0$:
+
+$$best(x) = 1 + \min_{c} \; best(x - c)$$
+
+As a recursion, this is correct, but slow. $best(2)$ is computed again and again, in many branches. The number of calls grows exponentially.
+
+But there are only $x + 1$ **different** questions! So answer each just once.
+
+| $x$ | 0 | 1 | 2 | 3 | 4 | 5 | 6 |
+|--|--|--|--|--|--|--|--|
+| best | 0 | 1 | 2 | 1 | 1 | 2 | **2** |
+
+## Two ways to write it
+
+**Top-down:** keep the recursion, and store each result. (This is called *memoization*.)
+
+**Bottom-up:** fill a table from small to large.
+
+```cpp filename="coins.hpp"
+const int IMPOSSIBLE = 1e9;
+
+// Top-down: the recursion with a memory.
+int coins_top_down(int x, const vector<int>& coins, vector<int>& memo) {              // memo: x+1 entries, all -1
+    if (x == 0) return 0;
+    if (memo[x] >= 0) return memo[x];
+    int best = IMPOSSIBLE;
+    for (int c : coins) if (c <= x) best = min(best, 1 + coins_top_down(x - c, coins, memo));
+    return memo[x] = best;
+}
+
+// Bottom-up: a loop.
+int coins_bottom_up(int x, const vector<int>& coins) {
+    vector<int> best(x + 1, IMPOSSIBLE);
+    best[0] = 0;
+    for (int s = 1; s <= x; s++)
+        for (int c : coins) if (c <= s) best[s] = min(best[s], 1 + best[s - c]);
+    return best[x];
+}
+```
+
+| | Top-down | Bottom-up |
+|--|--|--|
+| easy to write from the idea | yes | you must find the right order |
+| computes only what is needed | yes | no |
+| fast, no danger of stack overflow | no | yes |
+| allows saving memory and speed-ups | hardly | yes |
+
+Start with whichever is clearer to you. Most people end up bottom-up.
+
+**The running time** is always: number of states × work per state. Here it is $x \cdot |coins|$.
+
+## The recipe
+
+1. **State.** What do I have to know about the past to continue? Say it as a full sentence: "$best[s]$ is the smallest number of coins with sum exactly $s$."
+2. **Transition.** What was the *last* decision? List all options. Each leads to a smaller state.
+3. **Start.** Which states are known at once?
+4. **Order.** Smaller questions first.
+5. **Answer.** Which state, or which combination of states, do I print?
+
+<Callout type="tip" title="The most important step is the sentence">
+If you cannot say in one sentence what $dp[i]$ means, the code will be wrong. Distinguish "the best among the first $i$" from "the best that **ends** at $i$". Both are useful, but their transitions are different.
+</Callout>
+
+## Example: the largest sum of a block
+
+Find the largest sum of consecutive numbers in an array.
+
+Try "the best in the first $i$". Then the next number does not help: can we attach it or not? That depends on where the best block ended.
+
+So take $end[i]$ = the largest sum of a block that **ends exactly at $i$**. Either it continues the block before, or it starts anew:
+
+$$end[i] = a_i + \max(0,\; end[i-1])$$
+
+The answer is the largest $end[i]$. If the state is too poor, *add information* to it. That is the standard way out.
+
+## Counting
+
+Count in place of minimising: replace the minimum by a sum.
+
+"In how many ways can you climb $n$ stairs with steps of 1 to 6?" $\;ways(n) = \sum_{d=1}^{6} ways(n - d)$, with $ways(0) = 1$.
+
+When counting, every solution must be counted **exactly once**. "The last step" is unique for each solution, so this is fine.
+
+## Finding the solution itself
+
+Store for every state which option was best. Then walk back from the end.
+
+```cpp filename="coins_path.hpp"
+// The coins themselves; empty if impossible (or x = 0).
+vector<int> coins_used(int x, const vector<int>& coins) {
+    vector<int> best(x + 1, 1e9), last(x + 1);
+    best[0] = 0;
+    for (int s = 1; s <= x; s++)
+        for (int c : coins) if (c <= s && best[s - c] + 1 < best[s]) { best[s] = best[s - c] + 1; last[s] = c; }
+    vector<int> used;
+    if (best[x] >= 1e9) return used;
+    for (int s = x; s > 0; s -= last[s]) used.push_back(last[s]);
+    return used;
+}
+```
+
+## When does DP work?
+
+1. **The same small questions appear repeatedly.** Otherwise it is plain divide and conquer.
+2. **The best solution is made of best solutions.** If the last coin is fixed, the rest must also be optimal.
+
+The second point can fail. "The longest path without repeating a node": the rest depends on *which* nodes were used. Then the state must contain them, see [Bitmask DP](/dp/state-space/bitmask-dp).
+
+Seen as a graph, states are nodes and transitions are edges. A DP works if this graph [has no cycle](/graphs/connectivity/topological-sort). If it has one, you need [Dijkstra](/graphs/shortest-paths-mst/dijkstra) or a [system of equations](/math/graph-math/random-walks-graphs).
+
+## Common mistakes
+
+1. **Wrong start values.** Infinity for minima of impossible states, 0 for counts, and 1 for "one way to do nothing".
+2. **Infinity plus one overflows** with `INT_MAX`.
+3. **The answer is not in the last cell.** For "ends at $i$", take the best over all $i$.
+4. **Counting the same thing twice.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Dice Combinations", platform: "CSES", link: "https://cses.fi/problemset/task/1633", difficulty: "—", concepts: [], why: "Count the ways.", tier: "warmup" },
+  { name: "Minimizing Coins", platform: "CSES", link: "https://cses.fi/problemset/task/1634", difficulty: "—", concepts: [], why: "The example above.", tier: "warmup" },
+  { name: "Removing Digits", platform: "CSES", link: "https://cses.fi/problemset/task/1637", difficulty: "—", concepts: [], why: "A single dimension.", tier: "warmup" },
+  { name: "Maximum Subarray Sum", platform: "CSES", link: "https://cses.fi/problemset/task/1643", difficulty: "—", concepts: [], why: "\"Ends at i\".", tier: "standard" },
+  { name: "Array Description", platform: "CSES", link: "https://cses.fi/problemset/task/1746", difficulty: "—", concepts: [], why: "The last value belongs to the state.", tier: "standard" },
+  { name: "Counting Towers", platform: "CSES", link: "https://cses.fi/problemset/task/2413", difficulty: "—", concepts: [], why: "Two states per height.", tier: "standard" },
+  { name: "Projects", platform: "CSES", link: "https://cses.fi/problemset/task/1140", difficulty: "—", concepts: [], why: "Sort first, then DP with binary search.", tier: "standard" },
+  { name: "Boredom", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/455/A", difficulty: "1500", concepts: ["dp"], why: "Take a value, lose its neighbours.", tier: "standard" },
+  { name: "Vacations", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/698/A", difficulty: "1400", concepts: ["dp"], why: "Yesterday's activity is the state.", tier: "standard" },
+  { name: "Unmerge", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1381/B", difficulty: "1800", concepts: ["dp"], why: "A hidden subset sum.", tier: "standard" }
+]} />
+## Where to go next
+
+[The Knapsack Family](/dp/foundations/knapsack).
+
+**Further reading:** [USACO Guide: Introduction to DP](https://usaco.guide/gold/intro-dp) · [AtCoder Educational DP Contest](https://atcoder.jp/contests/dp)

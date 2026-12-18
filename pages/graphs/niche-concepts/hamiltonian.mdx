@@ -1,0 +1,132 @@
+---
+title: "Hamiltonian Paths & Postman Tours"
+description: "Visit every node once: hard. Visit every edge once: easy. And what to do in between"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Hamiltonian Paths & Postman Tours
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-hard">Hard</span>
+</div>
+
+<Prerequisites items={[{ title: "Bitmask DP", href: "/dp/state-space/bitmask-dp" }, { title: "Euler Tours", href: "/math/graph-math/eulerian-paths" }]} />
+
+Two questions sound alike:
+
+- **Euler:** is there a walk that uses every **edge** exactly once?
+- **Hamilton:** is there a path that visits every **node** exactly once?
+
+The first is answered by looking at degrees, as explained under [Euler tours](/math/graph-math/eulerian-paths). For the second, no efficient method is known. It is NP-complete. If a contest problem needs a Hamiltonian path, then either $n$ is small or the graph is special.
+
+## Small n: bitmask
+
+For $n \le 20$, remember the *set* of visited nodes and the last one:
+
+$$reach[S] = \text{all nodes at which a path through exactly } S \text{ can end}$$
+
+Store this as a bitmask. Then each transition is a single "and":
+
+```cpp filename="hamilton.hpp"
+// A path through all nodes, or empty if there is none. adj[v]: neighbours as a bitmask. O(2^n n) time, O(2^n) memory.
+vector<int> hamiltonian_path_small(const vector<int>& adj) {
+    int n = adj.size();                           // for directed graphs: adj[v] = nodes with an edge to v
+    vector<int> reach(1 << n);
+    for (int v = 0; v < n; v++) reach[1 << v] = 1 << v;
+    for (int s = 1; s < 1 << n; s++)
+        for (int v = 0; v < n; v++)
+            if (s >> v & 1 && reach[s ^ (1 << v)] & adj[v]) reach[s] |= 1 << v;
+    int s = (1 << n) - 1;
+    if (!reach[s]) return {};
+    vector<int> path{countr_zero((unsigned)reach[s])};
+    while ((int)path.size() < n) {                // go back step by step
+        int v = path.back();
+        s ^= 1 << v;
+        path.push_back(countr_zero((unsigned)(reach[s] & adj[v])));
+    }
+    reverse(path.begin(), path.end());
+    return path;
+}
+```
+
+With distances, this becomes the travelling salesman problem, at $O(2^n n^2)$. See [Bitmask DP](/dp/state-space/bitmask-dp).
+
+## Special graphs where one always exists
+
+| Graph | |
+|--|--|
+| [tournament](/graphs/niche-concepts/tournaments) | always a path; a cycle if strongly connected |
+| every degree $\ge n/2$, $n \ge 3$ (Dirac) | always a cycle |
+| $\deg(u) + \deg(v) \ge n$ for all pairs not connected (Ore) | always a cycle |
+| hypercube | [Gray code](/math/bitmask/gray-code) |
+| grid with an even number of cells, both sides $\ge 2$ | a cycle |
+| any tree with $n \ge 3$, if jumps of length up to 3 are allowed | always a cycle |
+| DAG | a path exactly if neighbours in the [topological order](/graphs/connectivity/topological-sort) are connected |
+
+The cube of any connected graph has a Hamiltonian cycle: in a tree, you can visit all nodes with jumps of length at most 3. The construction is neat. Visit nodes of even depth when the DFS *enters* them, and nodes of odd depth when it *leaves* them.
+
+```cpp filename="jumps_of_three.hpp"
+// Order of all nodes of a tree in which neighbours (and last to first) have distance at most 3. O(n).
+vector<int> tour_with_jumps(const vector<vector<int>>& g) {
+    vector<int> order;
+    auto dfs = [&](auto&& self, int v, int p, bool even) -> void {
+        if (even) order.push_back(v);
+        for (int u : g[v]) if (u != p) self(self, u, v, !even);
+        if (!even) order.push_back(v);
+    };
+    dfs(dfs, 0, -1, true);
+    return order;
+}
+```
+
+## The postman
+
+**The problem.** A postman must walk through every street **at least** once and return. What is the shortest tour?
+
+If all degrees are even, an Euler tour is optimal. Otherwise some streets are walked twice. The nodes of odd degree must be made even. So pair them up, and double the shortest path of each pair. The cheapest pairing gives
+
+$$\text{answer} = \text{all streets} + \text{cheapest pairing of odd nodes}$$
+
+The number of odd nodes is always even. With up to about 20 of them, find the pairing with a bitmask DP:
+
+```cpp filename="postman.hpp"
+// Shortest closed walk through every edge at least once. Connected undirected graph. O(n^3 + 2^k k), k: odd nodes.
+ll postman(int n, const vector<array<ll, 3>>& edges) {
+    vector<vector<ll>> d(n, vector<ll>(n, LLONG_MAX / 4));
+    vector<int> deg(n), odd;
+    ll total = 0;
+    for (int v = 0; v < n; v++) d[v][v] = 0;
+    for (auto [u, v, w] : edges) { total += w; deg[u]++; deg[v]++; d[u][v] = min(d[u][v], w); d[v][u] = min(d[v][u], w); }
+    for (int k = 0; k < n; k++) for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) d[i][j] = min(d[i][j], d[i][k] + d[k][j]);
+    for (int v = 0; v < n; v++) if (deg[v] % 2) odd.push_back(v);
+    int k = odd.size();
+    vector<ll> dp(1 << k, LLONG_MAX / 4);
+    dp[0] = 0;
+    for (int s = 0; s + 1 < 1 << k; s++) {
+        int a = countr_one((unsigned)s);          // always pair the first free one
+        for (int b = a + 1; b < k; b++) if (!(s >> b & 1))
+            dp[s | 1 << a | 1 << b] = min(dp[s | 1 << a | 1 << b], dp[s] + d[odd[a]][odd[b]]);
+    }
+    return total + dp.back();
+}
+```
+
+"Always pair the first free one" avoids counting the same pairing in different orders. This idea is useful in many bitmask DPs.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Hamiltonian Flights", platform: "CSES", link: "https://cses.fi/problemset/task/1690", difficulty: "—", concepts: [], why: "Count paths with a bitmask.", tier: "warmup" },
+  { name: "Knight's Tour", platform: "CSES", link: "https://cses.fi/problemset/task/1689", difficulty: "—", concepts: [], why: "Search with a good heuristic.", tier: "standard" },
+  { name: "Traveling Graph", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/21/D", difficulty: "2400", concepts: ["bitmasks", "graph matchings"], why: "The postman.", tier: "standard" },
+  { name: "Looking for Order", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/8/C", difficulty: "2000", concepts: ["bitmasks", "dp"], why: "Small tours of at most two objects.", tier: "standard" },
+  { name: "Routing", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1804/E", difficulty: "2400", concepts: ["bitmasks", "brute force"], why: "Cycles in small graphs.", tier: "advanced" },
+  { name: "Playlist for Polycarp (easy version)", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1185/G1", difficulty: "2100", concepts: ["bitmasks", "combinatorics"], why: "Orders with a rule about neighbours.", tier: "standard" }
+]} />
+## Where to go next
+
+You have finished the graph section. Try [Optimization Techniques](/math/optimization), or pick a [roadmap](/roadmaps).
+
+**Further reading:** [Wikipedia: Hamiltonian path](https://en.wikipedia.org/wiki/Hamiltonian_path) · [Wikipedia: Chinese postman problem](https://en.wikipedia.org/wiki/Chinese_postman_problem)

@@ -1,273 +1,175 @@
 ---
-title: Convex Hull Trick & Aliens
-description: Convex Hull Trick (deque), Li Chao Tree, and Aliens Trick (WQS binary search) for cardinality-constrained DPs
+title: "\"Hull Trick: Worked Problems\""
+description: "Three problems from statement to code. How to turn a cost into a line, choose the structure, and avoid sign errors"
 ---
 
-import { Callout } from '../../components/Callout'
-import { ComplexityTable } from '../../components/ComplexityTable'
 import { Prerequisites } from '../../components/Prerequisites'
 import { ProblemTable } from '../../components/ProblemTable'
-import { FormulaBox } from '../../components/FormulaBox'
 
-# Dynamic Programming: Convex Hull Trick & Aliens
+# "Hull Trick: Worked Problems"
 
 <div className="flex gap-2 mb-4">
   <span className="badge badge-hard">Hard</span>
-  <span className="badge badge-expert">Expert</span>
 </div>
 
-<Prerequisites items={[
-  { title: "DP Foundations", href: "/dp/foundations" },
-  { title: "Segment Tree", href: "/ds/segment-tree" },
-  { title: "Binary Search", href: "/roadmaps" }
-]} />
+<Prerequisites items={[{ title: "Convex Hull Trick", href: "/math/optimization/convex-hull-trick" }]} />
 
-When transitions involve linear or convex optimizations over a continuous/discrete domain, we can apply geometric dualities. This module covers reducing $O(N^2)$ minimum envelope selections to $O(1)$ amortized using Monotonic Convex Hull Trick, $O(\log X)$ using Li Chao Trees, and removing cardinality constraints on convex functions in $O(\log C)$ using Aliens Trick.
+The [theory](/math/optimization/convex-hull-trick) is short: if the cost contains a product of something with $i$ and something with $j$, each $j$ is a line. Here we practise the translation, with three problems that differ in one important point each.
 
----
+## The steps
 
-## 1. Convex Hull Trick (CHT)
-Convex Hull Trick applies to DP recurrences of the form:
-$$dp[i] = \min_{j < i} (dp[j] - m_j \cdot x_i)$$
-Notice that $dp[j] - m_j \cdot x_i$ is a linear equation $y = m_j \cdot x + c_j$ evaluated at $x = x_i$, where the slope is $m_j$ and the y-intercept is $c_j = dp[j]$.
-We want to find the minimum value of any line in our set at a given point $x_i$. This is equivalent to finding the **lower envelope** of a set of lines.
+1. Write the recurrence with a minimum (or maximum) over $j$.
+2. Multiply out. Sort the terms: only $i$, only $j$, products.
+3. Name the slope $k_j$, the intercept $m_j$ and the query $x_i$.
+4. Check the order: are the slopes monotone? Are the queries?
+5. Choose: deque, binary search, or [Li Chao tree](/ds/segment-tree/lichao-tree).
 
-### A. Monotone Deque CHT ($O(N)$ total)
-If the slopes $m_j$ are added in sorted order (monotone) and the query points $x_i$ are also sorted, we can maintain the lower envelope in a double-ended queue (deque).
-* **Insert line**: Remove lines from the back of the envelope if they become redundant.
-* **Query point**: Pop lines from the front if they perform worse than their successor at the current $x_i$.
+## Problem 1: cutting trees
 
-```cpp
-struct Line {
-    ll m, c;
-    ll eval(ll x) { return m * x + c; }
-};
+$n$ trees with heights $a_1 = 1 \lt a_2 \lt \dots$. Each time you use the saw, you cut one unit off any tree, and then must recharge. Recharging costs $b_i$, where $i$ is the tallest tree that is completely cut down ($b_1 \gt b_2 \gt \dots \gt b_n = 0$). Find the lowest cost to cut down all. ([CF 319C](https://codeforces.com/problemset/problem/319/C))
 
-// Check if intersection of L1 and L3 is to the left of L1 and L2
-// i.e., L2 is completely redundant. Uses __int128 to prevent overflow.
-bool is_redundant(Line l1, Line l2, Line l3) {
-    return (__int128)(l3.c - l1.c) * (l1.m - l2.m) <= 
-           (__int128)(l2.c - l1.c) * (l1.m - l3.m);
-}
+**Think.** Once the last tree is down, everything is free, since $b_n = 0$. So look for the cheapest way to cut down tree $n$. Let $dp[i]$ be the lowest cost to have cut down tree $i$. If the tree cut down before it was $j$, each of the $a_i$ units costs $b_j$:
 
-struct MonotoneCHT {
-    deque<Line> dq;
+$$dp[i] = \min_{j \lt i} (dp[j] + b_j \cdot a_i)$$
 
-    void add_line(ll m, ll c) { // Slopes must be added in descending order for min
-        Line l = {m, c};
-        while (dq.size() >= 2 && is_redundant(dq[dq.size() - 2], dq.back(), l)) {
-            dq.pop_back();
-        }
-        dq.push_back(l);
-    }
+**Translate.** Slope $b_j$, intercept $dp[j]$, query at $a_i$. Slopes **decrease**, queries **increase**: the deque, in $O(n)$.
 
-    ll query(ll x) { // Queries must be non-decreasing
-        while (dq.size() >= 2 && dq[0].eval(x) >= dq[1].eval(x)) {
-            dq.pop_front();
-        }
-        return dq[0].eval(x);
-    }
-};
-```
+## Problem 2: the cats
 
----
+$p$ workers start from a hill at times of your choice and walk along. Cat $i$ can be taken from time $t_i$ on, after adjusting for the distance. A worker who starts at time $T$ takes cats with $t_i \le T$, and cat $i$ waits $T - t_i$. Minimise the total waiting time. ([CF 311B](https://codeforces.com/problemset/problem/311/B))
 
-## 2. Li Chao Tree ($O(\log V)$ per Line / Segment)
-What if slopes are added in **any** order, and queries are at **arbitrary** points?
-The **Li Chao Tree** is a specialized segment tree that stores lines (or line segments) over a coordinate range $[L, R]$.
+**Think.** Sort the $t_i$. Each worker takes a consecutive group, and starts exactly at the time of the last cat of the group. With prefix sums $s$, the group $j+1..i$ costs $t_i (i - j) - (s_i - s_j)$:
 
-### Insertion Logic:
-At each node representing interval $[l, r]$:
-1. Compare the new line and the node's existing line at the midpoint $m = (l+r)/2$.
-2. The line that is better at $m$ becomes the node's stored line.
-3. The other line is recursively passed down to the child interval where it could still potentially be better.
+$$dp_g[i] = \min_j \bigl( dp_{g-1}[j] + t_i (i - j) - s_i + s_j \bigr)$$
 
-```cpp
-struct LiChaoTree {
-    static const ll INF = 2e18;
-    struct Node {
-        Line line = {0, INF};
-        int lc = -1, rc = -1;
-    };
-    
-    vector<Node> tree;
-    ll L, R;
+**Translate.**
 
-    LiChaoTree(ll L, ll R) : L(L), R(R) {
-        tree.push_back(Node());
-    }
+| Only $i$ | Product | Only $j$ |
+|--|--|--|
+| $t_i\, i - s_i$ | $-j \cdot t_i$ | $dp_{g-1}[j] + s_j$ |
 
-    void add_line(Line new_line, int u = 0, ll l = -1e18, ll r = 1e18) {
-        if (l == -1e18) { l = L; r = R; }
-        ll mid = l + (r - l) / 2;
-        
-        bool better_l = new_line.eval(l) < tree[u].line.eval(l);
-        bool better_m = new_line.eval(mid) < tree[u].line.eval(mid);
-        
-        if (better_m) swap(tree[u].line, new_line);
-        if (l == r) return;
-        
-        if (better_l != better_m) {
-            if (tree[u].lc == -1) { tree[u].lc = tree.size(); tree.push_back(Node()); }
-            add_line(new_line, tree[u].lc, l, mid);
-        } else {
-            if (tree[u].rc == -1) { tree[u].rc = tree.size(); tree.push_back(Node()); }
-            add_line(new_line, tree[u].rc, mid + 1, r);
-        }
-    }
+Slope $-j$ (decreasing), query $t_i$ (increasing): the deque again, once per worker: $O(np)$.
 
-    ll query(ll x, int u = 0, ll l = -1e18, ll r = 1e18) {
-        if (u == -1) return INF;
-        if (l == -1e18) { l = L; r = R; }
-        ll res = tree[u].line.eval(x);
-        if (l == r) return res;
-        
-        ll mid = l + (r - l) / 2;
-        if (x <= mid) res = min(res, query(x, tree[u].lc, l, mid));
-        else res = min(res, query(x, tree[u].rc, mid + 1, r));
-        return res;
-    }
-};
-```
-
----
-
-## 3. Aliens Trick (WQS Binary Search / Lagrange Multipliers)
-Suppose we want to solve a DP with a **cardinality constraint**:
-* *“Find the minimum cost to partition an array into **exactly $K$** segments.”*
-Let $f(x)$ be the minimum cost to partition the array into $x$ segments. In many problems, the function $f(x)$ is **convex** (i.e. the difference of successive terms $f(x+1) - f(x)$ is non-decreasing).
-
-### The Mathematical Insight:
-Since $f(x)$ is convex, if we introduce a penalty $C$ for choosing each segment, the cost function becomes:
-$$g(x) = f(x) + C \cdot x$$
-For a fixed penalty $C$, we can solve the DP **without** any cardinality constraint (we just add $+C$ to our transition cost whenever we start a new segment). Let the optimal unconstrained DP choose $x^*(C)$ segments.
-Because $f(x)$ is convex, the optimal number of segments $x^*(C)$ is **monotonically decreasing** with respect to $C$. If we charge a higher penalty $C$, the DP naturally chooses fewer segments!
-
-Therefore, we can **binary search** over the penalty value $C$:
-1. Run unconstrained DP with penalty $C$ (computes both optimal cost and the number of segments chosen).
-2. If the number of segments chosen is $> K$, we need a larger penalty $C$.
-3. If the number of segments chosen is $< K$, we need a smaller penalty $C$.
-4. Once we find the $C$ where the unconstrained DP chooses $K$ segments, the optimal answer for exactly $K$ segments is:
-$$f(K) = \text{unconstrained\_cost} - C \cdot K$$
-
-<Callout type="proof" title="Visualizing as Lagrange Multipliers">
-The penalty $C$ is a Lagrange Multiplier. Minimizing $f(x)$ subject to $x = K$ is equivalent to finding the saddle point of the Lagrangian $\mathcal{L}(x, C) = f(x) + C(x - K)$.
-Minimizing this over $x$ for a tuned $C$ yields the minimum value at $x=K$. Geometrically, $C$ represents the slope of the tangent line to the convex function $f(x)$ at $x = K$. By searching for the slope $C$ that touches the curve at $x = K$, we recover the y-coordinate.
-</Callout>
-
-### C++ Aliens Trick Implementation:
-Let's find the minimum cost to make exactly $K$ partitions. The unconstrained DP function returns `{min_cost, segment_count}`.
-
-```cpp
-// Returns {min_cost, segment_count} for a given partition penalty C
-pair<ll, int> solve_unconstrained(ll C) {
-    // dp[i] = {min_cost, seg_count}
-    vector<pair<ll, int>> dp(N + 1, {1e18, 0});
-    dp[0] = {0, 0};
-    
-    for (int i = 1; i <= N; i++) {
-        for (int j = 0; j < i; j++) {
-            ll cost = dp[j].first + get_cost(j + 1, i) + C;
-            int count = dp[j].second + 1;
-            if (cost < dp[i].first) {
-                dp[i] = {cost, count};
-            } else if (cost == dp[i].first) {
-                // If costs are equal, prioritize choosing fewer/more segments
-                // to handle collinearity.
-                dp[i].second = min(dp[i].second, count);
+```cpp filename="cats.hpp"
+// Smallest total waiting time with at most p workers. t: adjusted times in any order. O(n log n + n p).
+ll cats(vector<ll> t, int p) {
+    sort(t.begin(), t.end());
+    int n = t.size();
+    vector<ll> s(n + 1), dp(n + 1, LLONG_MAX / 4);
+    partial_sum(t.begin(), t.end(), s.begin() + 1);
+    dp[0] = 0;
+    while (p--) {
+        vector<ll> next(n + 1);
+        deque<pair<ll, ll>> q;                    // lines {slope, intercept}
+        auto at = [](pair<ll, ll> l, ll x) { return l.first * x + l.second; };
+        for (int i = 1; i <= n; i++) {
+            pair<ll, ll> c{-(i - 1), dp[i - 1] + s[i - 1]};
+            while (q.size() >= 2) {
+                auto a = q[q.size() - 2], b = q.back();
+                if ((__int128)(c.second - a.second) * (a.first - b.first) > (__int128)(b.second - a.second) * (a.first - c.first)) break;
+                q.pop_back();
             }
+            q.push_back(c);
+            ll x = t[i - 1];
+            while (q.size() >= 2 && at(q[0], x) >= at(q[1], x)) q.pop_front();
+            next[i] = x * i - s[i] + at(q[0], x);
         }
+        dp = next;
     }
-    return dp[N];
-}
-
-ll solve_aliens(int K) {
-    ll low = 0, high = 1e12; // Binary search bounds on penalty C
-    ll best_C = 0;
-    
-    while (low <= high) {
-        ll mid = low + (high - low) / 2;
-        auto [cost, count] = solve_unconstrained(mid);
-        
-        if (count >= K) {
-            best_C = mid;
-            low = mid + 1; // Increase penalty to reduce count
-        } else {
-            high = mid - 1; // Decrease penalty to increase count
-        }
-    }
-    
-    auto [cost, count] = solve_unconstrained(best_C);
-    // Recover the exact cost at K using the optimal penalty
-    return cost - best_C * K;
+    return dp[n];
 }
 ```
 
----
+For large $p$, combine this with the [aliens trick](/math/optimization/aliens-trick): the gain of each further worker gets smaller.
 
-## Problems Checklist
+## Problem 3: rectangles
+
+$n$ rectangles have one corner at the origin, $(x_i, y_i)$ is the opposite one, and none contains another. Rectangle $i$ costs $a_i$. Choose some so that (covered area − costs) is largest. ([CF 1083E](https://codeforces.com/problemset/problem/1083/E))
+
+**Think.** Sort by increasing $x$. Then $y$ decreases. If $j$ is the rectangle chosen before $i$, then $i$ adds the area $(x_i - x_j) \cdot y_i$:
+
+$$dp[i] = x_i y_i - a_i + \max_{j \lt i} (dp[j] - x_j y_i)$$
+
+**Translate.** It is a **maximum**. Slope $-x_j$ decreases, and the query $y_i$ **decreases** as well. For a maximum with decreasing slopes, the best lines for *large* $x$ are the first ones. So as queries decrease, the pointer moves towards newer lines, and the deque works again.
+
+**A safe way to handle signs.** If you are unsure, do not think about directions at all: negate to get a minimum, and use a structure that accepts **any** order: a Li Chao tree or a line container. It costs a factor of $\log n$, which rarely matters.
+
+```cpp filename="rectangles.hpp"
+// Minimum of lines at points from a fixed sorted list. Lines and queries in any order. O(log n) each.
+struct LiChao {
+    vector<ll> xs;
+    vector<pair<ll, ll>> t;
+    LiChao(vector<ll> x) : xs(move(x)) {
+        sort(xs.begin(), xs.end());
+        xs.erase(unique(xs.begin(), xs.end()), xs.end());
+        t.assign(4 * xs.size(), {0, LLONG_MAX / 4});
+    }
+    static ll at(pair<ll, ll> l, ll x) { return l.first * x + l.second; }
+    void add(ll k, ll m) {
+        pair<ll, ll> c{k, m};
+        for (int v = 1, lo = 0, hi = xs.size();;) {
+            int mid = (lo + hi) / 2;
+            if (at(c, xs[mid]) < at(t[v], xs[mid])) swap(c, t[v]);
+            if (hi - lo == 1) return;
+            if (at(c, xs[lo]) < at(t[v], xs[lo])) { v = 2 * v; hi = mid; }
+            else { v = 2 * v + 1; lo = mid; }
+        }
+    }
+    ll query(ll x) const {
+        ll best = LLONG_MAX;
+        int i = lower_bound(xs.begin(), xs.end(), x) - xs.begin();
+        for (int v = 1, lo = 0, hi = xs.size();;) {
+            best = min(best, at(t[v], x));
+            if (hi - lo == 1) return best;
+            int mid = (lo + hi) / 2;
+            if (i < mid) { v = 2 * v; hi = mid; } else { v = 2 * v + 1; lo = mid; }
+        }
+    }
+};
+
+// Best (covered area - cost). r = {x, y, cost}; no rectangle contains another. O(n log n).
+ll best_rectangles(vector<array<ll, 3>> r) {
+    sort(r.begin(), r.end());
+    vector<ll> ys;
+    for (auto& q : r) ys.push_back(q[1]);
+    LiChao hull(ys);
+    hull.add(0, 0);                               // nothing chosen yet
+    ll best = 0;
+    for (auto [x, y, a] : r) {
+        ll dp = x * y - a - hull.query(y);        // max(dp[j] - x_j y) = -min(x_j y - dp[j])
+        best = max(best, dp);
+        hull.add(x, -dp);
+    }
+    return best;
+}
+```
+
+## On a tree
+
+$dp[v]$ depends on *ancestors* of $v$: in the DFS, lines must be removed when you go back up. With a deque, an insertion overwrites a single place. Find this place by **binary search** rather than by popping, save the old line and the old size, and restore both when leaving. Or use a Li Chao tree with undo.
+
+## Checklist
+
+- Are the products up to $10^{18}$ or beyond? Use `__int128` for comparisons.
+- Are slopes equal? Keep the better one.
+- Compare with the $O(n^2)$ version on random inputs. Sign errors show up at once.
+
+## Practice
 
 <ProblemTable problems={[
-  {
-    name: "The Fair Nut and Rectangles",
-    platform: "Codeforces",
-    link: "https://codeforces.com/contest/1083/problem/E",
-    difficulty: "2400",
-    concepts: ["Monotone CHT", "Geometry"],
-    why: "Perfect introductory sandbox for CHT with sorted coordinates.",
-    tier: "standard"
-  },
-  {
-    name: "Kalila and Dimna",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/319/C",
-    difficulty: "2100",
-    concepts: ["CHT", "Dynamic Hull"],
-    why: "Classic DP with non-monotone slopes, requires CHT or Li Chao Tree to solve in O(N log N).",
-    tier: "standard"
-  },
-  {
-    name: "Cats Transport",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/311/B",
-    difficulty: "2400",
-    concepts: ["CHT", "Monotonic Deque"],
-    why: "Requires expanding the cost term and using standard deque-based CHT on prefixes.",
-    tier: "advanced"
-  },
-  {
-    name: "Aliens (IOI 2016)",
-    platform: "IOI",
-    link: "https://ioinformatics.org/files/ioi2016problem2.pdf",
-    difficulty: "Legendary",
-    concepts: ["Aliens Trick", "Li Chao Tree", "Optimal Partitioning"],
-    why: "The historical problem that popularized the Aliens Trick. Combines CHT/Li Chao with Lagrange Multiplier binary search.",
-    tier: "legendary"
-  },
-  {
-    name: "April Fools' Problem (Medium)",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/802/M2",
-    difficulty: "2400",
-    concepts: ["Aliens Trick", "Flows / Convexity"],
-    why: "A brilliant problem where we choose exactly K server-client pairings using unconstrained greedy matching + penalty binary search.",
-    tier: "advanced"
-  },
-  {
-    name: "Duff in the Army",
-    platform: "Codeforces",
-    link: "https://codeforces.com/problemset/problem/587/C",
-    difficulty: "2200",
-    concepts: ["Li Chao Tree", "Centroid Decomposition"],
-    why: "A killer geometric tree problem requiring query of line segments along centroid paths.",
-    tier: "killer"
-  }
+  { name: "Kalila and Dimna in the Logging Industry", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/319/C", difficulty: "2100", concepts: ["dp", "geometry"], why: "Problem 1.", tier: "warmup" },
+  { name: "Cats Transport", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/311/B", difficulty: "2400", concepts: ["data structures", "dp"], why: "Problem 2.", tier: "standard" },
+  { name: "The Fair Nut and Rectangles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1083/E", difficulty: "2400", concepts: ["data structures", "dp"], why: "Problem 3.", tier: "standard" },
+  { name: "Fedor Runs for President", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1179/D", difficulty: "2700", concepts: ["data structures", "dp"], why: "Squares over a tree, sorted children.", tier: "standard" },
+  { name: "Uncle Bogdan and Projections", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1388/E", difficulty: "2700", concepts: ["data structures", "geometry"], why: "Lines at projections.", tier: "standard" },
+  { name: "Long Way Home", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1715/E", difficulty: "2400", concepts: ["data structures", "divide and conquer"], why: "Squares, few rounds.", tier: "standard" },
+  { name: "Escape Through Leaf", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/932/F", difficulty: "2700", concepts: ["data structures", "dp"], why: "Lines of subtrees, merged.", tier: "advanced" },
+  { name: "Lena and Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/678/F", difficulty: "2500", concepts: ["data structures", "divide and conquer"], why: "Lines that come and go: a segment tree over time.", tier: "advanced" },
+  { name: "Yet Another Partiton Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1175/G", difficulty: "3000", concepts: ["data structures", "divide and conquer"], why: "Divide and conquer with hulls.", tier: "advanced" },
+  { name: "Bear and Bowling", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/573/E", difficulty: "3200", concepts: ["data structures", "greedy"], why: "Another look at products.", tier: "advanced" }
 ]} />
+## Where to go next
 
----
+[Dynamic DP](/dp/dynamic-dp).
 
-## References
-
-1. **USACO Guide** — [Convex Hull Trick](https://usaco.guide/plat/convex-hull-trick)
-2. **IOI 2016 Solutions** — [Aliens Trick Explanation](https://ioinformatics.org/files/ioi2016solutions.pdf)
-3. **Codeforces Blog** — [WQS Binary Search / Aliens Trick](https://codeforces.com/blog/entry/73602)
+**Further reading:** [USACO Guide: Convex Hull Trick](https://usaco.guide/plat/convex-hull-trick) · [OI Wiki: Slope optimization](https://oi-wiki.org/dp/opt/slope/)

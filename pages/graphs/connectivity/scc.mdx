@@ -1,0 +1,121 @@
+---
+title: "Strongly Connected Components"
+description: "In a directed graph, group the nodes that can reach each other. What remains has no cycles"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Strongly Connected Components
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "DFS", href: "/graphs/connectivity/dfs" }, { title: "Topological Order", href: "/graphs/connectivity/topological-sort" }]} />
+
+**The problem.** Flights go one way. Which cities can reach *each other*, there and back?
+
+Two nodes $u$ and $v$ are **strongly connected** if there is a path from $u$ to $v$ *and* one from $v$ to $u$. The nodes fall into groups with this property: the **strong components**.
+
+## Why it helps
+
+Shrink each component to one node. The result has **no cycles**: if two components could reach each other, they would be one. So any directed graph is a [DAG](/graphs/connectivity/topological-sort) of strong components. Solve the problem inside a component (where everything is reachable), then run a DP on the DAG.
+
+## Kosaraju: two searches
+
+1. Run a DFS on the graph. Write each node down when you **leave** it.
+2. Reverse all edges. Go through the list **from back to front**. Start a DFS at every node without a component. What it finds is one component.
+
+**Why?** The node that is left last belongs to a *source* component: one into which no edge leads from outside. In the reversed graph, no edge leads *out* of it. So the second search finds exactly this component. Then the argument repeats for the rest.
+
+## Tarjan: one search
+
+As with [bridges](/graphs/connectivity/bridges), compute $low(v)$, the smallest entry time reachable from the subtree. Keep a stack of nodes whose component is not finished. If $low(v) = in(v)$ when we leave $v$, then $v$ is the first node of its component, and everything above it on the stack belongs to it.
+
+```cpp filename="scc.hpp"
+// Tarjan. comp[v] in topological order: edges lead from smaller to larger or equal numbers. O(n + m).
+struct SCC {
+    int k = 0;                                    // number of components
+    vector<int> comp;
+    vector<vector<int>> dag;                      // edges between components, without duplicates
+    SCC(const vector<vector<int>>& g) : comp(g.size(), -1) {
+        int n = g.size(), timer = 0;
+        vector<int> in(n), low(n), stack;
+        auto dfs = [&](auto&& self, int v) -> void {
+            in[v] = low[v] = ++timer;
+            stack.push_back(v);
+            for (int u : g[v]) {
+                if (!in[u]) { self(self, u); low[v] = min(low[v], low[u]); }
+                else if (comp[u] < 0) low[v] = min(low[v], in[u]);    // u is still on the stack
+            }
+            if (low[v] != in[v]) return;
+            while (true) {
+                int u = stack.back();
+                stack.pop_back();
+                comp[u] = k;
+                if (u == v) break;
+            }
+            k++;
+        };
+        for (int v = 0; v < n; v++) if (!in[v]) dfs(dfs, v);
+        for (int& c : comp) c = k - 1 - c;        // Tarjan finishes the last component first
+        dag.resize(k);
+        for (int v = 0; v < n; v++) for (int u : g[v]) if (comp[v] != comp[u]) dag[comp[v]].push_back(comp[u]);
+        for (auto& a : dag) { sort(a.begin(), a.end()); a.erase(unique(a.begin(), a.end()), a.end()); }
+    }
+};
+```
+
+The test `comp[u] < 0` matters: a node of a *finished* component must not influence `low`.
+
+## Typical questions
+
+**Collect as many coins as possible** on one walk, where nodes may be visited again. In a component you can take everything. So add up the coins per component, and find the best path in the DAG.
+
+```cpp filename="coin_walk.hpp"
+// Largest total of coins on a walk, each node's coins counted once. O(n + m).
+ll best_walk(const vector<vector<int>>& g, const vector<ll>& coins) {
+    SCC s(g);
+    vector<ll> sum(s.k), dp(s.k);
+    for (size_t v = 0; v < g.size(); v++) sum[s.comp[v]] += coins[v];
+    ll best = 0;
+    for (int c = 0; c < s.k; c++) {               // numbers are already a topological order
+        dp[c] += sum[c];
+        best = max(best, dp[c]);
+        for (int d : s.dag[c]) dp[d] = max(dp[d], dp[c]);
+    }
+    return best;
+}
+```
+
+**From how many nodes must I start to reach everything?** The number of components without incoming edges.
+
+**How many edges must be added to make the graph strongly connected?** With $a$ components without incoming edges and $b$ without outgoing ones: $\max(a, b)$, or 0 if there is just one component.
+
+**How many nodes can each node reach?** No fast exact method is known. Use [bitsets](/ds/bitwise/bitset-optimizations): $O(nm/64)$.
+
+## Common mistakes
+
+1. **A node alone is a component too,** even without a loop.
+2. **Deep recursion** for $n = 10^6$.
+3. **Forgetting which order the numbers are in.** Here: topological. In many other versions: reversed.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Flight Routes Check", platform: "CSES", link: "https://cses.fi/problemset/task/1682", difficulty: "—", concepts: [], why: "Is there just one component?", tier: "warmup" },
+  { name: "Planets and Kingdoms", platform: "CSES", link: "https://cses.fi/problemset/task/1683", difficulty: "—", concepts: [], why: "Output the components.", tier: "warmup" },
+  { name: "Coin Collector", platform: "CSES", link: "https://cses.fi/problemset/task/1686", difficulty: "—", concepts: [], why: "DP on the DAG.", tier: "standard" },
+  { name: "Checkposts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/427/C", difficulty: "1700", concepts: ["dfs and similar", "graphs"], why: "The cheapest node per component, and the number of ways.", tier: "standard" },
+  { name: "Reachability from the Capital", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/999/E", difficulty: "2000", concepts: ["dfs and similar", "graphs"], why: "Count the sources.", tier: "standard" },
+  { name: "Catowice City", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1239/D", difficulty: "2400", concepts: ["2-sat", "dfs and similar"], why: "Choose a component without outgoing edges.", tier: "standard" },
+  { name: "Scheme", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/22/E", difficulty: "2300", concepts: ["dfs and similar", "graphs"], why: "Make it strongly connected.", tier: "standard" },
+  { name: "Ralph and Mushrooms", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/894/E", difficulty: "2100", concepts: ["dp", "graphs"], why: "Collect shrinking amounts.", tier: "advanced" },
+  { name: "Edge Reverse", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1777/E", difficulty: "2200", concepts: ["binary search", "dfs and similar"], why: "Binary search plus components.", tier: "advanced" }
+]} />
+## Where to go next
+
+[2-SAT](/graphs/connectivity/two-sat): the most surprising application.
+
+**Further reading:** [cp-algorithms: Strongly Connected Components](https://cp-algorithms.com/graph/strongly-connected-components.html) · [USACO Guide: SCC](https://usaco.guide/adv/SCC)

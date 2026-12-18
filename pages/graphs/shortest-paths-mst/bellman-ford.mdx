@@ -1,0 +1,123 @@
+---
+title: "Bellman–Ford & Negative Edges"
+description: "Shortest paths when some edges have negative length, negative cycles, and systems of differences"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Bellman–Ford & Negative Edges
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "Dijkstra", href: "/graphs/shortest-paths-mst/dijkstra" }]} />
+
+Edges can be negative: a trade brings profit, a road gives back energy. [Dijkstra](/graphs/shortest-paths-mst/dijkstra) fails, as a later detour may still improve a "finished" node.
+
+## The idea
+
+Go through **all** edges and improve where possible. Then do it again, and again.
+
+After round $i$, all shortest paths with at most $i$ edges are right. A shortest path without repeated nodes has at most $n - 1$ edges. So $n - 1$ rounds are enough: $O(nm)$.
+
+If a round changes nothing, stop early.
+
+## Negative cycles
+
+If there is a cycle whose total is negative, you can go around it forever, and "shortest" makes no sense. How do we notice? If round $n$ **still** improves something, there is a negative cycle.
+
+To find it: remember for each node from where it was last improved. Start at the node improved in round $n$, and go back $n$ steps. Now you are surely *on* the cycle. Follow it around once.
+
+```cpp filename="bellman_ford.hpp"
+struct WEdge { int u, v; ll w; };
+// Distances from s: INF = unreachable, -INF = can be made as small as you like. O(nm).
+vector<ll> bellman_ford(int n, const vector<WEdge>& edges, int s) {
+    const ll INF = LLONG_MAX;
+    vector<ll> d(n, INF);
+    d[s] = 0;
+    for (int i = 0; i < n - 1; i++) {
+        bool changed = false;
+        for (auto [u, v, w] : edges)
+            if (d[u] != INF && d[u] + w < d[v]) { d[v] = d[u] + w; changed = true; }
+        if (!changed) return d;
+    }
+    for (int i = 0; i < n; i++)                   // everything behind a negative cycle becomes -INF
+        for (auto [u, v, w] : edges)
+            if (d[u] != INF && d[v] != -INF && (d[u] == -INF || d[u] + w < d[v])) d[v] = -INF;
+    return d;
+}
+
+// The nodes of some negative cycle in order, or empty. O(nm).
+vector<int> negative_cycle(int n, const vector<WEdge>& edges) {
+    vector<ll> d(n);                              // all start at 0, so that every cycle can be found
+    vector<int> from(n, -1);
+    int x = -1;
+    for (int i = 0; i < n; i++) {
+        x = -1;
+        for (auto [u, v, w] : edges) if (d[u] + w < d[v]) { d[v] = d[u] + w; from[v] = u; x = v; }
+        if (x < 0) return {};
+    }
+    for (int i = 0; i < n; i++) x = from[x];      // go back until we are on the cycle
+    vector<int> cycle;
+    for (int v = x;; v = from[v]) { cycle.push_back(v); if (v == x && cycle.size() > 1) break; }
+    cycle.pop_back();
+    reverse(cycle.begin(), cycle.end());
+    return cycle;
+}
+```
+
+**SPFA** is a variant that keeps a queue of nodes that were just improved. It is often faster in practice, but its worst case is still $O(nm)$, and many problems contain tests against it.
+
+## Systems of differences
+
+**The problem.** Find numbers $x_1, \dots, x_n$ that satisfy conditions such as
+
+$$x_j - x_i \le c$$
+
+Compare this with shortest distances: for an edge $i \to j$ of length $c$, we always have $d(j) \le d(i) + c$. That is the same condition! So:
+
+1. Draw an edge $i \to j$ of length $c$ for each condition.
+2. Start with all distances at 0 (as if an extra node had edges of length 0 to all).
+3. The distances are a solution. If there is a negative cycle, there is **no** solution.
+
+| Condition | Edge |
+|--|--|
+| $x_j - x_i \le c$ | $i \to j$, length $c$ |
+| $x_j - x_i \ge c$ | $j \to i$, length $-c$ |
+| $x_j = x_i + c$ | both |
+| $x_j \lt x_i$ (integers) | $i \to j$, length $-1$ |
+
+The shortest distance from $i$ to $j$ is also the **largest possible** value of $x_j - x_i$.
+
+## Best ratio on a cycle
+
+"Find a cycle with the smallest *average* edge length." Use binary search on the answer $\mu$: subtract $\mu$ from every edge. A cycle with average below $\mu$ now is negative. Alternatively, Karp's algorithm does this in $O(nm)$. If $d_k(v)$ is the shortest walk with exactly $k$ edges from a start that reaches all, the answer is $\min_v \max_{k \lt n} \frac{d_n(v) - d_k(v)}{n - k}$.
+
+## Many sources with negative edges
+
+Johnson's trick: compute potentials $h(v)$ with one Bellman–Ford. Replace each length by $w + h(u) - h(v)$. This is never negative, and it changes every path from $a$ to $b$ by the same amount $h(a) - h(b)$. So now run Dijkstra from every node. The same trick makes [minimum cost flow](/graphs/flows-matchings/min-cost-flow) fast.
+
+## Common mistakes
+
+1. **Improving from unreachable nodes:** infinity minus something is smaller than infinity.
+2. **Stopping after $n - 1$ rounds** and not looking for negative cycles.
+3. **A negative cycle that cannot influence the target.** "Is there a negative cycle?" and "is $d(t)$ unlimited?" are different questions.
+4. **Undirected negative edges.** Going back and forth is already a negative cycle.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "High Score", platform: "CSES", link: "https://cses.fi/problemset/task/1673", difficulty: "—", concepts: [], why: "Longest path: negate. Does the cycle matter?", tier: "warmup" },
+  { name: "Cycle Finding", platform: "CSES", link: "https://cses.fi/problemset/task/1197", difficulty: "—", concepts: [], why: "Output a negative cycle.", tier: "warmup" },
+  { name: "Capitalism", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1450/E", difficulty: "2700", concepts: ["constructive algorithms", "dfs and similar"], why: "Differences of exactly or at most 1.", tier: "standard" },
+  { name: "Smile House", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/147/B", difficulty: "2500", concepts: ["binary search", "graphs"], why: "Positive cycles with few edges.", tier: "standard" },
+  { name: "Shortest Routes II", platform: "CSES", link: "https://cses.fi/problemset/task/1672", difficulty: "—", concepts: [], why: "Compare with all pairs.", tier: "standard" },
+  { name: "Flights", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/241/E", difficulty: "2600", concepts: ["graphs", "shortest paths"], why: "A system of differences with flights.", tier: "standard" }
+]} />
+## Where to go next
+
+[Floyd–Warshall](/graphs/shortest-paths-mst/floyd-warshall).
+
+**Further reading:** [cp-algorithms: Bellman-Ford](https://cp-algorithms.com/graph/bellman_ford.html) · [cp-algorithms: Finding a negative cycle](https://cp-algorithms.com/graph/finding-negative-cycle-in-graph.html)

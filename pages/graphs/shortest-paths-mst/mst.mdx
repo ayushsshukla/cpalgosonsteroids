@@ -1,0 +1,138 @@
+---
+title: "Minimum Spanning Trees"
+description: "Connect everything as cheaply as possible. Kruskal, Prim, Borůvka, and what the tree tells about the graph"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Minimum Spanning Trees
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "Union-Find", href: "/ds/dsu/classic" }]} />
+
+**The problem.** Build roads between $n$ cities. For some pairs you know the price. Every city must be reachable from every other, at the lowest total price.
+
+The solution has no cycle, as you could drop one of its edges. So it is a tree with $n - 1$ edges: a **minimum spanning tree** (MST).
+
+## Kruskal: cheapest edge first
+
+Sort the edges by price. Take each one, unless its ends are connected already.
+
+Use [union-find](/ds/dsu/classic) to test whether they are.
+
+```cpp filename="kruskal.hpp"
+struct Edge { int u, v; ll w; };
+// {total weight, indices of the chosen edges}; fewer than n-1 edges if the graph is not connected. O(m log m).
+pair<ll, vector<int>> kruskal(int n, const vector<Edge>& edges) {
+    vector<int> order(edges.size()), p(n), used;
+    iota(order.begin(), order.end(), 0);
+    iota(p.begin(), p.end(), 0);
+    sort(order.begin(), order.end(), [&](int a, int b) { return edges[a].w < edges[b].w; });
+    auto find = [&](int v) { while (p[v] != v) v = p[v] = p[p[v]]; return v; };
+    ll total = 0;
+    for (int i : order) {
+        int a = find(edges[i].u), b = find(edges[i].v);
+        if (a == b) continue;
+        p[a] = b;
+        total += edges[i].w;
+        used.push_back(i);
+    }
+    return {total, used};
+}
+```
+
+**Why is greedy right?** The **cut property**: split the nodes into two groups in any way. Then the cheapest edge between the groups belongs to some MST. (Suppose an MST does not use it. Add it. This closes a cycle, which crosses between the groups a second time. Replace that other edge, and the total does not get larger.) When Kruskal takes an edge, it is the cheapest one that leaves the component of $u$.
+
+## Prim: grow one tree
+
+Start at any node. Always add the cheapest edge that leads out of the tree. With a heap this looks almost like [Dijkstra](/graphs/shortest-paths-mst/dijkstra), only the key is the *edge*, not the entire path.
+
+For **complete** graphs, such as points in the plane with all distances, Prim without a heap takes $O(n^2)$ and needs no list of edges:
+
+```cpp filename="prim.hpp"
+// Complete graph given by a function. O(n^2) time, O(n) memory.
+template <class Cost>
+ll prim_dense(int n, Cost cost) {
+    vector<ll> best(n, LLONG_MAX);
+    vector<char> in(n);
+    ll total = 0;
+    best[0] = 0;
+    for (int step = 0; step < n; step++) {
+        int v = -1;
+        for (int u = 0; u < n; u++) if (!in[u] && (v < 0 || best[u] < best[v])) v = u;
+        in[v] = 1;
+        total += best[v];
+        for (int u = 0; u < n; u++) if (!in[u]) best[u] = min(best[u], (ll)cost(v, u));
+    }
+    return total;
+}
+```
+
+## Borůvka: all at once
+
+In each round, **every** component chooses its cheapest outgoing edge, and all these edges are added. The number of components at least halves. So there are at most $\log_2 n$ rounds.
+
+This is useful if the graph is *implicit*, with far too many edges to list, but the cheapest edge out of a component can be found by a data structure. Example: the weight of $u$–$v$ is $a_u \oplus a_v$, and a [binary trie](/ds/trie/binary-trie) finds the partner. (With equal weights, break ties by edge number, or cycles can appear.)
+
+## What the MST knows
+
+**The smallest possible largest edge.** On all paths from $a$ to $b$, look at the largest edge, and choose the path where it is smallest. The path in the MST is such a path. So questions about "the best bottleneck" become questions about the [maximum on a tree path](/graphs/trees/lca).
+
+**Must this edge be in the tree?** Let $M$ be the largest edge on the tree path between the ends of edge $e$ with weight $w$:
+
+| | Edge $e$ |
+|--|--|
+| $w \gt M$ | is in no MST |
+| $w = M$, not in this tree | is in some MST, but not in every one |
+| in the tree | in some; in every one, if no other edge of equal weight can replace it |
+
+**The cheapest tree that contains $e$** costs MST $+\, w - M$. The smallest such value above the MST is the **second-best** spanning tree.
+
+**The same weights.** All MSTs of a graph have the same number of edges of each weight.
+
+## Fewer candidate edges
+
+If there are $n^2$ possible edges, show that only a few can matter:
+
+| Weight of $u$–$v$ | Candidates |
+|--|--|
+| $\lvert a_u - a_v \rvert$ | neighbours in sorted order |
+| $\min(\lvert dx \rvert, \lvert dy \rvert)$ | neighbours by $x$, neighbours by $y$ |
+| $\lvert dx \rvert + \lvert dy \rvert$ | the nearest point in each of 8 directions: $4n$ edges |
+| Euclidean distance | edges of the [Delaunay triangulation](/math/geometry/delaunay-voronoi) |
+| $\gcd(a_u, a_v)$, largest first | for each $g$, join all multiples of $g$ |
+
+## An extra node
+
+"Build a well in a city for price $c_i$, or connect it by a pipe." Add a node "ground water", with edges of price $c_i$ to every city. Now it is an ordinary MST.
+
+## Common mistakes
+
+1. **Assuming that the graph is connected.** Count the edges.
+2. **Using the MST for shortest paths.** It is wrong.
+3. **Largest spanning tree:** just sort the other way round.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Road Reparation", platform: "CSES", link: "https://cses.fi/problemset/task/1675", difficulty: "—", concepts: [], why: "Kruskal, and check that it is connected.", tier: "warmup" },
+  { name: "Make It Connected", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1095/F", difficulty: "1900", concepts: ["dsu", "graphs"], why: "Only few edges matter.", tier: "standard" },
+  { name: "Shichikuji and Power Grid", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1245/D", difficulty: "1900", concepts: ["dsu", "graphs"], why: "An extra node.", tier: "standard" },
+  { name: "Minimum spanning tree for each edge", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/609/E", difficulty: "2100", concepts: ["data structures", "dfs and similar"], why: "The cheapest tree containing each edge.", tier: "standard" },
+  { name: "Edges in MST", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/160/D", difficulty: "2300", concepts: ["dfs and similar", "dsu"], why: "Edges in every, some, or no MST.", tier: "standard" },
+  { name: "GCD and MST", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1513/D", difficulty: "2000", concepts: ["constructive algorithms", "dsu"], why: "Largest gcds first.", tier: "standard" },
+  { name: "Spanning Tree Queries", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1633/E", difficulty: "2400", concepts: ["binary search", "data structures"], why: "The tree changes only O(m) times.", tier: "standard" },
+  { name: "New Roads Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2101", difficulty: "—", concepts: [], why: "When do two cities become connected?", tier: "standard" },
+  { name: "Xor-MST", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/888/G", difficulty: "2300", concepts: ["bitmasks", "constructive algorithms"], why: "Xor weights: Bor\u016fvka or a trie.", tier: "advanced" },
+  { name: "Road Reform", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1468/J", difficulty: "1800", concepts: ["dsu", "graphs"], why: "Make the largest edge exactly k.", tier: "advanced" },
+  { name: "MST Company", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/125/E", difficulty: "2400", concepts: ["binary search", "graphs"], why: "Exactly k edges at one node.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Directed Spanning Trees](/graphs/shortest-paths-mst/directed-mst).
+
+**Further reading:** [cp-algorithms: Kruskal with DSU](https://cp-algorithms.com/graph/mst_kruskal_with_dsu.html) · [USACO Guide: Minimum Spanning Trees](https://usaco.guide/gold/mst)

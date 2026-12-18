@@ -1,0 +1,124 @@
+---
+title: "Digit DP"
+description: "Count numbers with a property in a huge range, by writing them digit by digit and staying below the limit"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# Digit DP
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-medium">Medium</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** How many numbers from 0 to $N$ have no two equal neighbouring digits? $N$ can be $10^{18}$.
+
+Going through all numbers is impossible. But a number has at most 19 digits. So let us *write* it from left to right and count how many ways there are.
+
+## The limit
+
+We must not exceed $N$. Let $N = 5274$, and look at the digits written so far:
+
+- **52**: the same as the beginning of $N$. The next digit can be at most 7. We are **tight**.
+- **51** or **4**: already smaller. Whatever follows, the number stays below $N$. The next digit is **free**, 0 to 9.
+
+So all we need to know about the past is a yes/no value: are we still tight?
+
+$$\text{new tight} = \text{tight and } (d = N_i)$$
+
+## Leading zeros
+
+We write all numbers with the same length, so 42 becomes 0042. The two leading zeros are not really digits: "0 0" must not count as equal neighbours. So we need a second yes/no value: has the number **started**?
+
+## The state
+
+position · tight? · started? · *information about the property* (here: the last digit)
+
+```cpp filename="digit_dp.hpp"
+// How many numbers in [0, N] have no two equal neighbouring digits? O(19 * 11 * 10).
+ll no_equal_neighbours(ll N) {
+    if (N < 0) return 0;
+    string s = to_string(N);
+    // memo[position][last digit, 10 = not started]: only for the free case, as tight states occur just once
+    vector<array<ll, 11>> memo(s.size());
+    for (auto& row : memo) row.fill(-1);
+    auto go = [&](auto&& self, size_t i, int last, bool tight) -> ll {
+        if (i == s.size()) return 1;              // the number is complete (not started = the number 0)
+        if (!tight && memo[i][last] >= 0) return memo[i][last];
+        ll count = 0;
+        for (int d = 0; d <= (tight ? s[i] - '0' : 9); d++) {
+            if (d == last) continue;
+            int next = last == 10 && d == 0 ? 10 : d;                 // still leading zeros
+            count += self(self, i + 1, next, tight && d == s[i] - '0');
+        }
+        if (!tight) memo[i][last] = count;
+        return count;
+    };
+    return go(go, 0, 10, true);
+}
+```
+
+For a range: $[a, b] = f(b) - f(a - 1)$.
+
+## The general pattern
+
+Only the information about the property changes:
+
+| Property | Extra state |
+|--|--|
+| digit sum equals $S$ | sum so far |
+| divisible by $m$ | remainder: $r \to (10r + d) \bmod m$ |
+| contains "13" | last digit, and "found already?" |
+| each digit at most once | a mask of 10 bits |
+| digit $c$ occurs $k$ times | count so far |
+| digits increase | last digit |
+| contains one of several words | state of an [automaton](/ds/trie/aho-corasick) |
+
+**Sums in place of counts.** "The sum of all such numbers": return pairs (count, sum). If digit $d$ is put in front of a rest with $m$ digits, then: new sum = rest sum + $d \cdot 10^m \cdot$ count. For the sum of *squares*, carry three values.
+
+**Not divisible by its own digits?** "Divisible by each of its digits": the remainder modulo 2520, the lcm of 1 to 9, contains everything. And the lcm of the digits so far takes only 48 values.
+
+## Two numbers at once
+
+"Pairs $(x, y)$ with $x \le A$, $y \le B$ and $x \oplus y \le C$." Use binary digits, and one tight flag for each limit. With three limits there are 8 combinations of flags, times 60 positions.
+
+"$x + y = N$ with a condition on digits": go from the **lowest** digit, and store the carry.
+
+## The k-th number with a property
+
+Count with the same DP. Then build the number from the left: for each digit, ask how many numbers start this way. If it is fewer than $k$, subtract them and try the next digit.
+
+## Often there is a formula
+
+In binary, "how many numbers up to $N$ have exactly $k$ ones": walk along the tight path. At every 1 of $N$, choose 0 instead, and the rest is free: a binomial coefficient. So a digit DP is just: *for every place where we leave the limit, count the free part*.
+
+## Common mistakes
+
+1. **Forgetting leading zeros.** They matter if 0 has an influence: for products, for "equal neighbours", and for counting zeros.
+2. **Storing tight states in the same table** as free ones.
+3. **Keeping the memo for different $N$** although it depends on $N$. If the index counts the *remaining* digits, then free states do not depend on $N$ and can be reused in all test cases.
+4. **$a - 1$ for $a = 0$.**
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Counting Numbers", platform: "CSES", link: "https://cses.fi/problemset/task/2220", difficulty: "—", concepts: [], why: "The example above.", tier: "warmup" },
+  { name: "Digit Queries", platform: "CSES", link: "https://cses.fi/problemset/task/2431", difficulty: "—", concepts: [], why: "A formula suffices.", tier: "standard" },
+  { name: "Classy Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1036/C", difficulty: "1900", concepts: ["combinatorics", "dp"], why: "At most three digits that are not zero.", tier: "standard" },
+  { name: "Beautiful numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/55/D", difficulty: "2500", concepts: ["dp", "number theory"], why: "Divisible by all its digits.", tier: "standard" },
+  { name: "Magic Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/628/D", difficulty: "2200", concepts: ["dp"], why: "Remainder and positions. Long numbers.", tier: "standard" },
+  { name: "Segment Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1073/E", difficulty: "2300", concepts: ["bitmasks", "combinatorics"], why: "Sums with a mask.", tier: "standard" },
+  { name: "Travelling Salesman and Special Numbers", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/914/C", difficulty: "1800", concepts: ["brute force", "combinatorics"], why: "Few steps to 1: count ones.", tier: "standard" },
+  { name: "Salazar Slytherin's Locket", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/855/E", difficulty: "2200", concepts: ["bitmasks", "dp"], why: "Parity masks in any base.", tier: "standard" },
+  { name: "Daniel and Spring Cleaning", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1245/F", difficulty: "2300", concepts: ["bitmasks", "brute force"], why: "Two numbers.", tier: "standard" },
+  { name: "New Year and Original Order", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/908/G", difficulty: "2800", concepts: ["dp", "math"], why: "Digits sorted: one digit at a time.", tier: "advanced" },
+  { name: "Another Meme Problem", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1194/G", difficulty: "2700", concepts: ["dp"], why: "Two numbers with a fixed ratio.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Broken Profile](/dp/state-space/broken-profile).
+
+**Further reading:** [USACO Guide: Digit DP](https://usaco.guide/gold/digit-dp) · [Codeforces blog: Digit DP](https://codeforces.com/blog/entry/53960)

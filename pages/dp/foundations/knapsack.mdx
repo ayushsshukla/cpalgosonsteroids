@@ -1,0 +1,145 @@
+---
+title: "The Knapsack Family"
+description: "Limited space, things of different size and value. One loop direction decides whether an item can be used twice"
+---
+
+import { Prerequisites } from '../../../components/Prerequisites'
+import { ProblemTable } from '../../../components/ProblemTable'
+
+# The Knapsack Family
+
+<div className="flex gap-2 mb-4">
+  <span className="badge badge-easy">Easy</span>
+</div>
+
+<Prerequisites items={[{ title: "What Is DP?", href: "/dp/foundations" }]} />
+
+**The problem.** Your backpack carries $W$ kilograms. Item $i$ weighs $w_i$ and is worth $v_i$. Which items should you take?
+
+## Each item once
+
+State: $dp[i][c]$ = the largest value using only the first $i$ items, with total weight at most $c$.
+
+The last item is left out, or taken:
+
+$$dp[i][c] = \max\bigl(dp[i-1][c],\;\; dp[i-1][c - w_i] + v_i\bigr)$$
+
+Row $i$ depends only on row $i - 1$. So a **single** array is enough. But watch the direction:
+
+- **$c$ from large to small:** $dp[c - w]$ still holds the value *without* item $i$. Each item is used at most once.
+- **$c$ from small to large:** $dp[c - w]$ may already contain item $i$. Each item can be used **any number of times**.
+
+```cpp filename="knapsack.hpp"
+// Largest value with total weight <= W. O(n W).
+ll knapsack_01(int W, const vector<int>& w, const vector<ll>& v) {                    // each item at most once
+    vector<ll> dp(W + 1);
+    for (size_t i = 0; i < w.size(); i++)
+        for (int c = W; c >= w[i]; c--) dp[c] = max(dp[c], dp[c - w[i]] + v[i]);
+    return dp[W];
+}
+ll knapsack_unbounded(int W, const vector<int>& w, const vector<ll>& v) {             // any number of copies, w >= 1
+    vector<ll> dp(W + 1);
+    for (size_t i = 0; i < w.size(); i++)
+        for (int c = w[i]; c <= W; c++) dp[c] = max(dp[c], dp[c - w[i]] + v[i]);
+    return dp[W];
+}
+// Item i at most k[i] times. Split k into 1, 2, 4, ..., rest. O(W * sum of log k).
+ll knapsack_bounded(int W, const vector<int>& w, const vector<ll>& v, const vector<int>& k) {
+    vector<int> w2;
+    vector<ll> v2;
+    for (size_t i = 0; i < w.size(); i++)
+        for (int left = k[i], p = 1; left > 0; p *= 2) {
+            int take = min(p, left);
+            left -= take;
+            if ((ll)take * w[i] <= W) { w2.push_back(take * w[i]); v2.push_back(take * v[i]); }
+        }
+    return knapsack_01(W, w2, v2);
+}
+```
+
+**Why 1, 2, 4, …, rest?** With packs of 1, 2, 4 and 3 pieces, you can form every number from 0 to 10, and none above. So 10 copies become 4 items.
+
+A [monotone queue](/dp/speedups) even does it in $O(nW)$.
+
+## Exactly W, or at most W?
+
+- **At most:** start with all zeros.
+- **Exactly:** start with $dp[0] = 0$ and all others $-\infty$.
+
+## Counting ways
+
+Count the ways to form the sum $x$ from coins. Now the **order of the loops** matters:
+
+| Outer loop | Counts |
+|--|--|
+| coins outside, sums inside | **sets**: $1 + 3$ and $3 + 1$ are the same |
+| sums outside, coins inside | **sequences**: $1 + 3$ and $3 + 1$ are different |
+
+With coins outside, coins are used in a fixed order, so each set appears only once.
+
+## Can this sum be reached?
+
+Only yes or no: use a [bitset](/ds/bitwise/bitset-optimizations). One item is one line, and 64 sums are handled at a time.
+
+```cpp filename="subset_sum.hpp"
+// Which sums can be formed? O(n S / 64).
+template <size_t S>
+bitset<S> subset_sums(const vector<int>& a) {
+    bitset<S> can;
+    can[0] = 1;
+    for (int x : a) can |= can << x;
+    return can;
+}
+```
+
+**If all numbers add up to $S$,** there are at most $\sqrt{2S}$ *different* ones. Reduce equal ones: if a number $x$ occurs more than twice, replace two of them by one $2x$. Then $O(\sqrt S)$ items remain, and the total is $O(S \sqrt S / 64)$.
+
+## If the capacity is huge
+
+| Situation | Idea |
+|--|--|
+| $W$ up to $10^9$, values small | swap: $dp[v]$ = smallest weight with value $v$ |
+| $n \le 40$ | [meet in the middle](/math/bitmask/meet-in-middle) |
+| few different weights | group by weight, see [min-plus convolution](/math/optimization/min-plus-convolution) |
+| unbounded, small weights, large $W$ | shortest paths modulo the smallest weight |
+| value = weight, one knapsack | bitset |
+
+**The shortest-path trick.** Let $m$ be the smallest coin. For each remainder $r$, compute the smallest sum $d(r)$ with $d(r) \bmod m = r$. Then a sum $x$ is possible exactly if $d(x \bmod m) \le x$. There are only $m$ states, however large $x$ is.
+
+## Removing an item
+
+"For every item: in how many ways can the sum be formed *without* it?" When counting (not maximising), an item can be **removed** by undoing its loop: go in the opposite direction and subtract. Or use divide and conquer over the items: add all of the right half, then solve the left half, and vice versa.
+
+## Groups and order
+
+- **At most one item of each group:** for each $c$ (from large to small), try all items of the group.
+- **Values depend on the order** (food spoils): first find the best order by comparing two neighbours, sort, then do a knapsack.
+
+## Common mistakes
+
+1. **The wrong direction of the inner loop.**
+2. **Memory:** $n \cdot W$ as a 2D table is often too much.
+3. **Confusing sets and sequences** when counting.
+
+## Practice
+
+<ProblemTable problems={[
+  { name: "Book Shop", platform: "CSES", link: "https://cses.fi/problemset/task/1158", difficulty: "—", concepts: [], why: "Each item once.", tier: "warmup" },
+  { name: "Coin Combinations I", platform: "CSES", link: "https://cses.fi/problemset/task/1635", difficulty: "—", concepts: [], why: "Sequences.", tier: "warmup" },
+  { name: "Coin Combinations II", platform: "CSES", link: "https://cses.fi/problemset/task/1636", difficulty: "—", concepts: [], why: "Sets.", tier: "warmup" },
+  { name: "Money Sums", platform: "CSES", link: "https://cses.fi/problemset/task/1745", difficulty: "—", concepts: [], why: "All sums.", tier: "standard" },
+  { name: "Two Sets II", platform: "CSES", link: "https://cses.fi/problemset/task/1093", difficulty: "—", concepts: [], why: "Count equal halves.", tier: "standard" },
+  { name: "School Excursion", platform: "CSES", link: "https://cses.fi/problemset/task/1706", difficulty: "—", concepts: [], why: "Components and a bitset.", tier: "standard" },
+  { name: "The Values You Can Make", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/687/C", difficulty: "1900", concepts: ["dp"], why: "A subset of a subset.", tier: "standard" },
+  { name: "For Gamers. By Gamers.", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1657/D", difficulty: "2000", concepts: ["binary search", "brute force"], why: "Harmonic sums and unbounded.", tier: "standard" },
+  { name: "Bottles", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/730/J", difficulty: "1900", concepts: ["dp"], why: "Two dimensions: bottles.", tier: "standard" },
+  { name: "Porcelain", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/148/E", difficulty: "1900", concepts: ["dp"], why: "Groups.", tier: "standard" },
+  { name: "PolandBall and Gifts", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/755/F", difficulty: "2600", concepts: ["bitmasks", "dp"], why: "Few different sizes and a bitset.", tier: "advanced" },
+  { name: "Sum", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/1442/D", difficulty: "2800", concepts: ["data structures", "divide and conquer"], why: "Only one item is taken partly.", tier: "advanced" },
+  { name: "Lucky Country", platform: "Codeforces", link: "https://codeforces.com/problemset/problem/95/E", difficulty: "2500", concepts: ["dp", "dsu"], why: "Lucky numbers: copies in powers of two.", tier: "advanced" }
+]} />
+## Where to go next
+
+[Longest Increasing Subsequence](/dp/foundations/lis).
+
+**Further reading:** [cp-algorithms: Knapsack](https://cp-algorithms.com/dynamic_programming/knapsack.html) · [USACO Guide: Knapsack DP](https://usaco.guide/gold/knapsack)

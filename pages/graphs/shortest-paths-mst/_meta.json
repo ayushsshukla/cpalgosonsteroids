@@ -1,0 +1,8 @@
+{
+  "index": "Overview",
+  "dijkstra": "Dijkstra",
+  "bellman-ford": "Bellman–Ford & Negative Edges",
+  "floyd-warshall": "Floyd–Warshall",
+  "mst": "Minimum Spanning Trees",
+  "directed-mst": "Directed Spanning Trees"
+}

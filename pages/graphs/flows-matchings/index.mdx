@@ -1,0 +1,30 @@
+---
+title: "Flows & Matchings"
+description: "Transport as much as possible through a network. Assignments, cuts and many optimisation problems are the same thing in disguise"
+---
+
+
+# Flows & Matchings
+
+The algorithms in this section are long, but you write them once and copy them afterwards. The actual skill is **modelling**: recognising that a problem is a flow, and drawing the right network.
+
+| Page | Question | Level |
+|--|--|--|
+| [Maximum Flow](/graphs/flows-matchings/max-flow) | how much water fits through a network of pipes? | medium |
+| [Bipartite Matching](/graphs/flows-matchings/bipartite-matching) | how many people get a job they can do? | medium |
+| [Minimum Cut](/graphs/flows-matchings/min-cut) | which pipes do I have to close? what is the best yes/no choice with penalties? | hard |
+| [Minimum Cost Flow](/graphs/flows-matchings/min-cost-flow) | what is the *cheapest* assignment? | hard |
+| [General Matching](/graphs/flows-matchings/general-matching) | pairs when there are no two sides | expert |
+
+## How to recognise a flow
+
+- Things are **assigned** to others, with limits: each person at most one task, each room at most 30 people.
+- "Find as many **disjoint** paths, pairs or groups as possible."
+- "Choose a subset with the **largest profit**; some choices force others or cost a penalty": minimum cut.
+- The limits are suspicious: $n$ up to a few hundred or a few thousand, and no DP fits.
+
+Try a greedy solution first. If it fails because an early choice may have to be *undone*, then think of flow: undoing is precisely what augmenting paths do.
+
+## Where to go next
+
+[Maximum Flow](/graphs/flows-matchings/max-flow).

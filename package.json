@@ -4,7 +4,7 @@
   "description": "CP Algorithms on Steroids — The Definitive Competitive Programming Handbook",
   "scripts": {
     "dev": "next dev",
-    "build": "NODE_OPTIONS=--max-old-space-size=6144 next build",
+    "build": "NODE_OPTIONS=--max-old-space-size=3584 next build",
     "start": "next start",
     "lint": "next lint"
   },
@@ -17,7 +17,9 @@
     "nextra": "^2.13.4",
     "nextra-theme-docs": "^2.13.4",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "remark-math": "^5.1.1",
+    "shiki": "^0.14.7"
   },
   "devDependencies": {
     "@types/katex": "^0.16.7",

@@ -20,6 +20,14 @@
   font-size: 1.05em;
 }
 
+/* ─── Links in dark mode ─────────────────────────────────────── */
+/* The theme's link colour is too dark to read on a black background. */
+.dark .nx-text-primary-600,
+.dark .nx-text-primary-800,
+.dark .dark\:nx-text-primary-600 {
+  color: #a5b4fc !important;
+}
+
 /* ─── Code blocks ────────────────────────────────────────────── */
 pre {
   font-family: var(--font-mono);

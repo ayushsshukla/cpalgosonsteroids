@@ -1,186 +1,72 @@
 ---
 title: Data Structures
-description: Complete CP Data Structures reference — from arrays to link-cut trees
+description: Store data so that questions about it can be answered quickly. An overview and a reading order
 ---
 
-import { TopicCard, TopicGrid } from '../../components/TopicCard'
+# Data Structures
 
-# CP Data Structures
+You have $10^5$ numbers and $10^5$ questions about them. Looking through all the numbers for each question takes $10^{10}$ steps: too slow. A **data structure** arranges the numbers so that each question takes only a few steps.
 
-Every data structure a competitive programmer needs — from beginner to ICPC World Finals level.
+The art is choosing the *simplest* one that can do what you need.
 
----
+## Which one do I need?
 
-## Curriculum Overview
+| I need to … | Use |
+|--|--|
+| get sums of ranges, and nothing changes | [Prefix Sums](/ds/basic/prefix-difference) |
+| get the minimum of ranges, and nothing changes | [Sparse Table](/ds/sparse/sparse-table) |
+| change values and get sums | [Fenwick Tree](/ds/fenwick/classic-bit) |
+| change values and get minima, or anything else that can be combined | [Segment Tree](/ds/segment-tree/basic) |
+| change whole ranges | [Lazy Propagation](/ds/segment-tree/lazy-propagation) |
+| always take the smallest element | [Heap](/ds/heap) |
+| look things up by name or value | [Sets and Maps](/ds/associative) |
+| join groups and ask "same group?" | [DSU](/ds/dsu/classic) |
+| find the next larger element | [Stack](/ds/basic/stacks) |
+| insert, cut out or reverse parts of a list | [Treap](/ds/balanced-bst/treap) |
+| search in many words | [Trie](/ds/trie) |
+| search in one long text | [String Structures](/ds/strings) |
+| ask about paths in a tree | [Heavy-Light Decomposition](/ds/graph-structures/hld) |
+| ask about older versions | [Persistence](/ds/persistence) |
 
-<TopicGrid>
-  <TopicCard
-    title="Foundations"
-    href="/ds/foundations"
-    description="Complexity theory, amortized analysis, memory models, cache friendliness, generic programming."
-    difficulty="beginner"
-    tags={["complexity", "amortized", "cache", "templates"]}
-  />
-  <TopicCard
-    title="Basic Structures"
-    href="/ds/basic"
-    description="Arrays, prefix sums, difference arrays, stacks, queues, monotonic stacks/queues."
-    difficulty="beginner"
-    tags={["array", "prefix sum", "stack", "monotone"]}
-  />
-  <TopicCard
-    title="Associative Containers"
-    href="/ds/associative"
-    description="Sets, maps, policy-based structures, order statistics, custom hash maps."
-    difficulty="easy"
-    tags={["set", "map", "PBDS", "hash"]}
-  />
-  <TopicCard
-    title="Fenwick Tree"
-    href="/ds/fenwick"
-    description="BIT variants: classic, range update, 2D, persistent. Inversions, offline counting."
-    difficulty="easy"
-    tags={["BIT", "prefix sum", "inversions"]}
-  />
-  <TopicCard
-    title="Segment Tree"
-    href="/ds/segment-tree"
-    description="Core to advanced: lazy propagation, beats, persistent, Li Chao, wavelet, 2D."
-    difficulty="medium"
-    tags={["segtree", "lazy", "beats", "persistent"]}
-  />
-  <TopicCard
-    title="Sparse Structures"
-    href="/ds/sparse"
-    description="Sparse table for O(1) RMQ, disjoint sparse table, sqrt tree, Fischer-Heun."
-    difficulty="easy"
-    tags={["RMQ", "O(1) query", "sparse table"]}
-  />
-  <TopicCard
-    title="Sqrt Decomposition"
-    href="/ds/sqrt"
-    description="Sqrt buckets, Mo's algorithm, Mo with updates, Mo on trees, Hilbert order."
-    difficulty="medium"
-    tags={["sqrt", "Mo's", "offline"]}
-  />
-  <TopicCard
-    title="Balanced BST"
-    href="/ds/balanced-bst"
-    description="Treap, implicit treap, FHQ treap, splay tree, rope, AVL, red-black."
-    difficulty="hard"
-    tags={["treap", "splay", "rope", "implicit"]}
-  />
-  <TopicCard
-    title="Heap Ecosystem"
-    href="/ds/heap"
-    description="Binary heap to Fibonacci heap. Pairing heaps, meldable heaps, persistent heap."
-    difficulty="medium"
-    tags={["heap", "priority queue", "fibonacci", "pairing"]}
-  />
-  <TopicCard
-    title="Disjoint Set (DSU)"
-    href="/ds/dsu"
-    description="Classic DSU, weighted, bipartite, rollback, persistent, DSU on trees."
-    difficulty="easy"
-    tags={["union-find", "path compression", "DSU on trees"]}
-  />
-  <TopicCard
-    title="Trie Universe"
-    href="/ds/trie"
-    description="Basic trie, compressed, binary/XOR trie, persistent trie, Aho-Corasick."
-    difficulty="medium"
-    tags={["trie", "XOR", "Aho-Corasick", "persistent"]}
-  />
-  <TopicCard
-    title="String Structures"
-    href="/ds/strings"
-    description="Suffix array, LCP, suffix automaton, suffix tree, palindromic tree, Z-function."
-    difficulty="hard"
-    tags={["SA", "SAM", "suffix tree", "eertree"]}
-  />
-  <TopicCard
-    title="Graph-Oriented"
-    href="/ds/graph-structures"
-    description="HLD, centroid decomposition, virtual trees, link-cut trees, top trees."
-    difficulty="hard"
-    tags={["HLD", "centroid", "LCT", "top tree"]}
-  />
-  <TopicCard
-    title="Geometry Structures"
-    href="/ds/geometry-structures"
-    description="KD tree, range tree, interval tree, dynamic convex hull, Li Chao tree."
-    difficulty="hard"
-    tags={["KD tree", "range tree", "convex hull"]}
-  />
-  <TopicCard
-    title="Persistence"
-    href="/ds/persistence"
-    description="Persistent segment tree, trie, treap, DSU. Partial vs full persistence."
-    difficulty="hard"
-    tags={["persistent", "version", "retroactive"]}
-  />
-  <TopicCard
-    title="Dynamic Connectivity"
-    href="/ds/dynamic-connectivity"
-    description="Offline dynamic connectivity via rollback DSU, link-cut trees, Holm structure."
-    difficulty="expert"
-    tags={["dynamic connectivity", "offline", "LCT"]}
-  />
-  <TopicCard
-    title="Bitwise Structures"
-    href="/ds/bitwise"
-    description="Binary trie, XOR basis, persistent XOR basis, bitset optimizations, SOS structures."
-    difficulty="medium"
-    tags={["XOR", "basis", "bitset", "SOS"]}
-  />
-  <TopicCard
-    title="Probabilistic"
-    href="/ds/probabilistic"
-    description="Skip lists, randomized BST, hash tables, Bloom filters, Count-Min Sketch."
-    difficulty="medium"
-    tags={["skip list", "hash", "bloom filter"]}
-  />
-  <TopicCard
-    title="Research / Legendary"
-    href="/ds/advanced"
-    description="Van Emde Boas, X/Y-fast tries, fusion trees, succinct structures, kinetic DS."
-    difficulty="legendary"
-    tags={["vEB", "fusion tree", "succinct", "kinetic"]}
-  />
-</TopicGrid>
+## Reading order
 
----
+**Step 1: the basics.** Enough for most problems up to about 1600.
 
-## DS Learning Roadmap
+| Section | You learn |
+|--|--|
+| [Foundations](/ds/foundations) | estimating the running time |
+| [Basic Structures](/ds/basic) | arrays, prefix sums, stacks, queues |
+| [Sets and Maps](/ds/associative) | looking things up |
+| [Heaps](/ds/heap) | always the smallest first |
+| [DSU](/ds/dsu) | joining groups |
 
-```
-Level 1 — Beginner
-  Array, Prefix Sum, Stack, Queue, Set, Map, BIT
+**Step 2: questions about ranges.** The core of this section.
 
-Level 2 — Intermediate
-  Segment Tree + Lazy, DSU, Trie, Sparse Table, Mo's Algorithm
+| Section | You learn |
+|--|--|
+| [Fenwick Tree](/ds/fenwick) | sums with changes, in ten lines |
+| [Segment Tree](/ds/segment-tree) | the all-rounder |
+| [Sparse Table](/ds/sparse) | questions without changes |
+| [Sqrt Decomposition](/ds/sqrt) | blocks, and Mo's algorithm |
 
-Level 3 — Advanced
-  Persistent Segtree, Li Chao Tree, Wavelet Tree,
-  Rollback DSU, Centroid Decomp, HLD, Implicit Treap
+**Step 3: text, trees and bits.**
 
-Level 4 — Elite
-  Link-Cut Tree, Top Tree, Euler Tour Tree,
-  Dynamic Connectivity, Suffix Automaton, Palindromic Tree
+| Section | You learn |
+|--|--|
+| [Tries](/ds/trie) | many words, largest xor |
+| [Strings](/ds/strings) | suffix array, suffix automaton, palindromes |
+| [Trees](/ds/graph-structures) | paths and subtrees |
+| [Bitwise Structures](/ds/bitwise) | xor basis, bitsets |
 
-Level 5 — Research
-  Van Emde Boas, Fusion Trees, Succinct Structures,
-  Kinetic Data Structures, Dynamic Wavelet Trees
-```
+**Step 4: for hard problems.**
 
----
+| Section | You learn |
+|--|--|
+| [Balanced Search Trees](/ds/balanced-bst) | sequences that you can cut and join |
+| [Persistence](/ds/persistence) | keeping all versions |
+| [Geometry Structures](/ds/geometry-structures) | points and rectangles |
+| [Dynamic Connectivity](/ds/dynamic-connectivity) | edges that appear and disappear |
+| [Probabilistic Structures](/ds/probabilistic) | using randomness |
+| [Research Corner](/ds/advanced) | beautiful ideas that contests rarely need |
 
-## References
-
-- cp-algorithms — Data Structures section
-- USACO Guide — Data Structures module
-- OI Wiki — 数据结构
-- KACTL (KTH ACM-ICPC Template Library)
-- Stanford ICPC Notebook
-- Codeforces EDU — DSU, Segment Tree courses
-- AtCoder Library source code
+You don't have to finish one step before you look at the next. But the prerequisites at the top of each page are worth taking seriously.

@@ -16,8 +16,7 @@ const config: DocsThemeConfig = {
   footer: {
     text: (
       <span>
-        CP Algorithms on Steroids — The Definitive Competitive Programming Handbook.
-        Built for ICPC, IOI, and Codeforces competitors.
+        CP Algorithms on Steroids. Plain explanations, tested code and real problems.
       </span>
     )
   },
@@ -55,7 +54,7 @@ const config: DocsThemeConfig = {
     return (
       <>
         <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <meta name="description" content={frontMatter.description || 'The Definitive Competitive Programming Mathematics & Data Structures Handbook'} />
+        <meta name="description" content={frontMatter.description || 'Learn competitive programming step by step: plain explanations, tested C++ code, real problems'} />
         <meta name="theme-color" content="#6366f1" />
         <link rel="icon" href="/favicon.ico" />
       </>

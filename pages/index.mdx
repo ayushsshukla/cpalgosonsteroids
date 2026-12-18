@@ -1,355 +1,78 @@
 ---
 title: CP Algorithms on Steroids
-description: The Definitive Competitive Programming Mathematics & Data Structures Handbook
+description: Learn competitive programming step by step, with plain explanations, tested C++ code and real problems
 ---
-
-import { TopicCard, TopicGrid } from '../components/TopicCard'
 
 # CP Algorithms on Steroids
 
-**The most comprehensive Competitive Programming reference ever built.**
+Learn algorithms for programming contests, from the first loop to ICPC finals topics.
 
-Covers everything from Codeforces Div.4 basics to ICPC World Finals and IOI gold-level topics.
-Built as a learning platform _and_ a contest reference handbook.
+Every topic starts with a concrete problem. Then come the idea, a small example, short C++ code, the usual mistakes, and problems to practise on.
 
----
+## Where should I start?
 
-## What Is This?
+| You … | Start here |
+|--|--|
+| are new to contests | [Beginner roadmap](/roadmaps/beginner) |
+| solve the easy problems, but get stuck after that | [Intermediate roadmap](/roadmaps/intermediate) |
+| are aiming for Master | [Advanced roadmap](/roadmaps/advanced) |
+| are preparing for a team contest | [ICPC roadmap](/roadmaps/icpc) |
+| want to look something up | [Reference](/reference) |
 
-A brutally complete encyclopedia of **Competitive Programming Mathematics** and **Data Structures** — structured for progressive learning, contest preparation, and on-the-fly reference during training.
+If you don't want to follow a roadmap, read these five pages first. Almost everything else builds on them:
 
-Think: cp-algorithms + USACO Guide + KACTL + OI Wiki + ICPC Notebook, but unified, improved, and extended.
+1. [Complexity](/ds/foundations/complexity): will my solution be fast enough?
+2. [Prefix Sums](/ds/basic/prefix-difference): answer many sum questions at once
+3. [Modular Arithmetic](/math/foundations/modular-arithmetic): work with huge numbers
+4. [Breadth-First Search](/graphs/connectivity/bfs): shortest paths in a maze
+5. [What Is Dynamic Programming?](/dp/foundations): solve each small question once
 
-**Covers:**
-- Every mathematical tool used in competitive programming
-- Every data structure from beginner to research level  
-- Proofs, implementations, complexity analyses, and contest patterns
-- Curated problem ladders from warmup to legendary
-- Learning roadmaps for every competition tier
+## The sections
 
----
+| Section | What you find there |
+|--|--|
+| [Data Structures](/ds) | store data so that questions about it are answered quickly |
+| [Dynamic Programming](/dp) | build a big answer from small ones |
+| [Graphs & Trees](/graphs) | paths, connections, trees, flows |
+| [Mathematics](/math) | numbers, counting, probability, geometry, games, polynomials |
+| [Roadmaps](/roadmaps) | what to learn in which order |
+| [Reference](/reference) | templates, cheat sheets and formulas |
 
-## Start Here
+## Often needed
 
-<TopicGrid>
-  <TopicCard
-    title="Mathematics"
-    href="/math"
-    description="Number theory, combinatorics, linear algebra, polynomials, game theory, geometry, and more."
-    tags={["modular arithmetic", "FFT", "Sprague-Grundy", "Burnside"]}
-  />
-  <TopicCard
-    title="Data Structures"
-    href="/ds"
-    description="From arrays and stacks to link-cut trees, persistent structures, and Van Emde Boas trees."
-    tags={["segment tree", "treap", "LCT", "wavelet tree"]}
-  />
-  <TopicCard
-    title="Dynamic Programming"
-    href="/dp"
-    description="From basic LIS/LCS to tree rerooting, bitmask, digit, and advanced optimizations: CHT, Aliens, Knuth, and Slope Trick."
-    tags={["tree rerooting", "SOS DP", "CHT", "Aliens trick", "Slope trick"]}
-  />
-  <TopicCard
-    title="Graphs & Trees"
-    href="/graphs"
-    description="Foundational graph theorems, traversals, strongly connected components, tree queries (LCA, HLD, Centroid), flows, cuts, and matchings."
-    tags={["Matrix-Tree", "block-cut", "HLD", "Dinic's", "Blossom matching"]}
-  />
-  <TopicCard
-    title="Roadmaps"
-    href="/roadmaps"
-    description="Structured learning paths from beginner to ICPC World Finals level."
-    tags={["beginner", "ICPC", "IOI", "Codeforces"]}
-  />
-  <TopicCard
-    title="Reference"
-    href="/reference"
-    description="Formula sheets, complexity tables, template library, contest notebook."
-    tags={["formulas", "templates", "cheat sheets"]}
-  />
-</TopicGrid>
+| Topic | Use it when … |
+|--|--|
+| [DSU](/ds/dsu/classic) | things get connected, and you ask "same group?" |
+| [Fenwick Tree](/ds/fenwick/classic-bit) | values change, and you need sums of ranges |
+| [Segment Tree](/ds/segment-tree/basic) | the same, with minimum, maximum or something more complex |
+| [Dijkstra](/graphs/shortest-paths-mst/dijkstra) | you need shortest paths with weights |
+| [LCA](/graphs/trees/lca) | you need distances in a tree |
+| [Knapsack](/dp/foundations/knapsack) | you choose items with limited space |
+| [Bitmask DP](/dp/state-space/bitmask-dp) | there are at most 20 things, each used or not |
+| [Primes & Sieve](/math/number-theory/primes-sieve) | you need all primes up to a limit |
+| [Binomial Coefficients](/math/combinatorics/binomial-coefficients) | you count choices |
+| [Maximum Flow](/graphs/flows-matchings/max-flow) | you assign things with limits |
 
----
+## What the level labels mean
 
-## Quick Jump — Mathematics
+| Label | Codeforces rating, roughly |
+|--|--|
+| Beginner | up to 1200 |
+| Easy | 1200 to 1600 |
+| Medium | 1600 to 2100 |
+| Hard | 2100 to 2500 |
+| Expert | 2500 to 3000 |
+| Legendary | above 3000, or mostly of theoretical interest |
 
-<TopicGrid>
-  <TopicCard
-    title="Modular Arithmetic"
-    href="/math/foundations/modular-arithmetic"
-    description="mod, inverse, CRT — the backbone of every CP problem."
-    difficulty="beginner"
-    time="2h"
-  />
-  <TopicCard
-    title="Primes & Sieves"
-    href="/math/number-theory/primes-sieve"
-    description="Trial division, Eratosthenes, segmented sieve, linear sieve."
-    difficulty="easy"
-    time="2h"
-  />
-  <TopicCard
-    title="Combinatorics"
-    href="/math/combinatorics"
-    description="Binomial coefficients, inclusion-exclusion, Catalan numbers, Burnside."
-    difficulty="medium"
-    time="6h"
-  />
-  <TopicCard
-    title="Matrix Exponentiation"
-    href="/math/linear-algebra/matrix-exponentiation"
-    description="Linear recurrences in O(k³ log n). Essential contest tool."
-    difficulty="medium"
-    time="3h"
-  />
-  <TopicCard
-    title="FFT & NTT"
-    href="/math/polynomials/fft"
-    description="Polynomial multiplication in O(n log n). Convolutions, NTT primes."
-    difficulty="hard"
-    time="6h"
-  />
-  <TopicCard
-    title="Sprague-Grundy"
-    href="/math/game-theory/sprague-grundy"
-    description="The universal theory of combinatorial games. Grundy values, XOR."
-    difficulty="medium"
-    time="3h"
-  />
-  <TopicCard
-    title="Convex Hull Trick"
-    href="/math/optimization/convex-hull-trick"
-    description="O(n log n) → O(n) DP optimization. Li Chao tree variant."
-    difficulty="hard"
-    time="4h"
-  />
-  <TopicCard
-    title="Aliens Trick"
-    href="/math/optimization/aliens-trick"
-    description="Lagrangian relaxation for DP with cardinality constraints."
-    difficulty="expert"
-    time="5h"
-  />
-  <TopicCard
-    title="SOS DP"
-    href="/math/bitmask/sos-dp"
-    description="Sum over subsets in O(n·2ⁿ). Zeta and Möbius transforms."
-    difficulty="medium"
-    time="2h"
-  />
-</TopicGrid>
+## How to use a page
 
----
+1. Read the problem at the top, and **think about it for a few minutes** before you read on.
+2. Follow the small example with pen and paper.
+3. Write the code yourself. Look at ours only when you are stuck.
+4. Solve one or two practice problems on the same day, and another one a week later.
 
-## Quick Jump — Data Structures
+## Sources
 
-<TopicGrid>
-  <TopicCard
-    title="Fenwick Tree"
-    href="/ds/fenwick/classic-bit"
-    description="Binary Indexed Tree — the most elegant range query structure."
-    difficulty="easy"
-    time="2h"
-  />
-  <TopicCard
-    title="Segment Tree"
-    href="/ds/segment-tree/basic"
-    description="The universal range query engine. Lazy propagation and variants."
-    difficulty="medium"
-    time="5h"
-  />
-  <TopicCard
-    title="Lazy Propagation"
-    href="/ds/segment-tree/lazy-propagation"
-    description="Range updates in O(log n). The most important segment tree technique."
-    difficulty="medium"
-    time="3h"
-  />
-  <TopicCard
-    title="Segment Tree Beats"
-    href="/ds/segment-tree/segment-tree-beats"
-    description="Range chmin/chmax with sum queries. Ji driver segmentation."
-    difficulty="expert"
-    time="5h"
-  />
-  <TopicCard
-    title="Union-Find (DSU)"
-    href="/ds/dsu/classic"
-    description="Path compression + union by rank = near O(1) per operation."
-    difficulty="easy"
-    time="2h"
-  />
-  <TopicCard
-    title="Sparse Table"
-    href="/ds/sparse/sparse-table"
-    description="O(n log n) build, O(1) RMQ. Idempotent operations only."
-    difficulty="easy"
-    time="1h"
-  />
-  <TopicCard
-    title="Treap"
-    href="/ds/balanced-bst/treap"
-    description="Randomized BST. Elegant, fast, persistent-friendly."
-    difficulty="hard"
-    time="4h"
-  />
-  <TopicCard
-    title="Heavy-Light Decomp"
-    href="/ds/graph-structures/hld"
-    description="Path queries on trees in O(log² n). The tree query workhorse."
-    difficulty="hard"
-    time="5h"
-  />
-  <TopicCard
-    title="Mo's Algorithm"
-    href="/ds/sqrt/mos-algorithm"
-    description="O((n+q)√n) offline range queries. Simple yet powerful."
-    difficulty="medium"
-    time="3h"
-  />
-</TopicGrid>
+Each page links to further reading, above all [cp-algorithms](https://cp-algorithms.com/), the [USACO Guide](https://usaco.guide/), [OI Wiki](https://oi-wiki.org/) and Codeforces blogs. The problems come from [CSES](https://cses.fi/problemset/), [Codeforces](https://codeforces.com/problemset), [AtCoder](https://atcoder.jp/) and [Library Checker](https://judge.yosupo.jp/).
 
----
-
-## Quick Jump — Dynamic Programming
-
-<TopicGrid>
-  <TopicCard
-    title="Tree Rerooting"
-    href="/dp/classical-dimensions"
-    description="O(N) double DFS (In-and-Out) to compute optimal paths for all roots."
-    difficulty="medium"
-    time="3h"
-  />
-  <TopicCard
-    title="Digit DP"
-    href="/dp/state-space"
-    description="Counting numbers in ranges [L, R] satisfying digit conditions."
-    difficulty="medium"
-    time="2h"
-  />
-  <TopicCard
-    title="Sum Over Subsets (SOS)"
-    href="/dp/state-space"
-    description="O(N 2^N) prefix subset sums over bitwise masks."
-    difficulty="hard"
-    time="3h"
-  />
-  <TopicCard
-    title="Convex Hull Trick"
-    href="/dp/geometric"
-    description="Linear slope envelopes in O(1) amortized or O(log N) using Li Chao Trees."
-    difficulty="hard"
-    time="4h"
-  />
-  <TopicCard
-    title="Aliens Trick"
-    href="/dp/geometric"
-    description="Lagrangian relaxation to remove exact cardinality constraints via penalty binary search."
-    difficulty="expert"
-    time="5h"
-  />
-  <TopicCard
-    title="Slope Trick"
-    href="/dp/speedups"
-    description="Maintaining piecewise linear convex functions using priority queues."
-    difficulty="expert"
-    time="5h"
-  />
-</TopicGrid>
-
----
-
-## Quick Jump — Graphs & Trees
-
-<TopicGrid>
-  <TopicCard
-    title="Matrix-Tree Theorem"
-    href="/graphs/math"
-    description="Counting spanning trees in O(N³) via Laplacian matrix determinants."
-    difficulty="hard"
-    time="3h"
-  />
-  <TopicCard
-    title="2-SAT (Implications)"
-    href="/graphs/connectivity"
-    description="Solving logical 2-SAT in O(V + E) using Tarjan's SCC on implication graphs."
-    difficulty="medium"
-    time="2h"
-  />
-  <TopicCard
-    title="Heavy-Light Decomp"
-    href="/graphs/trees"
-    description="O(log² N) path updates and queries on trees using segment trees."
-    difficulty="hard"
-    time="5h"
-  />
-  <TopicCard
-    title="Edmonds' Directed MST"
-    href="/graphs/shortest-paths-mst"
-    description="Minimum spanning trees on directed graphs using Edmonds' Chu-Liu cyclic compression."
-    difficulty="hard"
-    time="4h"
-  />
-  <TopicCard
-    title="Dinic's Max Flow"
-    href="/graphs/flows-matchings"
-    description="Layered network flows in O(V² E) using BFS levels and DFS dead-end pruning."
-    difficulty="medium"
-    time="4h"
-  />
-  <TopicCard
-    title="Chordal Graph MCS"
-    href="/graphs/niche-concepts"
-    description="O(V + E) perfect elimination orderings via Maximum Cardinality Search."
-    difficulty="expert"
-    time="4h"
-  />
-</TopicGrid>
-
----
-
-## Learning Paths
-
-| Goal | Path | Duration |
-|------|------|----------|
-| First contest (Div.4/Div.3) | [Beginner](/roadmaps/beginner) | 4–6 weeks |
-| Reach Codeforces Expert | [Intermediate](/roadmaps/intermediate) | 3–4 months |
-| Reach Codeforces Master | [Advanced](/roadmaps/advanced) | 6–12 months |
-| ICPC Regional qualifier | [ICPC](/roadmaps/icpc) | 8–12 months |
-| IOI / ICPC World Finals | [Expert](/roadmaps/expert) | 1–2 years |
-
----
-
-## Problem Difficulty Scale
-
-| Label | Codeforces rating | USACO level | IOI level |
-|-------|-------------------|-------------|-----------|
-| **Beginner** | 800–1200 | Bronze | — |
-| **Easy** | 1200–1600 | Silver | — |
-| **Medium** | 1600–2100 | Gold | Easy |
-| **Hard** | 2100–2500 | Platinum | Medium |
-| **Expert** | 2500–3000 | — | Hard |
-| **Legendary** | 3000+ | — | IOI Gold |
-
----
-
-## Why This Exists
-
-Existing resources are excellent but fragmented:
-- **cp-algorithms**: great explanations, missing many contest tricks
-- **USACO Guide**: US-centric, limited math depth
-- **KACTL**: template-focused, no teaching
-- **OI Wiki**: Chinese-primary, translation gaps
-- **Codeforces blogs**: scattered, inconsistent quality
-
-This handbook consolidates, extends, and improves all of them.
-
----
-
-## Sources & Credits
-
-Built by synthesizing knowledge from: cp-algorithms, USACO Guide, OI Wiki, KACTL, Stanford ICPC Notebook, Codeforces EDU, AtCoder Library, top Codeforces blogs, IOI/ICPC problem archives.
-
-Every page includes citations. No content is copied verbatim — everything is consolidated, improved, and extended.
+Found a mistake? Use "Report an issue" on the right of any page.

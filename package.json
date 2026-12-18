@@ -1,7 +1,7 @@
 {
   "name": "padhle-lole",
   "version": "1.0.0",
-  "description": "CP Algorithms on Steroids — The Definitive Competitive Programming Handbook",
+  "description": "Learn competitive programming step by step: plain explanations, tested code, real problems",
   "scripts": {
     "dev": "next dev",
     "build": "NODE_OPTIONS=--max-old-space-size=3584 next build",

@@ -1,160 +1,65 @@
 ---
 title: Mathematics
-description: Complete CP Mathematics reference — from foundations to research-level topics
+description: The mathematics behind contest problems, explained from the beginning, with an overview and a reading order
 ---
 
-import { TopicCard, TopicGrid } from '../../components/TopicCard'
+# Mathematics
 
-# CP Mathematics
+Contest problems rarely need school formulas. They need a few ideas, used well: remainders, counting without listing, expected values, matrices.
 
-Comprehensive coverage of every mathematical tool in competitive programming.
+No page assumes more than school mathematics and the pages listed as its prerequisites.
 
----
+## Which topic do I need?
 
-## Curriculum Overview
+| The problem … | Look at |
+|--|--|
+| says "print the answer modulo $10^9 + 7$" | [Modular Arithmetic](/math/foundations/modular-arithmetic), [Modular Inverse](/math/foundations/modular-inverse) |
+| is about divisors, multiples or primes | [Number Theory](/math/number-theory) |
+| asks "in how many ways …?" | [Combinatorics](/math/combinatorics) |
+| counts arrangements up to rotation | [Burnside's Lemma](/math/combinatorics/burnside) |
+| has a simple rule and $n$ up to $10^{18}$ | [Matrix Exponentiation](/math/linear-algebra/matrix-exponentiation) |
+| has many equations | [Gaussian Elimination](/math/linear-algebra/gaussian-elimination) |
+| is about the largest xor | [XOR Basis](/math/linear-algebra/xor-basis) |
+| asks for an expected value or a probability | [Probability](/math/probability) |
+| has two players who move in turns | [Game Theory](/math/game-theory) |
+| gives points, lines or polygons | [Geometry](/math/geometry) |
+| needs all sums $a_i + b_j$ | [Polynomials & FFT](/math/polynomials) |
+| has a DP that is correct but too slow | [Optimization Techniques](/math/optimization) |
+| has $n \le 20$ | [Bitmasks](/math/bitmask) |
 
-<TopicGrid>
-  <TopicCard
-    title="Foundations"
-    href="/math/foundations"
-    description="Modular arithmetic, GCD/LCM, fast exponentiation, modular inverse. The non-negotiable basics."
-    difficulty="beginner"
-    tags={["mod", "gcd", "binary exponentiation"]}
-  />
-  <TopicCard
-    title="Number Theory"
-    href="/math/number-theory"
-    description="Primes, sieves, Euler phi, Möbius function, CRT, discrete log, Miller-Rabin, Pollard rho."
-    difficulty="medium"
-    tags={["primes", "phi", "CRT", "miller-rabin"]}
-  />
-  <TopicCard
-    title="Advanced Number Theory"
-    href="/math/advanced-number-theory"
-    description="Min-25 sieve, Du Jiao sieve, Garner's algorithm, GCD convolution, multiplicative function sums."
-    difficulty="expert"
-    tags={["min-25", "du-jiao", "garner"]}
-  />
-  <TopicCard
-    title="Combinatorics"
-    href="/math/combinatorics"
-    description="Binomial coefficients, inclusion-exclusion, Catalan numbers, Burnside, Pólya enumeration."
-    difficulty="medium"
-    tags={["C(n,k)", "PIE", "catalan", "burnside"]}
-  />
-  <TopicCard
-    title="Linear Algebra"
-    href="/math/linear-algebra"
-    description="Matrix exponentiation, Gaussian elimination, XOR basis, Berlekamp-Massey, Kirchhoff's theorem."
-    difficulty="medium"
-    tags={["matrix exp", "gaussian", "xor basis"]}
-  />
-  <TopicCard
-    title="Probability & EV"
-    href="/math/probability"
-    description="Expected value, probability DP, Markov chains, random walks, coupon collector."
-    difficulty="medium"
-    tags={["E[X]", "DP", "markov", "linearity"]}
-  />
-  <TopicCard
-    title="Geometry"
-    href="/math/geometry"
-    description="Vectors, convex hull, polygon area, half-plane intersection, Pick's theorem, 3D geometry."
-    difficulty="medium"
-    tags={["cross product", "convex hull", "shoelace"]}
-  />
-  <TopicCard
-    title="Polynomials & FFT"
-    href="/math/polynomials"
-    description="FFT, NTT, formal power series, subset convolution, Walsh-Hadamard transform."
-    difficulty="hard"
-    tags={["FFT", "NTT", "FPS", "FWHT"]}
-  />
-  <TopicCard
-    title="Game Theory"
-    href="/math/game-theory"
-    description="Nim, Sprague-Grundy theorem, Grundy values on graphs, composite games."
-    difficulty="medium"
-    tags={["nim", "grundy", "mex", "XOR"]}
-  />
-  <TopicCard
-    title="Optimization Math"
-    href="/math/optimization"
-    description="Convex hull trick, Li Chao tree, divide & conquer DP, Knuth, Aliens trick."
-    difficulty="expert"
-    tags={["CHT", "D&C DP", "aliens", "SMAWK"]}
-  />
-  <TopicCard
-    title="Algebraic Structures"
-    href="/math/algebra"
-    description="Groups, rings, finite fields, permutation groups, semirings, matrix exponentiation over semirings."
-    difficulty="expert"
-    tags={["GF(2)", "permutations", "semirings"]}
-  />
-  <TopicCard
-    title="Bitmask Mathematics"
-    href="/math/bitmask"
-    description="SOS DP, subset convolution, Zeta/Möbius transform, XOR basis, meet in the middle."
-    difficulty="medium"
-    tags={["SOS", "zeta", "mobius", "XOR"]}
-  />
-  <TopicCard
-    title="Sequences & Recurrences"
-    href="/math/sequences"
-    description="Linear recurrences, Berlekamp-Massey, Kitamasa, characteristic polynomials."
-    difficulty="hard"
-    tags={["BM", "kitamasa", "matrix exp"]}
-  />
-  <TopicCard
-    title="Graph Mathematics"
-    href="/math/graph-math"
-    description="Matrix-tree theorem, Cayley's formula, random walks, Laplacian matrix."
-    difficulty="expert"
-    tags={["kirchhoff", "cayley", "prüfer"]}
-  />
-  <TopicCard
-    title="Formula Sheets"
-    href="/math/formulas"
-    description="Quick-reference formula sheets for every topic area. Contest-ready."
-    tags={["reference", "cheat sheet"]}
-  />
-</TopicGrid>
+## Reading order
 
----
+**Step 1: the basics**
 
-## Dependency Graph
+| Section | You learn |
+|--|--|
+| [Foundations](/math/foundations) | remainders, gcd, fast powers |
+| [Number Theory](/math/number-theory) | primes, divisors, Euler's function |
+| [Combinatorics](/math/combinatorics) | counting choices |
+| [Bitmasks](/math/bitmask) | sets as numbers |
 
-```
-Foundations
-├── Number Theory → Advanced NT
-├── Combinatorics → Generating Functions → Polynomials/FFT
-├── Linear Algebra → Berlekamp-Massey → Sequences
-├── Probability → Markov Chains
-├── Geometry (standalone)
-├── Game Theory → Algebraic Structures
-├── Optimization → Bitmask Math
-└── Graph Math ← (Number Theory + Linear Algebra)
-```
+**Step 2: the standard tools**
 
----
+| Section | You learn |
+|--|--|
+| [Linear Algebra](/math/linear-algebra) | matrices, systems of equations |
+| [Probability](/math/probability) | expected values, random algorithms |
+| [Game Theory](/math/game-theory) | who wins? |
+| [Geometry](/math/geometry) | without rounding errors where possible |
+| [Sequences](/math/sequences) | recurrences, and finding the pattern |
 
-## Mathematics Roadmaps
+**Step 3: for hard problems**
 
-| Level | Topics to Cover | Duration |
-|-------|----------------|----------|
-| **Beginner** | Foundations → Basic Number Theory → Basic Combinatorics | 3–4 weeks |
-| **Intermediate** | + Linear Algebra + Probability + Geometry basics | +6 weeks |
-| **Advanced** | + FFT/NTT + Game Theory + Optimization | +8 weeks |
-| **Expert** | + Advanced NT + Algebraic Structures + Graph Math | +12 weeks |
-| **ICPC/IOI** | + Research topics + Min-25 + Formal Power Series | +ongoing |
+| Section | You learn |
+|--|--|
+| [Optimization Techniques](/math/optimization) | speeding up a DP |
+| [Polynomials & FFT](/math/polynomials) | multiplying in $O(n \log n)$ |
+| [Graph Mathematics](/math/graph-math) | counting trees and walks |
+| [Advanced Number Theory](/math/advanced-number-theory) | sums over primes up to $10^{11}$ |
+| [Algebra](/math/algebra) | the common structure behind it all |
 
----
+**To look things up:** [Formula Sheets](/math/formulas).
 
-## References
+## A piece of advice
 
-- Mikhail Emaxx's cp-algorithms (`cp-algorithms.com`)
-- USACO Guide — Math sections
-- OI Wiki — Mathematics
-- E. Maurer, P. Zanoni — *Competitive Programmer's Handbook*
-- KACTL (KTH Algorithm Competition Template Library)
-- Stanford ICPC Notebook
+When a formula looks like magic, try it with $n = 1, 2, 3$ by hand. If you still can't see why it works, write a slow program that lists all cases, and compare. This takes ten minutes, and you will never have to learn the formula by heart.
